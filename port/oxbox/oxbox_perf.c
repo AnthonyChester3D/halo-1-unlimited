@@ -2565,7 +2565,7 @@ static char const sweep_fields[] =
 fast maps run (v1.199: 1, after v1.195-198's multiplayer savings; v1.200: 2, resting vehicles, equipment, scenery and
 off lights; v1.203: 3, resting doors, lifts and switches, teleporters): the maps measured at an older one that weren't
 perfect are measured again, the slowest first (sweep_next) */
-#define SWEEP_VERSION 7
+#define SWEEP_VERSION 8
 #define SWEEP_PRIORITY "sweep_priority.txt"     /* (perf\: maps measured first, a key a line) */
 
 /* v1.201: perf_sweep_lod = 1 with perf_sweep_pass N: the pass's maps (perf\sweep_list_p<N>.txt) measured with widescreen
@@ -2743,6 +2743,13 @@ static struct sweep_done *sweep_find(
 	for (index = 0; index < sweep.done_count; index++)
 		if (sweep.done[index].key_hash == key_hash && sweep.done[index].identity == identity)
 			return &sweep.done[index];
+	/* v1.220: a folder map measured under another folder (moved, or a copy in two: the same map, the same version) is
+	measured already (Llama sorts maps into folders while testing); its rows keep the folder they were measured in.
+	Rows are still added under the map's own folder (add) */
+	if (!add && identity != 1)
+		for (index = 0; index < sweep.done_count; index++)
+			if (sweep.done[index].identity == identity)
+				return &sweep.done[index];
 	if (!add || sweep.done_count >= SWEEP_MAXIMUM_MAPS)
 		return NULL;
 	sweep.done[sweep.done_count].key_hash = key_hash;
