@@ -9,9 +9,18 @@ keeps them 30 days, and the player gets a code (`X5EB-3RLU`) to quote. The devel
 
 From Halo 1 Unlimited's folder: `oxbox_log.txt` and `oxbox_log_previous.txt` (the boot before: the game keeps it, since
 after a crash that's the one that tells; their last 3 MB), `opence.ini` (any `password` line's value blanked),
-`opence_release.txt`, `opence_showcase.txt`, `stabbed.txt`, `debug.txt` (its last 1 MB), and `perf\`'s files (up to 24,
-1 MB each). From the installer's own folder: `installer_log.txt`. All of it at most 6 MB packed. No saves, profiles or
-maps. The logs do hold the maps played, profile names and network addresses, and the player is told so.
+`opence_release.txt`, `opence_showcase.txt`, `stabbed.txt`, `debug.txt` (its last 1 MB), and `perf\`'s files (the
+sweep's, up to 16, and the newest 8 others, `perf\logs\`'s per-map logs among them; 1 MB each). From the installer's own
+folder: `installer_log.txt`. All of it at most 7 MB packed. No saves, profiles or maps. The logs do hold the maps
+played, profile names and network addresses, and the player is told so.
+
+Developer mode (installer 77, developer.ini `developer = 1`): all of `perf\logs\` (the game's per-map logs, `perf_log =
+1`, v1.218 on; older games' `perf\<map>_<YYYYMMDD-HHMMSS>.csv` count too) goes, newest first, as one more file,
+`H1U/perf/logs.pack`, as many as there's room for; once the Worker has answered `ok <code>`, those are deleted from the
+Xbox, and the rest wait for the next Send logs (the done screen says how many). The pack's bytes: per file, the name's
+length (u16), the name (`perf/logs/<file>`), its length (u32), its bytes; packed as one zlib stream with a sync flush
+after each file, ended (after the last whole file that fit) by an empty last stored block and the Adler-32. `fetch_logs.py
+unpack` puts its files in `H1U/perf/logs/`.
 
 ## The bundle (OXLG, version 1)
 

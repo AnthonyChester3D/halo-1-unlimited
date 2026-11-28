@@ -351,6 +351,64 @@ struct profile_section render_structure_visibility_surface_traversal =
 	{ "render_structure_visibility_surface_traversal", NONE, TRUE };
 real structure_sphere_threshold = 2.0f;
 
+/* v1.220: each portal's screen hull, made once a visibility pass. The cluster walk follows every route through the
+portals (a cluster's visited mark is cleared on the way back, so it's walked once for each way to it), and it made a
+portal's hull again for each route: at one view in CE Digsite's Vivarium (50 clusters, 242 portals, one cluster with
+86 of them) a pass walked 477 routes to 11 clusters and made 10,533 hulls of its 242 portals (xemu, ~100 ms a
+frame). A hull depends only on the portal, the side it's seen from and the camera, so it's made the first time and
+read back after: the same hulls, the same walk. In structure_visibility_find_clusters' stack frame; a portal past
+VISIBILITY_CACHED_PORTALS, or a hull that doesn't fit the vertices left, is made each time as before */
+enum
+{
+	VISIBILITY_CACHED_PORTALS = 512,
+	VISIBILITY_CACHED_VERTICES = 2048
+};
+
+struct visibility_hull_entry
+{
+	short result;                   /* (portal_hull_from_portal's) */
+	short vertex_count;
+	short first_vertex;             /* (in the cache's vertices) */
+	boolean within;                 /* (seen to the far plane, or the sky is drawn: points_within_distance's answer) */
+	boolean made;
+	real_rectangle2d bounds;        /* (its vertices' bounding rectangle) */
+};
+
+struct visibility_hull_cache
+{
+	struct visibility_hull_entry entries[VISIBILITY_CACHED_PORTALS * 2];
+	real_point2d vertices[VISIBILITY_CACHED_VERTICES];
+	short vertex_count;
+};
+
+static struct visibility_hull_cache *visibility_hull_cache;
+
+/* v1.220: a portal whose hull's bounding rectangle is VISIBILITY_APART away from the region's it's seen through
+can't meet it: no intersection is made (convex_hull2d_intersect's epsilon is 0.0001). Vivarium's slow view: 95% of
+the 13,075 intersections a pass were empty, and 96% of those had bounding rectangles that far apart. Every route is
+still walked (routes reach clusters through different portals: their regions don't hold one another, so none can
+stand for another) */
+#define VISIBILITY_APART 0.001f
+static boolean visibility_rectangle_test = TRUE;   /* (off only in the lab check's first walk) */
+
+static void visibility_bounds(
+	short count,
+	real_point2d const *vertices,
+	real_rectangle2d *bounds)
+{
+	short i;
+
+	bounds->x0 = bounds->y0 = 1e30f;
+	bounds->x1 = bounds->y1 = -1e30f;
+	for (i = 0; i < count; i++)
+	{
+		bounds->x0 = MIN(bounds->x0, vertices[i].x);
+		bounds->x1 = MAX(bounds->x1, vertices[i].x);
+		bounds->y0 = MIN(bounds->y0, vertices[i].y);
+		bounds->y1 = MAX(bounds->y1, vertices[i].y);
+	}
+}
+
 /* ---------- public code */
 
 void debug_pvs(
@@ -1536,7 +1594,12 @@ static short structure_visibility_build_surfaces_traverse_node(
 	return found_count;
 }
 
-short structure_visibility_build_surfaces(
+#if defined(OXBOX_LIGHT_CHECK)
+static boolean structure_visibility_compare_surfaces(long a, long b) { return a > b; }   /* (qsort_4byte: TRUE = out of order) */
+#endif
+
+static short structure_visibility_build_surfaces_unsorted(
+	unsigned long **found_flags,
 	long *surface_indices,
 	short maximum_count,
 	real_point3d const *bounding_sphere_center,
@@ -1548,7 +1611,7 @@ short structure_visibility_build_surfaces(
 	short const *cluster_indices)
 {
 	struct structure_bsp *structure = global_structure_bsp_get();
-	unsigned long surface_flags[MAXIMUM_SURFACES_PER_STRUCTURE / LONG_BITS];
+	unsigned long *surface_flags = *found_flags;
 	real_rectangle3d sphere_bounds;
 	struct location center_location;
 	short found_cluster_indices[MAXIMUM_CLUSTERS_PER_STRUCTURE];
@@ -1655,6 +1718,90 @@ short structure_visibility_build_surfaces(
 		0);
 }
 
+/* oxbox (v1.216): the surfaces a light (or a shadow) reaches, in ascending order. Each of this search's callers (the
+lights' and shadows' passes, structure_render.c) sorted the list at once (structure_render_sort_surface_indices: about
+four fifths of a light's triangle build, xemu, no_remorse); the search's own bit vector holds exactly the surfaces it
+found (each set as it's added), so reading it in order gives the sorted list at the cost of a scan, and the sort finds
+it in order. The same surfaces, the same order */
+short structure_visibility_build_surfaces(
+	long *surface_indices,
+	short maximum_count,
+	real_point3d const *bounding_sphere_center,
+	real bounding_sphere_radius,
+	real_rectangle3d const *bounding_box,
+	short bounding_surface_count,
+	real_plane3d const *bounding_surfaces,
+	short cluster_count,
+	short const *cluster_indices)
+{
+	unsigned long surface_flags[MAXIMUM_SURFACES_PER_STRUCTURE / LONG_BITS];
+	unsigned long *flags = surface_flags;
+	short count = structure_visibility_build_surfaces_unsorted(&flags, surface_indices, maximum_count, bounding_sphere_center,
+		bounding_sphere_radius, bounding_box, bounding_surface_count, bounding_surfaces, cluster_count, cluster_indices);
+#if defined(HALO_XBOX_TARGET)
+	struct structure_bsp *structure = global_structure_bsp_get();
+
+	long lowest = LONG_MAX, highest = 0, scan;
+
+	/* (the scan reads only the words between the lowest and the highest surface found; when that's long against the
+	list, a list sorted by the radix sort costs less, and it's left as found) */
+	for (scan = 0; scan < count; scan++)
+	{
+		if (surface_indices[scan] < lowest)
+			lowest = surface_indices[scan];
+		if (surface_indices[scan] > highest)
+			highest = surface_indices[scan];
+	}
+	if (count > 1 && structure_bsp_port_verify(structure) && lowest >= 0 &&
+		highest / LONG_BITS - lowest / LONG_BITS + 1 <= 2 * (long)count)
+	{
+		long const words = highest / LONG_BITS + 1;
+		long word, written = 0;
+#if defined(OXBOX_LIGHT_CHECK)
+		/* (lab: the walk's list, sorted the old way, against the scan's) */
+		extern unsigned long long oxbox_light_check[2];
+		static long old_order[4096];
+		long k;
+
+		for (k = 0; k < count && k < 4096; k++)
+			old_order[k] = surface_indices[k];
+		qsort_4byte(old_order, k, structure_visibility_compare_surfaces);
+#endif
+
+		for (word = lowest / LONG_BITS; word < words && written < count; word++)
+		{
+			unsigned long bits = surface_flags[word];
+
+			while (bits && written < count)
+			{
+				surface_indices[written++] = word * LONG_BITS + __builtin_ctzl(bits);
+				bits &= bits - 1;
+			}
+		}
+#if defined(OXBOX_LIGHT_CHECK)
+		oxbox_light_check[0]++;
+		if (written != count || memcmp(old_order, surface_indices, k * sizeof(long)))
+			oxbox_light_check[1]++;
+#endif
+	}
+#endif
+	return count;
+}
+
+#if defined(OXBOX_VIS_COUNT)
+/* (lab, v1.220 Vivarium: the cluster walk's work a frame, logged every VIS_LAB_PASSES visibility passes: walk calls
+(routes followed), clusters reached, portal list entries looked at, portal hulls made, hull intersections, the
+deepest route; cycles in the walk and in the subclusters' part) */
+#define VIS_LAB_PASSES 60
+void platform_log(char const *format, ...);
+static struct
+{
+	unsigned long passes, calls, entries, hulls, intersections, clusters, depth, deepest, calls_most;
+	unsigned long long walk_cycles, sub_cycles, walk_most;
+} vis_lab;
+static unsigned long vis_lab_calls, vis_lab_depth;
+#endif
+
 static void structure_visibility_traverse_cluster(
 	short cluster_index,
 	struct portal_hull const *visible_region)
@@ -1670,11 +1817,18 @@ static void structure_visibility_traverse_cluster(
 		(short)render.cluster_index);
 	struct rendered_cluster *rendered_cluster;
 	long portal_list_index;
+	real_rectangle2d region_bounds;
 
 	match_assert(
 		"c:\\halo\\SOURCE\\structures\\structure_visibility.c",
 		0x3EE,
 		valid_portal_hull(visible_region));
+	visibility_bounds(visible_region->vertex_count, visible_region->vertices, &region_bounds);
+#if defined(OXBOX_VIS_COUNT)
+	vis_lab_calls++;
+	if (++vis_lab_depth > vis_lab.deepest)
+		vis_lab.deepest = vis_lab_depth;
+#endif
 
 	/* port: a cluster past the rendered clusters' room is not rendered, nor
 	is any past it traversed (render.rendered_clusters is not written past).
@@ -1688,6 +1842,9 @@ static void structure_visibility_traverse_cluster(
 			error(_error_silent, "more than %d clusters visible", MAXIMUM_RENDERED_CLUSTERS);
 			warned_about_rendered_clusters = TRUE;
 		}
+#if defined(OXBOX_VIS_COUNT)
+		vis_lab_depth--;
+#endif
 		return;
 	}
 
@@ -1770,6 +1927,9 @@ static void structure_visibility_traverse_cluster(
 			struct structure_visibility_portal);
 		direction = portal->cluster_indices[0] == cluster_index;
 		neighbor_cluster_index = portal->cluster_indices[direction];
+#if defined(OXBOX_VIS_COUNT)
+		vis_lab.entries++;
+#endif
 
 		if (neighbor_cluster_index >= 0 &&
 			neighbor_cluster_index < clusters->count &&
@@ -1779,10 +1939,75 @@ static void structure_visibility_traverse_cluster(
 			BIT_VECTOR_TEST_FLAG(cluster_pvs, neighbor_cluster_index))
 		{
 			struct portal_hull portal_hull;
-			short portal_result = portal_hull_from_portal(
-				portal_index,
-				direction,
-				&portal_hull);
+			struct visibility_hull_entry *cached = visibility_hull_cache && portal_index < VISIBILITY_CACHED_PORTALS ?
+				&visibility_hull_cache->entries[portal_index * 2 + (direction ? 1 : 0)] : NULL;
+			short portal_result, hull_vertex_count;
+			real_point2d const *hull_vertices;
+			boolean within;
+
+			if (cached && cached->made)
+			{
+				portal_result = cached->result;
+				hull_vertex_count = cached->vertex_count;
+				hull_vertices = &visibility_hull_cache->vertices[cached->first_vertex];
+				within = cached->within;
+#if defined(OXBOX_VIS_CHECK)
+				/* (lab: made again and compared with the cache's) */
+				{
+					static unsigned long checked, differed;
+					short again = portal_hull_from_portal(portal_index, direction, &portal_hull);
+					boolean again_within = again == _portal_hull_from_portal_succeeded &&
+						(render.visible_sky_model ||
+							points_within_distance((short)portal->vertices.count,
+								(real_point3d const *)portal->vertices.address, render.camera.z_far));
+
+					checked++;
+					if (again != portal_result || again_within != within || portal_hull.vertex_count != hull_vertex_count ||
+						(hull_vertex_count > 0 && memcmp(portal_hull.vertices, hull_vertices,
+							hull_vertex_count * sizeof(real_point2d))))
+					{
+						differed++;
+					}
+					if (checked % 200000 == 0)
+					{
+						void platform_log(char const *format, ...);
+						platform_log("visibility check: %lu cached hulls made again, %lu different", checked, differed);
+					}
+				}
+#endif
+			}
+			else
+			{
+				portal_result = portal_hull_from_portal(
+					portal_index,
+					direction,
+					&portal_hull);
+#if defined(OXBOX_VIS_COUNT)
+				vis_lab.hulls++;
+#endif
+				hull_vertex_count = portal_hull.vertex_count;
+				hull_vertices = portal_hull.vertices;
+				within = portal_result == _portal_hull_from_portal_succeeded &&
+					(render.visible_sky_model ||
+						points_within_distance(
+							(short)portal->vertices.count,
+							(real_point3d const *)portal->vertices.address,
+							render.camera.z_far));
+				if (cached &&
+					hull_vertex_count >= 0 &&
+					visibility_hull_cache->vertex_count + hull_vertex_count <= VISIBILITY_CACHED_VERTICES)
+				{
+					cached->result = portal_result;
+					cached->vertex_count = hull_vertex_count;
+					cached->first_vertex = visibility_hull_cache->vertex_count;
+					cached->within = within;
+					cached->made = TRUE;
+					visibility_bounds(hull_vertex_count, portal_hull.vertices, &cached->bounds);
+					csmemcpy(&visibility_hull_cache->vertices[visibility_hull_cache->vertex_count], portal_hull.vertices,
+						hull_vertex_count * sizeof(real_point2d));
+					visibility_hull_cache->vertex_count += hull_vertex_count;
+				}
+			}
 
 			if (portal_result == _portal_hull_from_portal_degenerate)
 			{
@@ -1790,20 +2015,23 @@ static void structure_visibility_traverse_cluster(
 					neighbor_cluster_index,
 					visible_region);
 			}
-			else if (portal_result == _portal_hull_from_portal_succeeded &&
-				(render.visible_sky_model ||
-					points_within_distance(
-						(short)portal->vertices.count,
-						(real_point3d const *)portal->vertices.address,
-						render.camera.z_far)))
+			else if (portal_result == _portal_hull_from_portal_succeeded && within &&
+				!(visibility_rectangle_test && cached && cached->made &&
+					(cached->bounds.x0 > region_bounds.x1 + VISIBILITY_APART ||
+					region_bounds.x0 > cached->bounds.x1 + VISIBILITY_APART ||
+					cached->bounds.y0 > region_bounds.y1 + VISIBILITY_APART ||
+					region_bounds.y0 > cached->bounds.y1 + VISIBILITY_APART)))
 			{
 				struct portal_hull clipped_hull;
 
+#if defined(OXBOX_VIS_COUNT)
+				vis_lab.intersections++;
+#endif
 				clipped_hull.vertex_count = convex_hull2d_intersect(
 					visible_region->vertex_count,
 					visible_region->vertices,
-					portal_hull.vertex_count,
-					portal_hull.vertices,
+					hull_vertex_count,
+					hull_vertices,
 					MAXIMUM_PORTAL_HULL_VERTICES,
 					clipped_hull.vertices,
 					0.0001f);
@@ -1828,6 +2056,9 @@ static void structure_visibility_traverse_cluster(
 		structure_visibility_globals.visited_cluster_flags,
 		cluster_index,
 		FALSE);
+#if defined(OXBOX_VIS_COUNT)
+	vis_lab_depth--;
+#endif
 
 	return;
 }
@@ -1839,10 +2070,20 @@ static void structure_visibility_find_clusters(
 	real_rectangle2d projection_bounds;
 	unsigned long visited_cluster_flags[MAXIMUM_CLUSTERS_PER_STRUCTURE / LONG_BITS];
 	struct portal_hull screen_hull;
+	struct visibility_hull_cache hull_cache;
 	long rendered_cluster_index;
 
 	if (render.cluster_index != NONE)
 	{
+		short made_count = (short)MIN(structure->cluster_portals.count, VISIBILITY_CACHED_PORTALS);
+		short k;
+
+		/* (v1.220: the portals' hulls, made once this pass) */
+		for (k = 0; k < made_count * 2; k++)
+			hull_cache.entries[k].made = FALSE;
+		hull_cache.vertex_count = 0;
+		visibility_hull_cache = &hull_cache;
+
 		render_frustum_get_projection_bounds(&render.frustum, &projection_bounds);
 		screen_hull.vertex_count = NUMBER_OF_POINTS_PER_RECTANGLE;
 		screen_hull.vertices[0].x = projection_bounds.x0;
@@ -1858,9 +2099,62 @@ static void structure_visibility_find_clusters(
 			visited_cluster_flags,
 			0,
 			sizeof(visited_cluster_flags));
+#if defined(OXBOX_VIS_CHECK)
+		/* (lab: the walk without the stopped routes first, its clusters and their clip bounds kept; then the walk as it
+		is, compared) */
+		{
+			static short every_cluster[MAXIMUM_RENDERED_CLUSTERS];
+			static real_rectangle2d every_bounds[MAXIMUM_RENDERED_CLUSTERS];
+			static unsigned long passes, differed, bounds_differed;
+			short every_count, k2;
+
+			visibility_rectangle_test = FALSE;
+			structure_visibility_traverse_cluster((short)render.cluster_index, &screen_hull);
+			visibility_rectangle_test = TRUE;
+			every_count = render.rendered_cluster_count;
+			for (k2 = 0; k2 < every_count; k2++)
+			{
+				every_cluster[k2] = rendered_cluster_get(k2)->cluster_index;
+				every_bounds[k2] = rendered_cluster_get(k2)->clip_bounds;
+			}
+			csmemset(render.visible_cluster_flags, 0, BIT_VECTOR_SIZE_IN_BYTES(structure->clusters.count));
+			csmemset(visited_cluster_flags, 0, sizeof(visited_cluster_flags));
+			render.rendered_cluster_count = 0;
+			structure_visibility_traverse_cluster((short)render.cluster_index, &screen_hull);
+			passes++;
+			if (render.rendered_cluster_count != every_count)
+				differed++;
+			else
+			{
+				for (k2 = 0; k2 < every_count; k2++)
+				{
+					struct rendered_cluster *r = rendered_cluster_get(k2);
+
+					if (r->cluster_index != every_cluster[k2])
+					{
+						differed++;
+						break;
+					}
+					if (memcmp(&r->clip_bounds, &every_bounds[k2], sizeof(real_rectangle2d)))
+					{
+						bounds_differed++;
+						break;
+					}
+				}
+			}
+			if (passes % 100 == 0)
+			{
+				void platform_log(char const *format, ...);
+				platform_log("visibility check: %lu passes walked both ways: %lu with other clusters, %lu with other clip bounds",
+					passes, differed, bounds_differed);
+			}
+		}
+#else
 		structure_visibility_traverse_cluster(
 			(short)render.cluster_index,
 			&screen_hull);
+#endif
+		visibility_hull_cache = NULL;
 
 		for (rendered_cluster_index = 0;
 			(short)rendered_cluster_index < render.rendered_cluster_count;
@@ -1934,7 +2228,25 @@ void structure_visibility_compute(
 		0,
 		BIT_VECTOR_SIZE_IN_BYTES(structure->surfaces.count));
 	render.rendered_cluster_count = 0;
+#if defined(OXBOX_VIS_COUNT)
+	{
+		unsigned long long t0 = __builtin_ia32_rdtsc(), t;
+
+		vis_lab_calls = 0;
+		vis_lab_depth = 0;
+		structure_visibility_find_clusters();
+		t = __builtin_ia32_rdtsc() - t0;
+		vis_lab.walk_cycles += t;
+		if (t > vis_lab.walk_most)
+			vis_lab.walk_most = t;
+		vis_lab.calls += vis_lab_calls;
+		if (vis_lab_calls > vis_lab.calls_most)
+			vis_lab.calls_most = vis_lab_calls;
+		vis_lab.clusters += (unsigned long)render.rendered_cluster_count;
+	}
+#else
 	structure_visibility_find_clusters();
+#endif
 
 	if (structures_use_pvs_for_vs)
 	{
@@ -1983,6 +2295,9 @@ void structure_visibility_compute(
 	}
 	profile_exit(render_structure_visibility_portal_traversal);
 
+#if defined(OXBOX_VIS_COUNT)
+	vis_lab.sub_cycles -= __builtin_ia32_rdtsc();
+#endif
 	if (TAG_BLOCK_GET_ELEMENT(
 		&structure->clusters,
 		0,
@@ -2015,6 +2330,21 @@ void structure_visibility_compute(
 		}
 	}
 
+#if defined(OXBOX_VIS_COUNT)
+	vis_lab.sub_cycles += __builtin_ia32_rdtsc();
+	if (++vis_lab.passes >= VIS_LAB_PASSES)
+	{
+		unsigned long n = vis_lab.passes;
+
+		platform_log("visibility %lu passes: a pass: %lu walk calls (most %lu), %lu clusters, %lu portal entries, %lu hulls, "
+			"%lu intersections, deepest %lu; walk %lu Kc (most %lu), subclusters/surfaces %lu Kc; %ld clusters %ld portals",
+			n, vis_lab.calls / n, vis_lab.calls_most, vis_lab.clusters / n, vis_lab.entries / n, vis_lab.hulls / n,
+			vis_lab.intersections / n, vis_lab.deepest, (unsigned long)(vis_lab.walk_cycles / n / 1000),
+			(unsigned long)(vis_lab.walk_most / 1000), (unsigned long)(vis_lab.sub_cycles / n / 1000),
+			structure->clusters.count, structure->cluster_portals.count);
+		csmemset(&vis_lab, 0, sizeof(vis_lab));
+	}
+#endif
 	/* port: a frame that reaches the structure triangles' limit is said once */
 	if (render.environment_surface_count >= MAXIMUM_RENDERED_ENVIRONMENT_SURFACES &&
 		!warned_about_environment_surfaces)

@@ -510,7 +510,7 @@ Every setting, its default and what it does: port/oxbox/opence.ini. A new settin
 tools/check_opence_ini.py (build.sh runs it) stops the build while one read here or in oxbox_perf.c isn't. */
 int oxbox_setting_audio_effects = 1;
 int oxbox_setting_bot_log = 0;
-static int oxbox_setting_perf_log = 0;
+int oxbox_setting_perf_log = 0;   /* (read by oxbox_perf.c too, v1.218) */
 int oxbox_setting_perf_sweep = 0;   /* (the perf sweep: oxbox_perf.c, played by showcase.c) */
 int oxbox_setting_far_players = 1;   /* (v1.195: a network client's far players: network_distributed.c) */
 int oxbox_setting_resting_corpses = 1;   /* (v1.195: corpses at rest left alone: objects.c objects_update) */

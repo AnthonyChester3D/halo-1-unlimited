@@ -2508,6 +2508,22 @@ static void vehicle_rest_test_note(
 #endif
 
 #if defined(HALO_XBOX_TARGET)
+/* oxbox (v1.215): an empty vehicle's steering is float noise, not a turn. A jeep-type vehicle's turn follows its steering
+angle (the angle from its forward to its desired facing); for one nobody drives, tilted a little (a boat on water),
+that angle comes out as noise (1e-19 to 3e-8 rad, never exactly 0), and the definition's "awake while turning" flag
+kept it awake: its whole physics ran every tick, found it at rest, and it woke again (Hydrolysis's 17 sharks: about 2 M
+cycles each a tick in xemu, most of the map's tick). Under a millionth of full lock, with nobody driving, it isn't
+turning: retail's own rule otherwise */
+#define VEHICLE_TURN_NOISE 1e-5f
+#define VEHICLE_TURNING(vehicle) ((vehicle)->vehicle.turn != 0.0f && \
+	((vehicle)->unit.driver_object_index != NONE || fabs((vehicle)->vehicle.turn) >= VEHICLE_TURN_NOISE))
+#else
+#define VEHICLE_TURNING(vehicle) ((vehicle)->vehicle.turn != 0.0f)
+#endif
+#if defined(OXBOX_VEHICLE_IDLE_WHY)
+unsigned long long vehicle_settle_lab[4];   /* (lab: the settling updates' slowly_stop and suspension cycles, count) */
+#endif
+#if defined(HALO_XBOX_TARGET)
 /* oxbox (v1.200): whether a vehicle sits empty and still, for objects.c objects_update, which then leaves it alone
 (opence.ini resting_objects): alive, at rest (so its physics was skipped already), nobody in it, its controls settled,
 nothing running in it as a unit, its own weapons idle (items/weapons.c weapon_held_idle) and its damage idle
@@ -2520,6 +2536,41 @@ boolean vehicle_resting_idle(
 	boolean object_damage_idle(struct object_datum const *object);
 	struct vehicle_datum *vehicle = vehicle_datum_get(vehicle_index);
 	long child;
+#if defined(OXBOX_VEHICLE_IDLE_WHY)
+	/* lab: which test kept a vehicle from resting, counted and logged every 3000 calls */
+	{
+		void platform_log(char const *format, ...);
+		static unsigned long why[12], calls;
+		extern unsigned long long vehicle_settle_lab[4];
+		int k = TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit) ? 0 :
+			!TEST_FLAG(vehicle->object.flags, _object_at_rest_bit) ? 1 :
+			vehicle->object.parent_object_index != NONE ? 2 :
+			(vehicle->unit.driver_object_index != NONE || vehicle->unit.gunner_object_index != NONE) ? 3 :
+			vehicle->vehicle.stop_time != 0 ? 4 : vehicle->vehicle.upending_ticks != 0 ? 5 :
+			(vehicle->vehicle.speed != 0.0f || vehicle->vehicle.slide != 0.0f || vehicle->vehicle.turn != 0.0f) ? 6 :
+			(vehicle->unit.seat_power[0] != 0.0f || vehicle->unit.seat_power[1] != 0.0f) ? 7 :
+			(vehicle->unit.body_stun_ticks != 0 || vehicle->unit.persistent_control_timer != 0) ? 8 :
+			vehicle->unit.gunner_inactive_ticks != CHAR_MAX ? 9 :
+			(vehicle->unit.weapon_drop_delay_ticks != 0 || !object_damage_idle((struct object_datum const *)vehicle)) ? 10 : 11;
+
+		why[k]++;
+		if (++calls >= 3000)
+		{
+			platform_log("vehicle idle why: dead %lu, moving %lu, parented %lu, crewed %lu, stop %lu, upending %lu, speed/slide/turn %lu, "
+				"seat power %lu, stun/control %lu, gunner inactive %lu, drop/damage %lu, children/idle %lu (example speed %d slide %d "
+				"turn %d)", why[0], why[1], why[2], why[3], why[4], why[5], why[6], why[7], why[8], why[9], why[10], why[11],
+				(int)(vehicle->vehicle.speed * 1000.0f), (int)(vehicle->vehicle.slide * 1000.0f), (int)(vehicle->vehicle.turn * 1000.0f));
+			platform_log("vehicle settle: %lu settling updates, slowly_stop %lu Kc each, suspension %lu Kc each",
+				(unsigned long)vehicle_settle_lab[2],
+				(unsigned long)(vehicle_settle_lab[2] ? vehicle_settle_lab[0] / vehicle_settle_lab[2] / 1000 : 0),
+				(unsigned long)(vehicle_settle_lab[2] ? vehicle_settle_lab[1] / vehicle_settle_lab[2] / 1000 : 0));
+			vehicle_settle_lab[0] = vehicle_settle_lab[1] = vehicle_settle_lab[2] = 0;
+			calls = 0;
+			for (k = 0; k < 12; k++)
+				why[k] = 0;
+		}
+	}
+#endif
 
 	if (TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit) ||
 		!TEST_FLAG(vehicle->object.flags, _object_at_rest_bit) ||
@@ -2529,7 +2580,7 @@ boolean vehicle_resting_idle(
 		return FALSE;
 	}
 	if (vehicle->vehicle.stop_time != 0 || vehicle->vehicle.upending_ticks != 0 ||
-		vehicle->vehicle.speed != 0.0f || vehicle->vehicle.slide != 0.0f || vehicle->vehicle.turn != 0.0f ||
+		vehicle->vehicle.speed != 0.0f || vehicle->vehicle.slide != 0.0f || VEHICLE_TURNING(vehicle) ||
 		vehicle->unit.seat_power[0] != 0.0f || vehicle->unit.seat_power[1] != 0.0f)
 	{
 		return FALSE;
@@ -2728,11 +2779,24 @@ boolean vehicle_update(
 	if (definition->unit.object.physics.index!=NONE)
 	{
 		if ((TEST_FLAG(definition->flags, 0) && vehicle->vehicle.speed!=0.0f) ||
-			(TEST_FLAG(definition->flags, 1) && vehicle->vehicle.turn!=0.0f) ||
+			(TEST_FLAG(definition->flags, 1) && VEHICLE_TURNING(vehicle)) ||
 			(TEST_FLAG(definition->flags, 2) && vehicle->unit.seat_power[0]!=0.0f) ||
 			(TEST_FLAG(definition->flags, 3) && vehicle->unit.seat_power[1]!=0.0f) ||
 			(TEST_FLAG(definition->flags, 5) && vehicle->vehicle.slide!=0.0f))
 		{
+#if defined(OXBOX_VEHICLE_IDLE_WHY)
+			/* lab: who's woken here from rest, and by what (the first 40) */
+			{
+				void platform_log(char const *format, ...);
+				static long woken;
+
+				if (TEST_FLAG(vehicle->object.flags, _object_at_rest_bit) && woken++ < 40)
+					platform_log("vehicle woken: %s: flags %08lx, speed %g, turn %g, slide %g, seat power %g %g, stop %d",
+						tag_get_name(vehicle->definition_index), (unsigned long)definition->flags, vehicle->vehicle.speed,
+						vehicle->vehicle.turn, vehicle->vehicle.slide, vehicle->unit.seat_power[0],
+						vehicle->unit.seat_power[1], (int)vehicle->vehicle.stop_time);
+			}
+#endif
 			vehicle->object.flags &= ~FLAG(_object_at_rest_bit);
 		}
 	}
@@ -2817,8 +2881,20 @@ boolean vehicle_update(
 	}
 	else if (vehicle->vehicle.stop_time>0)
 	{
+#if defined(OXBOX_VEHICLE_IDLE_WHY)
+		extern unsigned long long vehicle_settle_lab[4];
+		unsigned long long settle_t0 = __builtin_ia32_rdtsc();
+
+		slowly_stop_vehicle(vehicle_index);
+		vehicle_settle_lab[0] += __builtin_ia32_rdtsc() - settle_t0;
+		settle_t0 = __builtin_ia32_rdtsc();
+		update_suspension(vehicle_index);
+		vehicle_settle_lab[1] += __builtin_ia32_rdtsc() - settle_t0;
+		vehicle_settle_lab[2]++;
+#else
 		slowly_stop_vehicle(vehicle_index);
 		update_suspension(vehicle_index);
+#endif
 	}
 
 	match_assert("c:\\halo\\SOURCE\\units\\vehicles.c", 372,
