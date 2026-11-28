@@ -3069,7 +3069,28 @@ static void sweep_marker(
 	}
 }
 
-/* the .h1ulink files beside the map: which games' maps it was made from */
+/* a file name ends with `ending` (lower case), in any case */
+static boolean name_ends(
+	char const *name,
+	char const *ending)
+{
+	size_t n = strlen(name), e = strlen(ending), k;
+
+	if (n < e)
+		return FALSE;
+	for (k = 0; k < e; k++)
+	{
+		char c = name[n - e + k];
+
+		if ((c >= 'A' && c <= 'Z' ? c + 32 : c) != ending[k])
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/* the .h1ulink files beside the map: which games' maps it was made from (v1.219: the folder's files read by name, not
+by the Xbox's "*.h1ulink" search, which passes over a name with two dots: HMP's MCC links, <map>.mcc.h1ulink, so an
+MCC-only map's origin was "unknown") */
 static void sweep_origin(
 	char const *folder)
 {
@@ -3079,7 +3100,7 @@ static void sweep_origin(
 	HANDLE find;
 
 	strcpy(sweep.origin, "unknown");
-	_snprintf(pattern, sizeof(pattern), "%s\\*.h1ulink", folder);
+	_snprintf(pattern, sizeof(pattern), "%s\\*", folder);
 	pattern[sizeof(pattern) - 1] = 0;
 	find = FindFirstFileA(pattern, &found);
 	if (find == INVALID_HANDLE_VALUE)
@@ -3091,6 +3112,8 @@ static void sweep_origin(
 		HANDLE file;
 		long k;
 
+		if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || !name_ends(found.cFileName, ".h1ulink"))
+			continue;
 		_snprintf(path, sizeof(path), "%s\\%s", folder, found.cFileName);
 		path[sizeof(path) - 1] = 0;
 		file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
@@ -3824,6 +3847,138 @@ static void sweep_order_build(
 		"first", sweep.order_count);
 }
 
+/* v1.219: what's in a folder: whether it holds a .map; its first subfolder that does (into `deeper`); its subfolders'
+names, the first few (into `names`) */
+static boolean folder_look(
+	char const *folder,
+	char *deeper,
+	size_t deeper_size,
+	char *names,
+	size_t names_size)
+{
+	WIN32_FIND_DATAA found;
+	char pattern[260];
+	boolean map = FALSE;
+	long shown = 0;
+	HANDLE find;
+
+	if (deeper)
+		deeper[0] = 0;
+	if (names)
+		names[0] = 0;
+	_snprintf(pattern, sizeof(pattern), "%s\\*", folder);
+	pattern[sizeof(pattern) - 1] = 0;
+	find = FindFirstFileA(pattern, &found);
+	if (find == INVALID_HANDLE_VALUE)
+		return FALSE;
+	do
+	{
+		if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+		{
+			if (name_ends(found.cFileName, ".map"))
+				map = TRUE;
+			continue;
+		}
+		if (found.cFileName[0] == '.')
+			continue;
+		if (names)
+		{
+			size_t used = strlen(names);
+
+			if (shown < 4)
+				_snprintf(names + used, names_size - used, "%s%s", shown ? ", " : "", found.cFileName);
+			else if (shown == 4)
+				_snprintf(names + used, names_size - used, "...");
+			names[names_size - 1] = 0;
+			shown++;
+		}
+		if (deeper && !deeper[0])
+		{
+			char inner[260];
+
+			_snprintf(inner, sizeof(inner), "%s\\%s", folder, found.cFileName);
+			inner[sizeof(inner) - 1] = 0;
+			if (folder_look(inner, NULL, 0, NULL, 0))
+			{
+				_snprintf(deeper, deeper_size, "%s", found.cFileName);
+				deeper[deeper_size - 1] = 0;
+			}
+		}
+	}
+	while (FindNextFileA(find, &found));
+	CloseHandle(find);
+	return map;
+}
+
+/* v1.219: why a priority line's folder map isn't in the list, from what's on the disk (Llama's DeathTrap portal test:
+the line's names didn't match the folders, and each map was one folder too deep) */
+static void sweep_why_missing(
+	char const *key,
+	char *why,
+	size_t size)
+{
+	static char const *const roots[] = { "d:\\maps", "T:\\maps" };
+	char relative[SWEEP_KEY_LENGTH + 8], path[260], deeper[64], names[160];
+	char const *slash;
+	long root, k;
+
+	why[0] = 0;
+	if (key[0] != '+')
+		return;
+	_snprintf(relative, sizeof(relative), "%s", key + 1);
+	relative[sizeof(relative) - 1] = 0;
+	for (k = 0; relative[k]; k++)
+		if (relative[k] == '/')
+			relative[k] = '\\';
+	for (root = 0; root < 2; root++)
+	{
+		DWORD attributes;
+
+		_snprintf(path, sizeof(path), "%s\\%s", roots[root], relative);
+		path[sizeof(path) - 1] = 0;
+		attributes = GetFileAttributesA(path);
+		if (attributes == (DWORD)-1 || !(attributes & FILE_ATTRIBUTE_DIRECTORY))
+			continue;
+		if (folder_look(path, deeper, sizeof(deeper), NULL, 0))
+			_snprintf(why, size, ": maps\\%s has a .map, but the map list left it out (a nosweep file in its pack, or "
+				"its folder names over 30 letters together?)", relative);
+		else if (deeper[0])
+			_snprintf(why, size, ": maps\\%s has no .map, but its folder %s does: one folder too deep (move its files up "
+				"into maps\\%s)", relative, deeper, relative);
+		else
+			_snprintf(why, size, ": maps\\%s has no .map in it", relative);
+		why[size - 1] = 0;
+		return;
+	}
+	/* (no such folder: what the pack's folder has, when there's one) */
+	slash = strchr(key + 1, '/');
+	if (slash)
+	{
+		char pack[64];
+
+		_snprintf(pack, sizeof(pack), "%.*s", (int)(slash - (key + 1)), key + 1);
+		pack[sizeof(pack) - 1] = 0;
+		for (root = 0; root < 2; root++)
+		{
+			DWORD attributes;
+
+			_snprintf(path, sizeof(path), "%s\\%s", roots[root], pack);
+			path[sizeof(path) - 1] = 0;
+			attributes = GetFileAttributesA(path);
+			if (attributes == (DWORD)-1 || !(attributes & FILE_ATTRIBUTE_DIRECTORY))
+				continue;
+			folder_look(path, NULL, 0, names, sizeof(names));
+			_snprintf(why, size, ": there's no maps\\%s; maps\\%s has %s", relative, pack, names[0] ? names : "no folders");
+			why[size - 1] = 0;
+			return;
+		}
+		_snprintf(why, size, ": there's no maps\\%s folder", pack);
+	}
+	else
+		_snprintf(why, size, ": there's no maps\\%s folder", relative);
+	why[size - 1] = 0;
+}
+
 /* v1.199: the phase's map at sweep.step: its index; NONE to pass over (a priority line's map that isn't here); -2 at
 the phase's end */
 static long sweep_step_map(
@@ -3840,7 +3995,12 @@ static long sweep_step_map(
 			return -2;
 		index = sweep_map_index(key);
 		if (index == NONE)
-			platform_log("perf sweep: %s (perf\\%s) isn't on this Xbox", key, SWEEP_PRIORITY);
+		{
+			char why[400];
+
+			sweep_why_missing(key, why, sizeof(why));
+			platform_log("perf sweep: %s (perf\\%s) isn't on this Xbox%s", key, SWEEP_PRIORITY, why);
+		}
 		return index;
 	}
 	case SWEEP_PHASE_NEW:
