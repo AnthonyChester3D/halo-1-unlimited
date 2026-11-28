@@ -46,6 +46,13 @@ def request(method, path, url, key):
         return answer.read()
 
 
+def save(out_dir, name, body):
+    safe = [p for p in name.replace('\\', '/').split('/') if p not in ('', '.', '..')]
+    path = os.path.join(out_dir, *safe)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    open(path, 'wb').write(body)
+
+
 def unpack(data, out_dir):
     """a bundle's files into out_dir, and about.txt: what it is"""
     if data[:4] != b'OXLG' or struct.unpack_from('<I', data, 4)[0] != 1:
@@ -64,10 +71,18 @@ def unpack(data, out_dir):
         body = zlib.decompress(data[at + ENTRY:at + ENTRY + packed])
         assert len(body) == kept, name
         at += ENTRY + packed
-        safe = [p for p in name.replace('\\', '/').split('/') if p not in ('', '.', '..')]
-        path = os.path.join(out_dir, *safe)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        open(path, 'wb').write(body)
+        if name.endswith('/logs.pack'):
+            # (installer 77, developer mode: perf\logs\'s per-map logs, records of name length, name, length, bytes)
+            at2 = 0; n = 0
+            while at2 < len(body):
+                (length,) = struct.unpack_from('<H', body, at2)
+                inner = body[at2 + 2:at2 + 2 + length].decode('utf-8', 'replace')
+                (size,) = struct.unpack_from('<I', body, at2 + 2 + length)
+                save(out_dir, name.rsplit('/', 2)[0] + '/' + inner, body[at2 + 6 + length:at2 + 6 + length + size])
+                at2 += 6 + length + size; n += 1
+            about.append('%s: %d per-map logs, %u bytes' % (name, n, whole))
+            continue
+        save(out_dir, name, body)
         about.append('%s: %u bytes%s' % (name, whole, ' (its last %u)' % kept if start else ''))
     open(os.path.join(out_dir, 'about.txt'), 'w').write('\n'.join(about) + '\n')
     return about

@@ -552,6 +552,13 @@ static HANDLE writer_open(
 		HANDLE file;
 
 		CreateDirectoryA(drives[index], NULL);
+		if (strchr(name, '\\'))
+		{
+			/* (v1.218: the per-map logs' own folder, perf\logs: they're the ones to send and throw away) */
+			_snprintf(path, sizeof(path), "%s\\logs", drives[index]);
+			path[sizeof(path) - 1] = 0;
+			CreateDirectoryA(path, NULL);
+		}
 		_snprintf(path, sizeof(path), "%s\\%s", drives[index], name);
 		path[sizeof(path) - 1] = 0;
 		/* (written through to the disk, a batch at a time: no FlushFileBuffers from this thread, which took the
@@ -2217,6 +2224,8 @@ static boolean session_wanted(
 	return scenario && scenario->type != _scenario_type_main_menu && cache_file_globals.tags_loaded;
 }
 
+static boolean session_quiet(void);
+
 static void session_start(
 	__int64 now)
 {
@@ -2238,8 +2247,10 @@ static void session_start(
 	if (!index)
 		csstrcpy(map, "map");
 	GetSystemTime(&time);
-	_snprintf(name, sizeof(name), "%s_%04d%02d%02d-%02d%02d%02d.csv", map, time.wYear, time.wMonth, time.wDay,
+	/* (v1.218: in perf\logs\, away from the sweep's tables: Send logs sends them and, in developer mode, deletes them) */
+	_snprintf(name, sizeof(name), "logs\\%s_%04d%02d%02d-%02d%02d%02d.csv", map, time.wYear, time.wMonth, time.wDay,
 		time.wHour, time.wMinute, time.wSecond);
+	perf.quiet = session_quiet();
 	name[sizeof(name) - 1] = 0;
 
 	line.length = 0;
@@ -2554,7 +2565,7 @@ static char const sweep_fields[] =
 fast maps run (v1.199: 1, after v1.195-198's multiplayer savings; v1.200: 2, resting vehicles, equipment, scenery and
 off lights; v1.203: 3, resting doors, lifts and switches, teleporters): the maps measured at an older one that weren't
 perfect are measured again, the slowest first (sweep_next) */
-#define SWEEP_VERSION 6
+#define SWEEP_VERSION 7
 #define SWEEP_PRIORITY "sweep_priority.txt"     /* (perf\: maps measured first, a key a line) */
 
 /* v1.201: perf_sweep_lod = 1 with perf_sweep_pass N: the pass's maps (perf\sweep_list_p<N>.txt) measured with widescreen
@@ -2700,6 +2711,26 @@ static void sweep_path(
 {
 	_snprintf(path, size, "%c:\\perf\\%s", sweep.drive ? sweep.drive : 'D', file);
 	path[size - 1] = 0;
+}
+
+/* a map's per-second file isn't written (v1.218): during the perf sweep's runs unless perf_sweep_detail = 1; a map
+played by hand in a sweep's boot is written as without the sweep, when perf_log = 1 (before, the whole boot was quiet,
+so hand tests between sweeps left no file) */
+static boolean session_quiet(
+	void)
+{
+	if (!sweep.on)
+		return FALSE;
+#if defined(OXBOX_SHOWCASE)
+	{
+		extern int oxbox_setting_perf_log;
+		boolean showcase_active(void);
+
+		return showcase_active() ? !sweep.detail : !oxbox_setting_perf_log;
+	}
+#else
+	return !sweep.detail;
+#endif
 }
 
 static struct sweep_done *sweep_find(

@@ -4,7 +4,14 @@
 The bundle (OXLG, version 1, little-endian): a 0x40-byte header ("OXLG", 1, the code's 8 characters, the source (2: the
 installer), the game's build, the installer's version, the file count, the bundle's size, the CRC32 of all after the
 header), then each file: its name (64 bytes, "H1U/perf/sweep_p4.csv"), its whole size, where the part kept starts, how
-much is kept, how much that packs to, then the packed bytes. A settings file's password lines are blanked. */
+much is kept, how much that packs to, then the packed bytes. A settings file's password lines are blanked.
+
+Installer 77: the game writes its per-map perf logs (perf_log = 1, one a map played) in perf\logs\. In developer mode
+(developer.ini developer = 1) Send logs sends all of them, newest first, as one entry, "H1U/perf/logs.pack" (records:
+the name's length (2 bytes), the name ("perf/logs/<file>"), the length (4 bytes), the bytes; one zlib stream, a sync
+flush after each file, so the stream can stop after any of them), as many as the bundle has room for, and deletes
+those once the server has said it has them; the rest wait for the next Send logs. Older games' per-map logs, straight
+in perf\, count too. A player's Send logs still sends only the newest MOST_PERF_LOGS and deletes nothing. */
 #include "logs.h"
 #include "mapstream.h"
 #include "sha256.h"
@@ -19,12 +26,15 @@ much is kept, how much that packs to, then the packed bytes. A settings file's p
 
 #define BUNDLE_HEADER 0x40u
 #define ENTRY 80u
-#define MOST_BUNDLE (6u * 1024u * 1024u)
+#define MOST_BUNDLE (7u * 1024u * 1024u)   /* (the Worker takes 8 MiB) */
 #define MOST_KEPT (3u * 1024u * 1024u)   /* (a file's last part, at most) */
 #define MOST_FILES 48
 #define MOST_PERF_FILES 16      /* (the sweeps' files) */
 #define MOST_PERF_LOGS 8        /* (the newest of the rest: perf_log = 1's, one a map, and a profile build's
                                    profile.bin; installer 75: 8, as 4 left out a10's after three games) */
+
+#define MOST_PACKED 4096       /* (developer mode: per-map logs looked at for the pack, at most) */
+#define PACK_RESERVE 16u       /* (the pack's ending: an empty last block and the Adler-32) */
 
 static char const alphabet[] = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
@@ -142,8 +152,149 @@ static int add(struct pick const *p, unsigned char *bundle, unsigned long *size,
 	return 1;
 }
 
+/* developer mode's per-map logs: found (perf\logs\*, and the older games' perf\<map>_<time>.csv), newest first */
+struct log_file
+{
+	char path[260];
+	char name[64];          /* ("perf/logs/<file>") */
+	FILETIME time;
+	int packed;
+};
+
+static struct log_file *log_files;
+static int log_file_count;
+
+static int is_old_map_log(char const *name)
+{
+	size_t n = strlen(name);
+	/* (perf\<map>_YYYYMMDD-HHMMSS.csv: a perf_log = 1 file from a game before v1.218) */
+	return n > 20 && !_stricmp(name + n - 4, ".csv") && _strnicmp(name, "sweep", 5) && name[n - 11] == '-' &&
+		name[n - 20] == '_';
+}
+
+static void log_files_find(char const *install)
+{
+	static char const *const folders[2] = {"perf\\logs", "perf"};
+	int f;
+	log_file_count = 0;
+	if (!log_files && (log_files = malloc(MOST_PACKED * sizeof(*log_files))) == NULL)
+		return;
+	for (f = 0; f < 2; f++)
+	{
+		char pattern[260];
+		WIN32_FIND_DATAA found;
+		HANDLE find;
+		text_print(pattern, sizeof(pattern), "%s\\%s\\*", install, folders[f]);
+		find = FindFirstFileA(pattern, &found);
+		if (find == INVALID_HANDLE_VALUE)
+			continue;
+		do
+		{
+			struct log_file *l;
+			int k;
+			if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || (f == 1 && !is_old_map_log(found.cFileName)))
+				continue;
+			if (log_file_count >= MOST_PACKED)
+				break;
+			/* (kept newest first) */
+			for (k = log_file_count++; k > 0 && CompareFileTime(&log_files[k - 1].time, &found.ftLastWriteTime) < 0; k--)
+				log_files[k] = log_files[k - 1];
+			l = &log_files[k];
+			text_print(l->path, sizeof(l->path), "%s\\%s\\%s", install, folders[f], found.cFileName);
+			text_print(l->name, sizeof(l->name), "perf/logs/%s", found.cFileName);
+			l->time = found.ftLastWriteTime;
+			l->packed = 0;
+		} while (FindNextFileA(find, &found));
+		FindClose(find);
+	}
+}
+
+/* as many of them as there's room for, into one entry at *size (1 when it's in); each one sent is marked packed */
+static int add_pack(unsigned char *bundle, unsigned long *size, unsigned char *scratch)
+{
+	unsigned char *entry = bundle + *size, *out = entry + ENTRY;
+	unsigned long room, done_out = 0, done_in = 0, adler = adler32(0, NULL, 0);
+	int i, in = 0;
+	z_stream z;
+	if (!log_file_count || MOST_BUNDLE - *size < ENTRY + PACK_RESERVE + 4096)
+		return 0;
+	room = MOST_BUNDLE - *size - ENTRY - PACK_RESERVE;
+	memset(&z, 0, sizeof(z));
+	z.zalloc = logs_alloc;
+	z.zfree = logs_free;
+	if (deflateInit(&z, 6) != Z_OK)
+		return 0;
+	z.next_out = out;
+	z.avail_out = room;
+	for (i = 0; i < log_file_count; i++)
+	{
+		struct log_file *l = &log_files[i];
+		HANDLE file = CreateFileA(l->path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+		unsigned char head[2 + 64 + 4];
+		unsigned long length, n = (unsigned long)strlen(l->name), tentative;
+		DWORD got = 0;
+		int ok, fits;
+		if (file == INVALID_HANDLE_VALUE)
+			continue;
+		length = GetFileSize(file, NULL);
+		ok = length != INVALID_FILE_SIZE && length <= MOST_KEPT && (!length || ReadFile(file, scratch, length, &got, NULL)) &&
+			got == length;
+		CloseHandle(file);
+		if (!ok)
+			continue;              /* (too big for the pack, or unreadable: left, not deleted) */
+		head[0] = (unsigned char)n;
+		head[1] = 0;
+		memcpy(head + 2, l->name, n);
+		head[2 + n] = (unsigned char)length;
+		head[3 + n] = (unsigned char)(length >> 8);
+		head[4 + n] = (unsigned char)(length >> 16);
+		head[5 + n] = (unsigned char)(length >> 24);
+		z.next_in = head;
+		z.avail_in = 6 + n;
+		fits = deflate(&z, Z_NO_FLUSH) == Z_OK && z.avail_out;
+		if (fits)
+		{
+			z.next_in = scratch;
+			z.avail_in = length;
+			/* (a sync flush: everything so far is out and the stream byte-aligned, so it can end here) */
+			fits = deflate(&z, Z_SYNC_FLUSH) == Z_OK && z.avail_out && !z.avail_in;
+		}
+		if (!fits)
+			break;                 /* (no room for this one: the stream ends after the one before it) */
+		tentative = adler32(adler, head, 6 + n);
+		adler = adler32(tentative, scratch, length);
+		done_out = (unsigned long)z.total_out;
+		done_in += 6 + n + length;
+		l->packed = 1;
+		in++;
+	}
+	deflateEnd(&z);
+	if (!in)
+		return 0;
+	/* its ending, after the last whole file: an empty last stored block, then the Adler-32 of all that came before */
+	out[done_out + 0] = 0x01;
+	out[done_out + 1] = 0x00;
+	out[done_out + 2] = 0x00;
+	out[done_out + 3] = 0xFF;
+	out[done_out + 4] = 0xFF;
+	out[done_out + 5] = (unsigned char)(adler >> 24);
+	out[done_out + 6] = (unsigned char)(adler >> 16);
+	out[done_out + 7] = (unsigned char)(adler >> 8);
+	out[done_out + 8] = (unsigned char)adler;
+	done_out += 9;
+	memset(entry, 0, ENTRY);
+	memcpy(entry, "H1U/perf/logs.pack", 18);
+	put32(entry + 64, done_in);
+	put32(entry + 68, 0);
+	put32(entry + 72, done_in);
+	put32(entry + 76, done_out);
+	*size += ENTRY + done_out;
+	return 1;
+}
+
 int logs_send(char const *url, char const *install, char const *own_log, unsigned long build, unsigned long installer_version,
-	char *code, int *files, unsigned long *kilobytes, struct download_report const *report, char *error)
+	int developer, char *code, int *files, unsigned long *kilobytes, int *removed, int *left,
+	struct download_report const *report, char *error)
 {
 	static char const *const top[] = {"oxbox_log.txt", "oxbox_log_previous.txt", "opence.ini", "opence_release.txt",
 		"opence_showcase.txt", "stabbed.txt"};
@@ -156,6 +307,8 @@ int logs_send(char const *url, char const *install, char const *own_log, unsigne
 
 	*files = 0;
 	*kilobytes = 0;
+	*removed = *left = 0;
+	log_file_count = 0;
 	code[0] = 0;
 	if (!bundle || !scratch)
 	{
@@ -177,25 +330,32 @@ int logs_send(char const *url, char const *install, char const *own_log, unsigne
 		pick_in(install, "perf\\sweep_hangs.txt", 512u * 1024u);
 		pick_in(install, "debug.txt", 1024u * 1024u);
 		/* perf's files: the sweeps' (sweep_*), and the newest MOST_PERF_LOGS of the rest (installer 74: perf_log = 1
-		writes one a map played, which piled up) */
-		text_print(pattern, sizeof(pattern), "%s\\perf\\*", install);
-		find = FindFirstFileA(pattern, &found);
-		if (find != INVALID_HANDLE_VALUE)
+		writes one a map played, which piled up; installer 77: those are in perf\logs\ now, and in developer mode
+		they all go in the pack below, so here only the others) */
+		static struct { char name[64]; FILETIME time; } logs[MOST_PERF_LOGS];
+		int count = 0, k, f;
+		for (f = 0; f < 2; f++)
 		{
-			static struct { char name[64]; FILETIME time; } logs[MOST_PERF_LOGS];
-			int count = 0, k;
+			text_print(pattern, sizeof(pattern), f ? "%s\\perf\\logs\\*" : "%s\\perf\\*", install);
+			if (f && developer)
+				break;
+			find = FindFirstFileA(pattern, &found);
+			if (find == INVALID_HANDLE_VALUE)
+				continue;
 			do
 			{
 				char name[64];
-				if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || !_stricmp(found.cFileName, "sweep_hangs.txt"))
+				if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || (!f && !_stricmp(found.cFileName, "sweep_hangs.txt")))
 					continue;
-				text_print(name, sizeof(name), "perf\\%s", found.cFileName);
-				if (!_strnicmp(found.cFileName, "sweep", 5))
+				text_print(name, sizeof(name), f ? "perf\\logs\\%s" : "perf\\%s", found.cFileName);
+				if (!f && !_strnicmp(found.cFileName, "sweep", 5))
 				{
 					if (perf++ < MOST_PERF_FILES)
 						pick_in(install, name, 1024u * 1024u);
 					continue;
 				}
+				if (!f && developer && is_old_map_log(found.cFileName))
+					continue;              /* (in the pack) */
 				/* (kept newest first: the oldest kept gives way) */
 				for (k = count < MOST_PERF_LOGS ? count++ : MOST_PERF_LOGS;
 					k > 0 && CompareFileTime(&logs[k - 1].time, &found.ftLastWriteTime) < 0; k--)
@@ -210,9 +370,11 @@ int logs_send(char const *url, char const *install, char const *own_log, unsigne
 				}
 			} while (FindNextFileA(find, &found));
 			FindClose(find);
-			for (k = 0; k < count; k++)
-				pick_in(install, logs[k].name, 1024u * 1024u);
 		}
+		for (k = 0; k < count; k++)
+			pick_in(install, logs[k].name, 1024u * 1024u);
+		if (developer)
+			log_files_find(install);
 	}
 	for (i = 0; i < pick_count; i++)
 	{
@@ -221,6 +383,9 @@ int logs_send(char const *url, char const *install, char const *own_log, unsigne
 			*slash = '/';
 		*files += add(&picks[i], bundle, &size, scratch);
 	}
+	/* (developer mode: the per-map logs last, in the room that's left) */
+	if (add_pack(bundle, &size, scratch))
+		++*files;
 	if (!*files)
 	{
 		text_print(error, 256, "there are no logs to send");
@@ -257,6 +422,14 @@ int logs_send(char const *url, char const *install, char const *own_log, unsigne
 		goto done;
 	}
 	result = 0;
+	/* the server has them: the per-map logs sent are deleted (developer mode), the rest wait for the next time */
+	for (i = 0; i < log_file_count; i++)
+	{
+		if (log_files[i].packed && DeleteFileA(log_files[i].path))
+			++*removed;
+		else
+			++*left;
+	}
 done:
 	free(bundle);
 	free(scratch);
