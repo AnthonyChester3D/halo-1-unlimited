@@ -729,6 +729,8 @@ static void cluster_count_note(unsigned long caller, unsigned long caller2, unsi
 					cluster_count_lab[k].caller2, cluster_count_lab[k].calls, (unsigned long)(cluster_count_lab[k].cycles / 1000),
 					cluster_count_lab[k].clusters / cluster_count_lab[k].calls);
 			cluster_count_lab[k].calls = 0;
+			cluster_count_lab[k].clusters = 0;   /* (each window on its own: v1.216's lab reset only calls, and its */
+			cluster_count_lab[k].cycles = 0;     /* per-call cycles and clusters grew window by window) */
 		}
 		cluster_count_calls = cluster_count_portals = 0;
 	}

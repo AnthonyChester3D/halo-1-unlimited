@@ -288,6 +288,23 @@ static boolean link_header_line(void *context, char const *line)
 	return TRUE;
 }
 
+/* a link file's name: anything ending in .h1ulink (Halo Map Porter's MCC links are <map>.mcc.h1ulink). The folders are
+searched for every file and the name checked here: the Xbox's own search for "*.h1ulink" passed over a name with a
+second dot (deathtrap.mcc.h1ulink, the first MCC link tried: v1.217), so no MCC link was ever found */
+static boolean link_file_name(char const *name)
+{
+	static char const suffix[] = ".h1ulink";
+	size_t length = strlen(name), k;
+
+	if (length <= sizeof(suffix) - 1)
+		return FALSE;
+	name += length - (sizeof(suffix) - 1);
+	for (k = 0; suffix[k]; k++)
+		if (lower((unsigned char)name[k]) != suffix[k])
+			return FALSE;
+	return TRUE;
+}
+
 /* the folder maps' links, listed again after a map scan */
 static void links_build(void)
 {
@@ -311,7 +328,7 @@ static void links_build(void)
 		HANDLE handle;
 		char *slash;
 
-		if (!key || !hmp_map_folder_file(key, "*.h1ulink", pattern, sizeof(pattern)))
+		if (!key || !hmp_map_folder_file(key, "*", pattern, sizeof(pattern)))
 			continue;
 		handle = FindFirstFileA(pattern, &find);
 		if (handle == INVALID_HANDLE_VALUE)
@@ -324,7 +341,7 @@ static void links_build(void)
 		{
 			struct link_header header;
 
-			if ((find.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
+			if ((find.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || !link_file_name(find.cFileName) ||
 				strlen(folder) + strlen(find.cFileName) + 2 > sizeof(path))
 			{
 				continue;
@@ -427,7 +444,7 @@ static boolean link_path(char *path, long size)
 	boolean found = FALSE;
 	char *slash;
 
-	if (!hmp_map_folder_file(links.key, "*.h1ulink", pattern, sizeof(pattern)))
+	if (!hmp_map_folder_file(links.key, "*", pattern, sizeof(pattern)))
 		return FALSE;
 	handle = FindFirstFileA(pattern, &find);
 	if (handle == INVALID_HANDLE_VALUE)
@@ -438,7 +455,8 @@ static boolean link_path(char *path, long size)
 		*slash = 0;
 	do
 	{
-		if (!(find.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && link_name_hash(find.cFileName) == links.file_hash &&
+		if (!(find.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && link_file_name(find.cFileName) &&
+			link_name_hash(find.cFileName) == links.file_hash &&
 			(long)(strlen(folder) + strlen(find.cFileName) + 2) <= size)
 		{
 			sprintf(path, "%s\\%s", folder, find.cFileName);
