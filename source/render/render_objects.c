@@ -348,6 +348,13 @@ struct render_lighting *object_get_cached_render_lighting(
 	return &lighting_storage;
 }
 
+#if defined(OXBOX_OBJECT_DRAW_COUNT)
+/* lab: the objects' drawing by type: objects, cycles getting their lighting, cycles drawing them (their attachments
+with them); and finding them (find_rendered_objects); logged every 300 frames by render_objects */
+static unsigned long long object_draw_lab[NUMBER_OF_OBJECT_TYPES][3];
+static unsigned long long object_draw_find;
+#endif
+
 void render_objects(
 	void)
 {
@@ -357,7 +364,16 @@ void render_objects(
 	profile_enter(render_objects_section);
 
 	rasterizer_models_begin(FALSE);
+#if defined(OXBOX_OBJECT_DRAW_COUNT)
+	{
+		unsigned long long find_t0 = __builtin_ia32_rdtsc();
+
+		find_rendered_objects();
+		object_draw_find += __builtin_ia32_rdtsc() - find_t0;
+	}
+#else
 	find_rendered_objects();
+#endif
 	OXBOX_PERF_MARK(_oxbox_perf_draw_objects)
 
 	data.shadow = FALSE;
@@ -380,6 +396,33 @@ void render_objects(
 	while (first_person_pass);
 
 	rasterizer_models_end();
+#if defined(OXBOX_OBJECT_DRAW_COUNT)
+	{
+		static long frames;
+
+		if (++frames >= 300)
+		{
+			void platform_log(char const *format, ...);
+			static char const *const names[NUMBER_OF_OBJECT_TYPES] = { "biped", "vehicle", "weapon", "equipment",
+				"garbage", "projectile", "scenery", "machine", "control", "light fixture", "placeholder", "sound scenery" };
+			short type;
+
+			platform_log("object draw: finding them %lu Kc a frame", (unsigned long)(object_draw_find / frames / 1000));
+			for (type = 0; type < NUMBER_OF_OBJECT_TYPES; type++)
+			{
+				unsigned long long *t = object_draw_lab[type];
+
+				if (t[0])
+					platform_log("object draw: %s: %lu a frame, lighting %lu Kc each, drawing %lu Kc each (%lu Kc a frame in all)",
+						names[type], (unsigned long)(t[0] / frames), (unsigned long)(t[1] / t[0] / 1000),
+						(unsigned long)(t[2] / t[0] / 1000), (unsigned long)((t[1] + t[2]) / frames / 1000));
+				t[0] = t[1] = t[2] = 0;
+			}
+			object_draw_find = 0;
+			frames = 0;
+		}
+	}
+#endif
 
 	profile_exit(render_objects_section);
 
@@ -1209,6 +1252,10 @@ static void render_object(
 			struct object_definition *definition =
 				object_definition_get(object->definition_index);
 
+#if defined(OXBOX_OBJECT_DRAW_COUNT)
+			unsigned long long draw_t0 = __builtin_ia32_rdtsc();
+			short draw_type = object->object.type;
+#endif
 			if (needs_lighting)
 			{
 				data->lighting = object_get_cached_render_lighting(
@@ -1219,6 +1266,11 @@ static void render_object(
 			{
 				data->lighting = NULL;
 			}
+#if defined(OXBOX_OBJECT_DRAW_COUNT)
+			object_draw_lab[draw_type][0]++;
+			object_draw_lab[draw_type][1] += __builtin_ia32_rdtsc() - draw_t0;
+			draw_t0 = __builtin_ia32_rdtsc();
+#endif
 
 			if (editor_preprocess_rendered_object(data->object_index, data->lighting))
 			{
@@ -1238,6 +1290,9 @@ static void render_object(
 
 				render_object_list(data, &model_effect, data->object_index);
 			}
+#if defined(OXBOX_OBJECT_DRAW_COUNT)
+			object_draw_lab[draw_type][2] += __builtin_ia32_rdtsc() - draw_t0;
+#endif
 		}
 	}
 
