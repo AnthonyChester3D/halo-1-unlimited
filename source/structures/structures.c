@@ -347,6 +347,13 @@ boolean structure_cluster_mark(
 	return FALSE;
 }
 
+#if defined(OXBOX_CLUSTER_COUNT)
+static unsigned long cluster_count_portals;   /* (lab: structure_clusters_in_sphere's counter, below) */
+#define CLUSTER_COUNT_PORTAL() (cluster_count_portals++)
+#else
+#define CLUSTER_COUNT_PORTAL()
+#endif
+
 boolean sphere_intersects_cluster_portal(
 	struct structure_bsp *structure,
 	short portal_index,
@@ -393,6 +400,7 @@ boolean sphere_intersects_cluster_portal(
 		planes,
 		portal->plane_index,
 		real_plane3d);
+	CLUSTER_COUNT_PORTAL();
 	plane_distance = plane3d_distance_to_point(collision_plane, point);
 
 	if (fabs(plane_distance) < radius &&
@@ -689,7 +697,66 @@ void render_debug_fog_planes(
 	return;
 }
 
+#if defined(OXBOX_CLUSTER_COUNT)
+/* lab: the cluster searches by caller and the caller's caller: calls, cycles, clusters found; the portals tested in all
+(sphere_intersects_cluster_portal); logged every 20000 searches */
+static struct { unsigned long caller, caller2, calls, clusters; unsigned long long cycles; } cluster_count_lab[64];
+static unsigned long cluster_count_calls;
+static void cluster_count_note(unsigned long caller, unsigned long caller2, unsigned long long cycles, short clusters)
+{
+	void platform_log(char const *format, ...);
+	long k;
+
+	for (k = 0; k < 64; k++)
+	{
+		if (!cluster_count_lab[k].calls || (cluster_count_lab[k].caller == caller && cluster_count_lab[k].caller2 == caller2))
+		{
+			cluster_count_lab[k].caller = caller;
+			cluster_count_lab[k].caller2 = caller2;
+			cluster_count_lab[k].calls++;
+			cluster_count_lab[k].clusters += clusters;
+			cluster_count_lab[k].cycles += cycles;
+			break;
+		}
+	}
+	if (++cluster_count_calls >= 20000)
+	{
+		platform_log("cluster count: %lu searches, %lu portals tested", cluster_count_calls, cluster_count_portals);
+		for (k = 0; k < 64 && cluster_count_lab[k].calls; k++)
+		{
+			if (cluster_count_lab[k].calls >= 50)
+				platform_log("cluster caller %lx %lx: %lu calls, %lu Kc, %lu clusters each", cluster_count_lab[k].caller,
+					cluster_count_lab[k].caller2, cluster_count_lab[k].calls, (unsigned long)(cluster_count_lab[k].cycles / 1000),
+					cluster_count_lab[k].clusters / cluster_count_lab[k].calls);
+			cluster_count_lab[k].calls = 0;
+		}
+		cluster_count_calls = cluster_count_portals = 0;
+	}
+}
+#endif
+
+#if defined(OXBOX_CLUSTER_COUNT)
+static short structure_clusters_in_sphere_counted(short, real_point3d const *, real, short, short *);
+
 short structure_clusters_in_sphere(
+	short cluster_index,
+	real_point3d const *position,
+	real radius,
+	short maximum_count,
+	short *intersected_indices)
+{
+	unsigned long long t0 = __builtin_ia32_rdtsc();
+	short found = structure_clusters_in_sphere_counted(cluster_index, position, radius, maximum_count, intersected_indices);
+
+	cluster_count_note((unsigned long)__builtin_return_address(0), (unsigned long)__builtin_return_address(1),
+		__builtin_ia32_rdtsc() - t0, found);
+	return found;
+}
+
+static short structure_clusters_in_sphere_counted(
+#else
+short structure_clusters_in_sphere(
+#endif
 	short cluster_index,
 	real_point3d const *position,
 	real radius,

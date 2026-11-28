@@ -455,6 +455,34 @@ boolean machine_get_elevator_position(
 
 /* port: objects.c calls this after computing the new collision nodes. The
 same displacement carries riders and moves their floor, including phase snaps. */
+#if defined(OXBOX_RIDER_CHECK)
+unsigned long long oxbox_rider_check[2];   /* (lab: searches checked, bipeds they'd have carried; logged every 20000) */
+#endif
+#if defined(HALO_XBOX_TARGET)
+/* oxbox (v1.216): whether a biped rides this machine now: its elevator object (bipeds.c sets it each update) is this
+machine. A moving elevator searched every tick for the bipeds in its bounding sphere and carried those that ride it;
+with none riding, the search found nothing to carry. On a level cut into small clusters that search walked dozens of
+them a tick for each moving machine (DeathTrap: 73 machines, ~37 clusters a search, xemu); the object headers' walk
+asks each biped directly, as of now, and only a machine someone rides searches as before */
+static boolean machine_has_riders(
+	long machine_index)
+{
+	struct data_iterator iterator;
+	struct object_header_datum *header;
+
+	data_iterator_new(&iterator, object_header_data);
+	while ((header = (struct object_header_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		if (header->type == _object_type_biped &&
+			((struct biped_datum *)header->datum)->biped.elevator_object_index == machine_index)
+		{
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+#endif
+
 void machine_move_elevator_riders(
 	long machine_index,
 	real_point3d const *previous_position)
@@ -479,7 +507,34 @@ void machine_move_elevator_riders(
 		node_position = &node_matrix->position;
 		elevator_offset.j = node_position->y - previous_position->y;
 		elevator_offset.k = node_position->z - previous_position->z;
-		if (elevator_offset.i != 0.0f || elevator_offset.j != 0.0f || elevator_offset.k != 0.0f)
+#if defined(OXBOX_RIDER_CHECK)
+		/* (lab: a machine nobody rides searched anyway: a biped it would carry is a difference) */
+		if ((elevator_offset.i != 0.0f || elevator_offset.j != 0.0f || elevator_offset.k != 0.0f) &&
+			!machine_has_riders(machine_index))
+		{
+			extern unsigned long long oxbox_rider_check[2];
+			short found = objects_in_sphere(_object_mask_biped, _object_mask_biped, &machine->object.location,
+				&machine->object.bounding_sphere_center, machine->object.bounding_sphere_radius, elevator_object_indices,
+				NUMBEROF(elevator_object_indices));
+			short k;
+
+			for (k = 0; k < found; k++)
+				if (biped_get(elevator_object_indices[k])->biped.elevator_object_index == machine_index)
+					oxbox_rider_check[1]++;
+			if (++oxbox_rider_check[0] % 20000 == 0)
+			{
+				void platform_log(char const *format, ...);
+
+				platform_log("rider check: %lu searches skipped, %lu riders they'd have carried",
+					(unsigned long)oxbox_rider_check[0], (unsigned long)oxbox_rider_check[1]);
+			}
+		}
+#endif
+		if ((elevator_offset.i != 0.0f || elevator_offset.j != 0.0f || elevator_offset.k != 0.0f)
+#if defined(HALO_XBOX_TARGET)
+			&& machine_has_riders(machine_index)
+#endif
+			)
 		{
 			object_count = objects_in_sphere(
 				_object_mask_biped,
