@@ -1534,7 +1534,12 @@ static short structure_visibility_build_surfaces_traverse_node(
 	return found_count;
 }
 
-short structure_visibility_build_surfaces(
+#if defined(OXBOX_LIGHT_CHECK)
+static boolean structure_visibility_compare_surfaces(long a, long b) { return a > b; }   /* (qsort_4byte: TRUE = out of order) */
+#endif
+
+static short structure_visibility_build_surfaces_unsorted(
+	unsigned long **found_flags,
 	long *surface_indices,
 	short maximum_count,
 	real_point3d const *bounding_sphere_center,
@@ -1546,7 +1551,7 @@ short structure_visibility_build_surfaces(
 	short const *cluster_indices)
 {
 	struct structure_bsp *structure = global_structure_bsp_get();
-	unsigned long surface_flags[MAXIMUM_SURFACES_PER_STRUCTURE / LONG_BITS];
+	unsigned long *surface_flags = *found_flags;
 	real_rectangle3d sphere_bounds;
 	struct location center_location;
 	short found_cluster_indices[MAXIMUM_CLUSTERS_PER_STRUCTURE];
@@ -1651,6 +1656,76 @@ short structure_visibility_build_surfaces(
 		bounding_surfaces,
 		_intersection_spanning,
 		0);
+}
+
+/* oxbox (v1.216): the surfaces a light (or a shadow) reaches, in ascending order. Each of this search's callers (the
+lights' and shadows' passes, structure_render.c) sorted the list at once (structure_render_sort_surface_indices: about
+four fifths of a light's triangle build, xemu, no_remorse); the search's own bit vector holds exactly the surfaces it
+found (each set as it's added), so reading it in order gives the sorted list at the cost of a scan, and the sort finds
+it in order. The same surfaces, the same order */
+short structure_visibility_build_surfaces(
+	long *surface_indices,
+	short maximum_count,
+	real_point3d const *bounding_sphere_center,
+	real bounding_sphere_radius,
+	real_rectangle3d const *bounding_box,
+	short bounding_surface_count,
+	real_plane3d const *bounding_surfaces,
+	short cluster_count,
+	short const *cluster_indices)
+{
+	unsigned long surface_flags[MAXIMUM_SURFACES_PER_STRUCTURE / LONG_BITS];
+	unsigned long *flags = surface_flags;
+	short count = structure_visibility_build_surfaces_unsorted(&flags, surface_indices, maximum_count, bounding_sphere_center,
+		bounding_sphere_radius, bounding_box, bounding_surface_count, bounding_surfaces, cluster_count, cluster_indices);
+#if defined(HALO_XBOX_TARGET)
+	struct structure_bsp *structure = global_structure_bsp_get();
+
+	long lowest = LONG_MAX, highest = 0, scan;
+
+	/* (the scan reads only the words between the lowest and the highest surface found; when that's long against the
+	list, a list sorted by the radix sort costs less, and it's left as found) */
+	for (scan = 0; scan < count; scan++)
+	{
+		if (surface_indices[scan] < lowest)
+			lowest = surface_indices[scan];
+		if (surface_indices[scan] > highest)
+			highest = surface_indices[scan];
+	}
+	if (count > 1 && structure_bsp_port_verify(structure) && lowest >= 0 &&
+		highest / LONG_BITS - lowest / LONG_BITS + 1 <= 2 * (long)count)
+	{
+		long const words = highest / LONG_BITS + 1;
+		long word, written = 0;
+#if defined(OXBOX_LIGHT_CHECK)
+		/* (lab: the walk's list, sorted the old way, against the scan's) */
+		extern unsigned long long oxbox_light_check[2];
+		static long old_order[4096];
+		long k;
+
+		for (k = 0; k < count && k < 4096; k++)
+			old_order[k] = surface_indices[k];
+		qsort_4byte(old_order, k, structure_visibility_compare_surfaces);
+#endif
+
+		for (word = lowest / LONG_BITS; word < words && written < count; word++)
+		{
+			unsigned long bits = surface_flags[word];
+
+			while (bits && written < count)
+			{
+				surface_indices[written++] = word * LONG_BITS + __builtin_ctzl(bits);
+				bits &= bits - 1;
+			}
+		}
+#if defined(OXBOX_LIGHT_CHECK)
+		oxbox_light_check[0]++;
+		if (written != count || memcmp(old_order, surface_indices, k * sizeof(long)))
+			oxbox_light_check[1]++;
+#endif
+	}
+#endif
+	return count;
 }
 
 static void structure_visibility_traverse_cluster(
