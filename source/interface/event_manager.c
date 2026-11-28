@@ -81,6 +81,10 @@ static void queue_event(
 
 struct event_manager_globals event_manager_globals = { 0 };
 
+#if defined(OXBOX_SHOWCASE)
+static unsigned long event_manager_time_of_last_press_value;
+#endif
+
 /* ---------- public code */
 
 void event_manager_initialize(
@@ -161,6 +165,14 @@ unsigned long event_manager_time_of_last_event(
 {
 	return event_manager_globals.state.time_of_last_event;
 }
+
+#if defined(OXBOX_SHOWCASE)
+unsigned long event_manager_time_of_last_press(
+	void)
+{
+	return event_manager_time_of_last_press_value;
+}
+#endif
 
 void event_manager_post_button(
 	short controller_index,
@@ -310,6 +322,14 @@ static void queue_event(
 		if (event->type != _event_type_null)
 		{
 			event_manager_globals.state.time_of_last_event = time;
+#if defined(OXBOX_SHOWCASE)
+			/* oxbox: and a press other than White's (in the perf sweep's run White marks the map for later, the run
+			not interrupted: port/linux/game/showcase.c showcase_mark) */
+			if (event->type != _event_type_button || event->data.button.index != _gamepad_analog_button_white)
+			{
+				event_manager_time_of_last_press_value = time;
+			}
+#endif
 		}
 	}
 

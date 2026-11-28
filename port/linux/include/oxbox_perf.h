@@ -71,6 +71,9 @@ struct oxbox_perf_hooks
 	/* (v1.178) a map load's steps (enum oxbox_perf_load_step; name: the map's, at _oxbox_perf_load_begin): the log's
 	"load:" line, once the first frame is drawn */
 	void (*load)(long step, char const *name);
+	/* (v1.221) White pressed in a sweep's run (showcase.c showcase_mark): the map (its key, its name) marked
+	for a look later, a line in perf\sweep_marks.txt */
+	void (*sweep_mark)(char const *key, wchar_t const *name);
 };
 
 /* a map load's steps, each the end of one (game.c, cache_files.c, scenario.c): the copies into the cache (a map, its

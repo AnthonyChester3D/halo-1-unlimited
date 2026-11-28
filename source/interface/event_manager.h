@@ -50,6 +50,12 @@ boolean get_next_event(
 unsigned long event_manager_time_of_last_event(
 	void);
 
+#if defined(OXBOX_SHOWCASE)
+/* oxbox: the last press's time but for White's (the perf sweep's mark: showcase.c) */
+unsigned long event_manager_time_of_last_press(
+	void);
+#endif
+
 void event_manager_flush(
 	void);
 

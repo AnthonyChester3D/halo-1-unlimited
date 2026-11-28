@@ -45,6 +45,11 @@ struct observer_result const *showcase_camera(short local_player_index, struct o
 /* its fade to black, after the HUD and the menus are drawn */
 void showcase_render(void);
 
+/* (v1.221) White pressed on any controller (oxbox_diagnostics.c): in a perf sweep's run, the map marked for a look
+later (perf\sweep_marks.txt) and "Marked: <its name>" shown, the run not interrupted (Llama, 2026-11-28: one button,
+as both thumbsticks clicked would move a stick); TRUE then */
+boolean showcase_mark(void);
+
 /* no title music now: it's between its maps (ui_widget.c ui_start_main_menu_music) */
 boolean showcase_quiet(void);
 
