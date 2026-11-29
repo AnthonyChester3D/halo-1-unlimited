@@ -38,6 +38,7 @@ NAS's; with an allow_unsigned line in it, the test packages there (not signed) a
 #include "library.h"
 #include "logs.h"
 #include "package.h"
+#include "packart.h"
 #include "packs.h"
 #include "pictures.h"
 #include "scancache.h"
@@ -57,7 +58,7 @@ into the next program's memory) */
 #define TITLE "Halo 1 Unlimited installer"
 /* the installer's version: a package carrying a higher one can update it (tools/mkpackage.py reads it from the mark) */
 #ifndef INSTALLER_VERSION
-#define INSTALLER_VERSION 77
+#define INSTALLER_VERSION 78
 #endif
 __attribute__((used)) static struct
 {
@@ -753,6 +754,9 @@ static int poll_input(void)
 	return NONE;
 }
 
+static int library_watch_state(void);
+static int library_watch_seen;
+
 /* (the spinner stops while it waits for a button: nothing is being done; and moves again after it) */
 static int wait_input(void)
 {
@@ -763,6 +767,12 @@ static int wait_input(void)
 		if (menu_watches_check && check_state != check_seen)
 		{
 			check_seen = check_state;
+			b = REFRESH;
+			break;
+		}
+		if (menu_watches_check && library_watch_state() != library_watch_seen)
+		{
+			library_watch_seen = library_watch_state();
 			b = REFRESH;
 			break;
 		}
@@ -2834,6 +2844,8 @@ static int check_put(void *context, unsigned char const *data, unsigned long siz
 	return check_got >= sizeof(check_head);    /* (enough: the rest isn't fetched) */
 }
 
+static void library_background_fetch(void);
+
 static DWORD WINAPI check_main(LPVOID unused)
 {
 	char url[512], address[32], error[256];
@@ -2856,6 +2868,7 @@ static DWORD WINAPI check_main(LPVOID unused)
 	check_release = u32(check_head + 116);
 	check_build = u32(check_head + 124);
 	check_state = newer_package(check_release, check_build) ? CHECK_NEWER : CHECK_NEWEST;
+	library_background_fetch();        /* (installer 78: the main menu says how many maps have updates) */
 	return 0;
 }
 
@@ -4174,24 +4187,112 @@ static void library_step(void *context, char const *text)
 }
 
 static struct library library;          /* (the library's catalog: fetched once a run, again when its address changes) */
+static char library_cache[300];            /* (the pictures file: the install's updater\library_pictures.bin) */
+static int library_pictures_ok;
 static char library_loaded_from[512];
 
-/* the library's catalog here: 0 when it is (else the player was told why not) */
-static int library_load(void)
+/* (installer 78) the catalog's address (developer.ini's library_url, else the library's), and its format 2 one beside
+it: "catalog.oxlb" -> "catalog2.oxlb" (an address naming another file is used as it is) */
+static void library_urls(char *url, char *url2, int size)
 {
-	char url[512], error[256], address[32];
+	size_t n;
+	text_print(url, size, "%s", developer_library[0] ? developer_library : LIBRARY_DEFAULT_URL);
+	text_print(url2, size, "%s", url);
+	n = strlen(url);
+	if (n >= 12 && !_stricmp(url + n - 12, "catalog.oxlb"))
+		text_print(url2 + n - 12, size - (int)(n - 12), "%s", LIBRARY_CATALOG2);
+}
+
+/* the catalog fetched: format 2's first, format 1's when there's no format 2 one; 0 when it's in library */
+static int library_fetch_any(struct library *into, char *error)
+{
+	char url[512], url2[512];
+	int i, unsigned_ok = developer_library[0] && developer_unsigned;
+	library_urls(url, url2, sizeof(url));
+	i = library_fetch(url2, unsigned_ok, into, error);
+	if (i && strcmp(url, url2))
+	{
+		char seen[300];
+		text_print(seen, sizeof(seen), "library: %s: %s (the format 1 list instead)", url2, error);
+		log_file(seen);
+		i = library_fetch(url, unsigned_ok, into, error);
+	}
+	return i;
+}
+
+/* (installer 78) the catalog fetched once on the update check's thread after its own answer (check_main): Download New
+Maps' updates said on the main menu; 2 once it's done (library_background_result: 0 it's in) */
+static struct library library_background;
+static volatile int library_background_state, library_background_result;
+static int library_note_updates = -1;
+
+static int library_watch_state(void)
+{
+	return library_background_state;
+}
+
+static void library_background_fetch(void)
+{
+	char address[32], error[256];
+	if (!(library_ready() || developer_library[0]))
+		return;
+	library_background_state = 1;
+	library_background_result = download_network(NULL, address, error) ? 1 : library_fetch_any(&library_background, error);
+	library_background_state = 2;
+}
+
+/* the pictures file kept beside the install (its updater folder) */
+static void library_pictures_load(struct halo *h)
+{
+	char folder[300], error[256];
+	struct download_report report = {library_step, library_progress, "Pictures"};
+	library_pictures_ok = 0;
+	if (!h || library.format < 2 || !library.pictures_file[0])
+		return;
+	text_print(folder, sizeof(folder), "%s\\updater", h->path);
+	CreateDirectoryA(folder, NULL);
+	text_print(library_cache, sizeof(library_cache), "%s\\library_pictures.bin", folder);
+	player_heading("Download New Maps");
+	screen_text(MENU_TOP, 1, COLOUR_GREY, "Getting the maps' pictures...");
+	screen_show();
+	library_pictures_ok = !library_pictures(&library, library_cache, &report, error);
+	if (!library_pictures_ok)
+	{
+		char line[320];
+		text_print(line, sizeof(line), "library: the pictures: %s", error);
+		log_file(line);
+	}
+}
+
+/* the library's catalog here: 0 when it is (else the player was told why not) */
+static int library_load(struct halo *h)
+{
+	char url[512], url2[512], error[256], address[32];
 	int i;
-	text_print(url, sizeof(url), "%s", developer_library[0] ? developer_library : LIBRARY_DEFAULT_URL);
+	library_urls(url, url2, sizeof(url));
 	check_wait();                      /* (one download at a time: the update check's is done) */
 	if (library.items && !strcmp(library_loaded_from, url))
+	{
+		if (!library_pictures_ok)
+			library_pictures_load(h);
 		return 0;
+	}
 	library_free(&library);
+	/* (the start's own fetch, when it got it: no second one) */
+	if (library_background_state == 2 && !library_background_result && library_background.items)
+	{
+		library = library_background;
+		memset(&library_background, 0, sizeof(library_background));
+		library_background_state = 0;
+		text_print(library_loaded_from, sizeof(library_loaded_from), "%s", url);
+		library_pictures_load(h);
+		return 0;
+	}
 	player_heading("Download New Maps");
 	screen_text(MENU_TOP, 1, COLOUR_GREY, "Looking at the map library...");
 	screen_show();
 	library_started = GetTickCount();
-	if ((i = download_network(NULL, address, error) ? 1 :
-		library_fetch(url, developer_library[0] && developer_unsigned, &library, error)) != 0)
+	if ((i = download_network(NULL, address, error) ? 1 : library_fetch_any(&library, error)) != 0)
 	{
 		char text[400];
 		log_file(error);
@@ -4204,154 +4305,1308 @@ static int library_load(void)
 	text_print(library_loaded_from, sizeof(library_loaded_from), "%s", url);
 	{
 		char line[200];
-		text_print(line, sizeof(line), "library: %d items (serial %lu, %s) from %s in %lu ms", library.count,
-			library.serial, library.signer[0] ? library.signer : "not signed", url, GetTickCount() - library_started);
+		text_print(line, sizeof(line), "library: %d items (format %d, serial %lu, %s) from %s in %lu ms", library.count,
+			library.format, library.serial, library.signer[0] ? library.signer : "not signed", url,
+			GetTickCount() - library_started);
 		log_file(line);
 	}
+	library_pictures_load(h);
 	return 0;
 }
 
-/* the library's single maps (packs 0) or its whole map packs (packs 1): each one's state, A to get or remove it */
-static void player_library(struct halo *h, int packs)
+/* ---- the library's shelves (installer 78, catalog format 2: docs/map_library.md): H1U's Picks, Multiplayer Maps,
+Campaigns (whole packs) and Map Packs, each a list sorted as the game's map list sorts (X: the next sort; LT / RT jump
+between its groups), its items' pictures beside it. A marks an item, Y marks the rest of a map's pack, START gets what's
+marked: the queue (shelf_run), one download after another, a failure not stopping the rest, a receipt at the end ---- */
+
+enum { SHELF_PICKS, SHELF_MULTIPLAYER, SHELF_CAMPAIGNS, SHELF_PACKS, SHELF_COUNT };
+static char const *const shelf_titles[SHELF_COUNT] = {"H1U's Picks", "Multiplayer Maps", "Campaigns", "Map Packs"};
+
+enum { SORT_NAME, SORT_POPULAR, SORT_NEWEST, SORT_SIZE, SORT_PLAYERS, SORT_GAMETYPES, SORT_GENRES, SORT_PACKS, SORT_COUNT };
+static char const *const shelf_sort_titles[SORT_COUNT] = {"Name", "Popular", "Newest", "Size", "Players", "Gametypes",
+	"Genres", "Packs"};
+
+
+/* (the picture beside a list: an item's 256x128 map picture's shown part, Halo's 140x114, at twice its size) */
+#define SHELF_PICTURE_WIDTH 280
+#define SHELF_PICTURE_HEIGHT 228
+#define SHELF_PICTURE_ROW 3
+#define SHELF_PICTURE_COLUMN 37
+#define SHELF_LIST_TOP 5
+#define SHELF_LIST_ROWS 19
+#define SHELF_DETAIL_TOP 18
+#define SHELF_DETAIL_ROWS 7
+static unsigned long shelf_pixels[SHELF_PICTURE_WIDTH * SHELF_PICTURE_HEIGHT];
+
+/* a map picture (preview.bin's 16 KB) as the pixels beside the list; 0 when it isn't one */
+static int picture_pixels_from(unsigned char const *raw)
 {
-	char const *list_title = packs ? "Full Map Packs" : "Individual Maps";
-	struct menu_item *items;
-	int *shown;
-	char maps[200], error[256];
-	int k = 0, i, count;
-	text_print(maps, sizeof(maps), "%s\\maps", h->path);
-	items = malloc(library.count * sizeof(*items));
-	shown = malloc(library.count * sizeof(*shown));
-	if (!items || !shown)
+	struct art_frame frame = {256, 128, 14, 0, 0, LIBRARY_PICTURE_SIZE};
+	unsigned char *rgba = art_decode(&frame, raw);
+	int x, y;
+	if (!rgba)
+		return 0;
+	for (y = 0; y < SHELF_PICTURE_HEIGHT; y++)
+		for (x = 0; x < SHELF_PICTURE_WIDTH; x++)
+		{
+			unsigned char const *s = rgba + ((size_t)(y / 2) * 256 + x / 2) * 4;
+			shelf_pixels[y * SHELF_PICTURE_WIDTH + x] = (unsigned long)s[0] << 16 | (unsigned long)s[1] << 8 | s[2];
+		}
+	free(rgba);
+	return 1;
+}
+
+/* no picture: a dark frame where it goes */
+static void picture_pixels_none(void)
+{
+	int x, y;
+	for (y = 0; y < SHELF_PICTURE_HEIGHT; y++)
+		for (x = 0; x < SHELF_PICTURE_WIDTH; x++)
+			shelf_pixels[y * SHELF_PICTURE_WIDTH + x] = x == 0 || y == 0 || x == SHELF_PICTURE_WIDTH - 1 ||
+				y == SHELF_PICTURE_HEIGHT - 1 ? COLOUR_BAR : 0x0A1220;
+}
+
+static void picture_show(void)
+{
+	screen_picture(SHELF_PICTURE_ROW, SHELF_PICTURE_COLUMN, SHELF_PICTURE_WIDTH, SHELF_PICTURE_HEIGHT, shelf_pixels);
+}
+
+/* a size as a player reads it: "12 MB", "1.4 GB" */
+static char const *size_text(unsigned long long bytes, char *out, int size)
+{
+	unsigned long mb = (unsigned long)((bytes + 524288) >> 20);
+	if (mb >= 1024)
+		text_print(out, size, "%lu.%lu GB", mb / 1024, mb % 1024 * 10 / 1024);
+	else
+		text_print(out, size, "%lu MB", mb ? mb : 1);
+	return out;
+}
+
+static int shelf_has(struct library_item const *it, int shelf)
+{
+	switch (shelf)
 	{
-		free(items);
-		free(shown);
-		return;
+	case SHELF_PICKS:
+		return it->pick && !(it->pack_of[0] && it->play == LIBRARY_PLAY_CAMPAIGN);
+	case SHELF_MULTIPLAYER:
+		return !it->pack && it->play != LIBRARY_PLAY_CAMPAIGN;
+	case SHELF_CAMPAIGNS:
+		return it->pack && it->play == LIBRARY_PLAY_CAMPAIGN;
+	default:
+		return it->pack && it->play != LIBRARY_PLAY_CAMPAIGN;
 	}
-	library_settle(&library, maps);
+}
+
+static int shelf_count(int shelf)
+{
+	int i, n = 0;
+	for (i = 0; i < library.count; i++)
+		n += shelf_has(&library.items[i], shelf);
+	return n;
+}
+
+/* the sorts a shelf has: the maps' all of them, the packs' (and the Picks', both together) fewer */
+static int shelf_sort_ok(int shelf, int sort)
+{
+	if (shelf == SHELF_MULTIPLAYER)
+		return 1;
+	return sort == SORT_NAME || sort == SORT_POPULAR || sort == SORT_NEWEST || sort == SORT_SIZE;
+}
+
+/* an item's whole download: a format 2 pack's shared part and its maps not here, else its own zip */
+static unsigned long long item_bytes(int index, int all)
+{
+	struct library_item const *it = &library.items[index];
+	unsigned long long bytes = 0;
+	int k;
+	if (!(it->pack && library.format >= 2))
+		return it->size;
+	if (all || !it->shared_in)
+		bytes += it->size;
+	for (k = 0; k < library.count; k++)
+		if (library.items[k].pack_index == index && (all || library.items[k].state != LIBRARY_INSTALLED))
+			bytes += library.items[k].size;
+	return bytes;
+}
+
+/* ---- the queue: what's marked, made jobs (a pack: its shared part, then its maps not here) ---- */
+
+static int *queue_jobs;
+static int queue_count;
+
+static void queue_add(int index, char *seen)
+{
+	if (seen[index])
+		return;
+	seen[index] = 1;
+	queue_jobs[queue_count++] = index;
+}
+
+/* the jobs for what's marked: how many; bytes: their downloads (a pack's shared part once), room: what they take on
+the drive with the biggest zip beside them */
+static int queue_make(unsigned long long *bytes, unsigned long long *room)
+{
+	char *seen = calloc(library.count ? library.count : 1, 1), *shared_counted = calloc(library.count ? library.count : 1, 1);
+	unsigned long biggest = 0;
+	int i, k;
+	free(queue_jobs);
+	queue_jobs = malloc((library.count ? library.count : 1) * sizeof(*queue_jobs));
+	queue_count = 0;
+	*bytes = *room = 0;
+	if (!seen || !shared_counted || !queue_jobs)
+	{
+		free(seen);
+		free(shared_counted);
+		return 0;
+	}
+	for (i = 0; i < library.count; i++)
+	{
+		struct library_item const *it = &library.items[i];
+		if (!it->marked)
+			continue;
+		if (it->pack && library.format >= 2)
+		{
+			if (!it->shared_in && it->file[0])
+				queue_add(i, seen);
+			for (k = 0; k < library.count; k++)
+				if (library.items[k].pack_index == i && library.items[k].state != LIBRARY_INSTALLED)
+					queue_add(k, seen);
+		}
+		else if (it->state != LIBRARY_INSTALLED)
+			queue_add(i, seen);
+	}
+	for (i = 0; i < queue_count; i++)
+	{
+		struct library_item const *it = &library.items[queue_jobs[i]];
+		int pack = it->pack && library.format >= 2 ? queue_jobs[i] : it->pack_index;
+		/* (a pack's map brings its pack's shared part when it isn't here: counted once) */
+		if (pack >= 0 && !library.items[pack].shared_in && !shared_counted[pack])
+		{
+			shared_counted[pack] = 1;
+			*bytes += library.items[pack].size;
+			*room += library.items[pack].unpacked;
+			if (library.items[pack].size > biggest)
+				biggest = library.items[pack].size;
+			if (pack == queue_jobs[i])
+				continue;
+		}
+		else if (pack == queue_jobs[i])
+			continue;
+		*bytes += it->size;
+		*room += it->unpacked;
+		if (it->size > biggest)
+			biggest = it->size;
+	}
+	*room += biggest + (2ul << 20);
+	free(seen);
+	free(shared_counted);
+	return queue_count;
+}
+
+/* how many items the library has a newer one of than this Xbox (a map of a pack come by map sharing, of another
+version, counts: the library's replaces it), and their downloads */
+static int library_updates(unsigned long long *bytes)
+{
+	int i, n = 0;
+	*bytes = 0;
+	for (i = 0; i < library.count; i++)
+	{
+		struct library_item const *it = &library.items[i];
+		if (it->pack && library.format >= 2)
+			continue;
+		if (it->state == LIBRARY_UPDATE || (it->pack_of[0] && it->state == LIBRARY_OTHER))
+		{
+			n++;
+			*bytes += it->size;
+		}
+	}
+	return n;
+}
+
+static void marks_clear(void)
+{
+	int i;
+	for (i = 0; i < library.count; i++)
+		library.items[i].marked = 0;
+}
+
+static void library_progress(void *context, unsigned long done, unsigned long total);
+static void library_step(void *context, char const *text);
+
+/* what's marked downloaded, after a player's Yes: 1 when anything came in */
+static int shelf_run(struct halo *h, char const *title)
+{
+	char maps[200], line[400], room_text[24], bytes_text[24], free_text[24], *results, error[256];
+	unsigned long long bytes, room;
+	ULARGE_INTEGER available, total, free_bytes;
+	char root[4];
+	int jobs, i, got = 0, failed = 0, used = 0;
+	struct menu_item sure[2] = {{"Start downloading", NULL, 0}, {"Back", NULL, 0}};
+	text_print(maps, sizeof(maps), "%s\\maps", h->path);
+	library_states(&library, maps);
+	jobs = queue_make(&bytes, &room);
+	if (!jobs)
+	{
+		page(title, "Nothing marked needs downloading: it's all on this Xbox already.");
+		return 0;
+	}
+	root[0] = maps[0], root[1] = ':', root[2] = '\\', root[3] = 0;
+	if (GetDiskFreeSpaceExA(root, &available, &total, &free_bytes) && available.QuadPart < room)
+	{
+		text_print(line, sizeof(line), "%d downloads (%s) need %s free on %c:, which has %s. Unmark some, or make room "
+			"in Manage Installed Maps.", jobs, size_text(bytes, bytes_text, sizeof(bytes_text)),
+			size_text(room, room_text, sizeof(room_text)), maps[0],
+			size_text(available.QuadPart, free_text, sizeof(free_text)));
+		page(title, line);
+		return 0;
+	}
+	text_print(line, sizeof(line), "%d downloads, %s in all. They go in %s, ready in the game's map list.", jobs,
+		size_text(bytes, bytes_text, sizeof(bytes_text)), maps);
+	if (menu(title, line, sure, 2, 0) != 0)
+		return 0;
+	results = malloc(4096);
+	if (results)
+		results[0] = 0;
+	for (i = 0; i < queue_count; i++)
+	{
+		struct library_item const *it = &library.items[queue_jobs[i]];
+		struct download_report report = {library_step, library_progress, "Downloading"};
+		char heading[80], text[300];
+		unsigned long started = GetTickCount();
+		text_print(heading, sizeof(heading), "Downloading %d of %d", i + 1, queue_count);
+		player_heading(heading);
+		screen_text(MENU_TOP, 1, COLOUR_WHITE, "%s%s", it->name, it->pack && library.format >= 2 ? " (its pack's shared files)" :
+			"");
+		if (it->pack_of[0])
+			screen_text(MENU_TOP + 4, 1, COLOUR_GREY, "Part of %s", library.items[it->pack_index].name);
+		screen_text(SCREEN_ROWS - 1, 1, COLOUR_DIM, "%d done, %d couldn't be got", got, failed);
+		screen_show();
+		if (library_get(&library, it, maps, &report, error))
+		{
+			failed++;
+			text_print(text, sizeof(text), "library: %s: %s", it->item, error);
+			log_file(text);
+			if (results && used < 3600)
+			{
+				text_print(results + used, 4096 - used, "- %s: %s\n", it->name, error);
+				used += (int)strlen(results + used);
+			}
+		}
+		else
+		{
+			got++;
+			text_print(text, sizeof(text), "library: %s: in (%lu MB, %lu ms)", it->item, it->size >> 20,
+				GetTickCount() - started);
+			log_file(text);
+		}
+	}
+	library_states(&library, maps);
+	for (i = 0; i < library.count; i++)
+		if (library.items[i].state == LIBRARY_INSTALLED)
+			library.items[i].marked = 0;
+	if (!failed)
+		text_print(line, sizeof(line), "All %d downloaded: they're in Halo 1 Unlimited's map list.", got);
+	else
+		text_print(line, sizeof(line), "%d downloaded, %d couldn't be got (they're still marked: START tries them again):\n\n%s",
+			got, failed, results ? results : "");
+	page(title, line);
+	free(results);
+	return got > 0;
+}
+
+/* ---- a shelf's list: its items in groups as the sort makes them (a map can be in several: gametypes, genres) ---- */
+
+struct shelf_entry
+{
+	int item;
+	int order;               /* (the group's place) */
+	long key;                /* (inside the group) */
+	char label[36];          /* (the group's heading) */
+};
+
+struct shelf_row
+{
+	int item;                /* the library's item; -1 a group's heading, -2 the Picks' "Get all" */
+	char label[36];
+};
+
+static struct shelf_entry *shelf_entries;
+static int shelf_entry_count, shelf_entry_most;
+static struct shelf_row *shelf_rows;
+static int shelf_row_count;
+
+static int entry_compare(void const *a, void const *b)
+{
+	struct shelf_entry const *x = a, *y = b;
+	int c;
+	if (x->order != y->order)
+		return x->order < y->order ? -1 : 1;
+	if ((c = _stricmp(x->label, y->label)) != 0)
+		return c;
+	if (x->key != y->key)
+		return x->key < y->key ? -1 : 1;
+	return _stricmp(library.items[x->item].name, library.items[y->item].name);
+}
+
+static void entry_add(int item, int order, long key, char const *label)
+{
+	struct shelf_entry *e;
+	if (shelf_entry_count >= shelf_entry_most)
+		return;
+	e = &shelf_entries[shelf_entry_count++];
+	e->item = item;
+	e->order = order;
+	e->key = key;
+	text_print(e->label, sizeof(e->label), "%s", label);
+}
+
+/* "4-16" -> 16 (its biggest number), 0 none */
+static int players_most(char const *text)
+{
+	int most = 0;
+	while (*text)
+	{
+		if (*text >= '0' && *text <= '9')
+		{
+			int n = (int)strtoul(text, (char **)&text, 10);
+			if (n > most)
+				most = n;
+		}
+		else
+			text++;
+	}
+	return most;
+}
+
+/* each of a comma list's words a group of its own (gametypes, genres); none: the "not given" group */
+static void entry_split(int item, char const *list, char const *none)
+{
+	char word[36];
+	int n = 0;
+	while (*list)
+	{
+		int k = 0;
+		while (*list == ' ' || *list == ',')
+			list++;
+		while (*list && *list != ',' && k < (int)sizeof(word) - 1)
+			word[k++] = *list++;
+		while (k && word[k - 1] == ' ')
+			k--;
+		word[k] = 0;
+		if (k)
+		{
+			entry_add(item, 0, 0, word);
+			n++;
+		}
+		while (*list && *list != ',')
+			list++;
+	}
+	if (!n)
+		entry_add(item, 1, 0, none);
+}
+
+static void shelf_build(int shelf, int sort)
+{
+	int i, k;
+	free(shelf_entries);
+	free(shelf_rows);
+	shelf_entry_most = library.count * 6 + 1;
+	shelf_entries = malloc(shelf_entry_most * sizeof(*shelf_entries));
+	shelf_entry_count = 0;
+	for (i = 0; shelf_entries && i < library.count; i++)
+	{
+		struct library_item const *it = &library.items[i];
+		char label[36];
+		unsigned long long bytes;
+		if (!shelf_has(it, shelf))
+			continue;
+		bytes = item_bytes(i, 1);
+		switch (sort)
+		{
+		case SORT_NAME:
+		{
+			char c = it->name[0];
+			if (c >= 'a' && c <= 'z')
+				c = (char)(c - 32);
+			text_print(label, sizeof(label), "%c", c >= 'A' && c <= 'Z' ? c : '#');
+			entry_add(i, c >= 'A' && c <= 'Z' ? 1 : 0, 0, label);
+			break;
+		}
+		case SORT_POPULAR:
+			entry_add(i, it->popular >= 1000 ? 0 : it->popular >= 100 ? 1 : it->popular ? 2 : 3, -(long)it->popular,
+				it->popular >= 1000 ? "Played a lot online" : it->popular >= 100 ? "Played online" : it->popular ?
+				"Played a little online" : "Not seen online");
+			break;
+		case SORT_NEWEST:
+		{
+			long day = strtol(it->added, NULL, 10) * 10000 + (it->added[4] ? strtol(it->added + 5, NULL, 10) * 100 : 0) +
+				(it->added[7] ? strtol(it->added + 8, NULL, 10) : 0);
+			text_print(label, sizeof(label), it->added[0] ? "Added %.7s" : "Added before", it->added);
+			entry_add(i, it->added[0] ? -(int)(day / 100) : 0x7FFF, -day, label);
+			break;
+		}
+		case SORT_SIZE:
+		{
+			unsigned long mb = (unsigned long)(bytes >> 20);
+			entry_add(i, mb < 10 ? 0 : mb < 50 ? 1 : mb < 100 ? 2 : 3, (long)mb, mb < 10 ? "Under 10 MB" : mb < 50 ?
+				"10 to 50 MB" : mb < 100 ? "50 to 100 MB" : "100 MB and up");
+			break;
+		}
+		case SORT_PLAYERS:
+		{
+			int most = players_most(it->players);
+			entry_add(i, !most ? 9 : most <= 4 ? 0 : most <= 8 ? 1 : most <= 12 ? 2 : most <= 16 ? 3 : 4, most, !most ?
+				"Players not given" : most <= 4 ? "Up to 4 players" : most <= 8 ? "Up to 8 players" : most <= 12 ?
+				"Up to 12 players" : most <= 16 ? "Up to 16 players" : "More than 16 players");
+			break;
+		}
+		case SORT_GAMETYPES:
+			entry_split(i, it->gametypes, "Gametypes not given");
+			break;
+		case SORT_GENRES:
+			entry_split(i, it->genres, "No genre given");
+			break;
+		default:
+			entry_add(i, it->pack_of[0] ? 0 : 1, 0, it->pack_of[0] ? library.items[it->pack_index].name : "Single maps");
+			break;
+		}
+	}
+	if (shelf_entries)
+		qsort(shelf_entries, shelf_entry_count, sizeof(*shelf_entries), entry_compare);
+	shelf_rows = malloc((shelf_entry_count * 2 + 2) * sizeof(*shelf_rows));
+	shelf_row_count = 0;
+	if (!shelf_rows)
+		return;
+	if (shelf == SHELF_PICKS && shelf_entry_count)
+	{
+		shelf_rows[0].item = -2;
+		shelf_rows[0].label[0] = 0;
+		shelf_row_count = 1;
+	}
+	for (k = 0; k < shelf_entry_count; k++)
+	{
+		if (!k || _stricmp(shelf_entries[k].label, shelf_entries[k - 1].label) || shelf_entries[k].order != shelf_entries[k - 1].order)
+		{
+			shelf_rows[shelf_row_count].item = -1;
+			text_print(shelf_rows[shelf_row_count++].label, sizeof(shelf_rows[0].label), "%s", shelf_entries[k].label);
+		}
+		shelf_rows[shelf_row_count].item = shelf_entries[k].item;
+		shelf_rows[shelf_row_count++].label[0] = 0;
+	}
+}
+
+static char const *state_short(struct library_item const *it, char *out, int size)
+{
+	switch (it->state)
+	{
+	case LIBRARY_INSTALLED:
+		return "have";
+	case LIBRARY_UPDATE:
+		return "update";
+	case LIBRARY_OTHER:
+	case LIBRARY_SWAP:
+		return "other";
+	case LIBRARY_PARTIAL:
+		text_print(out, size, "%d/%d", it->members_in, it->members);
+		return out;
+	}
+	return "";
+}
+
+/* the Picks not here (all of a pack Pick's), marked */
+static void picks_mark(void)
+{
+	int i;
+	for (i = 0; i < library.count; i++)
+		if (shelf_has(&library.items[i], SHELF_PICKS) && library.items[i].state != LIBRARY_INSTALLED)
+			library.items[i].marked = 1;
+}
+
+static void shelf_details(int index)
+{
+	struct library_item const *it = &library.items[index];
+	char text[700], extra[200], sizes[24];
+	int row = SHELF_DETAIL_TOP, used = 0;
+	screen_text(row++, SHELF_PICTURE_COLUMN, COLOUR_WHITE, "%.35s", it->name);
+	extra[0] = 0;
+	if (it->pack_of[0] && it->pack_index >= 0)
+	{
+		struct library_item const *pack = &library.items[it->pack_index];
+		int rest = pack->members - pack->members_in;
+		if (rest > 0 && !(rest == 1 && it->state == LIBRARY_NEW))
+			text_print(extra, sizeof(extra), "Part of %s: %d of its %d maps are here. Y: get the rest (%s).", pack->name,
+				pack->members_in, pack->members, size_text(item_bytes(it->pack_index, 0), sizes, sizeof(sizes)));
+		else
+			text_print(extra, sizeof(extra), "Part of %s (%d maps).", pack->name, pack->members);
+	}
+	else if (it->pack && library.format >= 2)
+		text_print(extra, sizeof(extra), "%d maps, %d of them here. %s for all of it.", it->members, it->members_in,
+			size_text(item_bytes(index, 1), sizes, sizeof(sizes)));
+	{
+		/* (Halo Map Porter's descriptions say the players and gametypes already: not twice) */
+		int say_players = it->players[0] && !strstr(it->about, "Players:");
+		int say_gametypes = it->gametypes[0] && !strstr(it->about, "Gametypes:");
+		unsigned long hours = (it->popular + 5) / 10;
+		used = text_print(text, sizeof(text), "%s", extra);
+		if (say_players)
+			used += text_print(text + used, sizeof(text) - used, "%sPlayers: %s.", used ? " " : "", it->players);
+		if (say_gametypes)
+			used += text_print(text + used, sizeof(text) - used, "%s%s.", used ? " " : "", it->gametypes);
+		if (hours)
+			used += text_print(text + used, sizeof(text) - used, "%sPlayed online %lu hour%s lately.", used ? " " : "",
+				hours, hours == 1 ? "" : "s");
+		text_print(text + used, sizeof(text) - used, "%s%s", used ? " " : "", it->about);
+	}
+	wrapped(row, SHELF_PICTURE_COLUMN, SCREEN_COLUMNS - SHELF_PICTURE_COLUMN, SHELF_DETAIL_ROWS - 1, COLOUR_GREY, text);
+}
+
+/* a shelf: the list, the picture and the details of the chosen item; B back to Download New Maps */
+static void player_shelf(struct halo *h, int shelf)
+{
+	char maps[200];
+	int sort = SORT_NAME, chosen = 0, first = 0, picture_of = -3, rebuild = 1;
+	text_print(maps, sizeof(maps), "%s\\maps", h->path);
 	for (;;)
 	{
-		struct library_item *item;
-		static char const *const states[] = {"", "Installed", "Update", "Replaces yours", "Other version"};
-		library_states(&library, maps);
-		for (i = 0, count = 0; i < library.count; i++)
+		int r, b, marked = 0, row;
+		unsigned long long bytes = 0, room = 0;
+		char sizes[24], state[12], line[100];
+		if (rebuild)
 		{
-			item = &library.items[i];
-			if (!item->pack != !packs)
-				continue;
-			text_print(items[count].text, sizeof(items[count].text), "%-26.26s %-9.9s %4lu MB  %s", item->name,
-				item->group, (item->size + 524288) >> 20, states[item->state]);
-			items[count].about = item->about[0] ? item->about : packs ? "A map pack from the library." :
-				"A map from the library.";
-			items[count].disabled = 0;
-			shown[count++] = i;
+			library_states(&library, maps);
+			shelf_build(shelf, sort);
+			rebuild = 0;
+			if (chosen >= shelf_row_count)
+				chosen = shelf_row_count - 1;
+			while (chosen >= 0 && chosen < shelf_row_count && shelf_rows[chosen].item == -1)
+				chosen++;
+			picture_of = -3;
 		}
-		if (!count)
+		if (!shelf_row_count)
 		{
-			page(list_title, packs ? "The map library has no map packs in it yet." :
-				"The map library has no maps in it yet.");
-			break;
+			page(shelf_titles[shelf], "Nothing here yet.");
+			return;
 		}
-		if ((k = menu(list_title, library.signer[0] ? packs ? "Whole map packs, ready to play. A: get one." :
-			"Maps made for Halo 1 Unlimited. A: get one." : "From a TEST library, not signed. A: get one.", items, count,
-			k)) < 0)
-			break;
-		item = &library.items[shown[k]];
+		player_heading(NULL);
+		screen_text(3, 1, COLOUR_WHITE, "%s", shelf_titles[shelf]);
+		screen_text(3, SHELF_PICTURE_COLUMN - 1 - (int)strlen(shelf_sort_titles[sort]) - 4, COLOUR_DIM, "by %s",
+			shelf_sort_titles[sort]);
+		/* (the list scrolls to keep the chosen row in sight, a heading above it shown when there's room) */
+		if (chosen < first + 1)
+			first = chosen > 0 ? chosen - 1 : 0;
+		if (chosen >= first + SHELF_LIST_ROWS)
+			first = chosen - SHELF_LIST_ROWS + 1;
+		for (r = 0; r < SHELF_LIST_ROWS && first + r < shelf_row_count; r++)
 		{
-			struct menu_item choices[3];
-			char title[80], line[400], where[300];
-			int n = 0, get = -1, remove = -1, c;
-			memset(choices, 0, sizeof(choices));
-			if (item->state != LIBRARY_INSTALLED)
+			struct shelf_row const *sr = &shelf_rows[first + r];
+			row = SHELF_LIST_TOP + r;
+			if (sr->item == -1)
 			{
-				text_print(choices[n].text, sizeof(choices[n].text), item->state == LIBRARY_UPDATE ? "Update it" :
-					"Download it");
-				get = n++;
+				screen_text(row, 2, COLOUR_YELLOW, "%.33s", sr->label);
+				continue;
+			}
+			if (sr->item == -2)
+			{
+				int k, n = 0;
+				unsigned long long all = 0;
+				for (k = 0; k < library.count; k++)
+					if (shelf_has(&library.items[k], SHELF_PICKS) && library.items[k].state != LIBRARY_INSTALLED)
+						n++, all += item_bytes(k, 0);
+				screen_text(row, 2, first + r == chosen ? COLOUR_WHITE : COLOUR_GREEN, n ? "Get all Picks (%d, %s)" :
+					"You have all the Picks", n, size_text(all, sizes, sizeof(sizes)));
+				if (first + r == chosen)
+					screen_shade(row, 0, SHELF_PICTURE_COLUMN - 1, COLOUR_BAR);
+				continue;
+			}
+			{
+				struct library_item const *it = &library.items[sr->item];
+				/* ('*' marked; '+' its pack marked: it comes with it) */
+				screen_text(row, 1, COLOUR_YELLOW, "%c", it->marked ? '*' : it->pack_index >= 0 &&
+					library.items[it->pack_index].marked && it->state != LIBRARY_INSTALLED ? '+' : ' ');
+				screen_text(row, 3, first + r == chosen ? COLOUR_WHITE : it->state == LIBRARY_INSTALLED ? COLOUR_GREY :
+					COLOUR_GREEN, "%-20.20s %7s %s", it->name, size_text(item_bytes(sr->item, 0) ? item_bytes(sr->item, 0) :
+					item_bytes(sr->item, 1), sizes, sizeof(sizes)), state_short(it, state, sizeof(state)));
+				if (first + r == chosen)
+					screen_shade(row, 0, SHELF_PICTURE_COLUMN - 1, COLOUR_BAR);
+			}
+		}
+		if (first)
+			screen_text(SHELF_LIST_TOP, 0, COLOUR_DIM, "^");
+		if (first + SHELF_LIST_ROWS < shelf_row_count)
+			screen_text(SHELF_LIST_TOP + SHELF_LIST_ROWS - 1, 0, COLOUR_DIM, "v");
+		/* (the picture and details of the chosen item; the Picks' "Get all" shows the first Pick's) */
+		{
+			int index = shelf_rows[chosen].item;
+			if (index == -2)
+				index = shelf_row_count > 2 ? shelf_rows[2].item : -1;
+			if (index != picture_of)
+			{
+				unsigned char *raw = malloc(LIBRARY_PICTURE_SIZE);
+				picture_of = index;
+				if (!(index >= 0 && raw && library_pictures_ok && !library_picture(library_cache, &library.items[index], raw) &&
+					picture_pixels_from(raw)))
+					picture_pixels_none();
+				free(raw);
+			}
+			picture_show();
+			if (index >= 0)
+				shelf_details(index);
+		}
+		for (r = 0; r < library.count; r++)
+			marked += library.items[r].marked;
+		if (marked && queue_make(&bytes, &room))
+			screen_text(SCREEN_ROWS - 2, 1, COLOUR_YELLOW, "Marked: %d (%d downloads, %s). START: get them.", marked,
+				queue_count, size_text(bytes, sizes, sizeof(sizes)));
+		else if (marked)
+			screen_text(SCREEN_ROWS - 2, 1, COLOUR_YELLOW, "Marked: %d (all here already)", marked);
+		text_print(line, sizeof(line), "A mark  Y its pack  X sort  LT/RT jump  START get  B back");
+		screen_text(SCREEN_ROWS - 1, SCREEN_COLUMNS - (int)strlen(line), COLOUR_DIM, "%s", line);
+		screen_show();
+		b = wait_input();
+		if (b == UP || b == DOWN)
+		{
+			int step = b == UP ? -1 : 1, k = chosen + step;
+			while (k >= 0 && k < shelf_row_count && shelf_rows[k].item == -1)
+				k += step;
+			if (k >= 0 && k < shelf_row_count)
+				chosen = k;
+		}
+		else if (b == PAGE_UP || b == PAGE_DOWN)
+		{
+			/* (to the previous or next group's first item) */
+			int k = chosen;
+			if (b == PAGE_DOWN)
+			{
+				for (k = chosen + 1; k < shelf_row_count && shelf_rows[k].item != -1; k++)
+					;
+				if (k < shelf_row_count)
+					chosen = k + 1 < shelf_row_count ? k + 1 : chosen;
 			}
 			else
 			{
-				text_print(choices[n].text, sizeof(choices[n].text), "Remove it from this Xbox");
-				remove = n++;
-			}
-			text_print(choices[n++].text, sizeof(choices[0].text), "Back");
-			text_print(title, sizeof(title), "%s", item->name);
-			library_folder(item, maps, where, sizeof(where));
-			text_print(line, sizeof(line), "%s%s%s%s%lu MB to download, %lu MB on %c:. Goes in %s.%s%s%s", item->group,
-				item->version[0] ? ", version " : "", item->version, item->group[0] || item->version[0] ? ". " : "",
-				(item->size + 524288) >> 20, (item->unpacked + 524288) >> 20, maps[0], where,
-				item->state == LIBRARY_OTHER ? " Your copy in maps\\" : "", item->state == LIBRARY_OTHER ? item->item : "",
-				item->state == LIBRARY_OTHER ? " is replaced." : item->state == LIBRARY_SWAP ?
-				" It replaces the other version you have." : "");
-			c = menu(title, line, choices, n, 0);
-			if (c == get)
-			{
-				struct download_report report = {library_step, library_progress, "Downloading"};
-				unsigned long started = GetTickCount();
-				char text[300];
-				player_heading(title);
-				screen_text(MENU_TOP, 1, COLOUR_GREY, "Getting it from the map library...");
-				screen_show();
-				if (library_get(&library, item, maps, &report, error))
-				{
-					text_print(text, sizeof(text), "library: %s: %s", item->item, error);
-					log_file(text);
-					text_print(text, sizeof(text), "Couldn't get %s: %s.", item->name, error);
-					page(title, text);
-				}
-				else
-				{
-					text_print(text, sizeof(text), "library: %s: in (%lu MB, %lu ms)", item->item, item->size >> 20,
-						GetTickCount() - started);
-					log_file(text);
-					screen_text(MENU_TOP + 4, 1, COLOUR_GREEN, "Done: it's in Halo 1 Unlimited's map list.");
-					screen_show();
-					Sleep(1500);
-				}
-			}
-			else if (c == remove)
-			{
-				struct menu_item sure[2] = {{"Remove it", NULL, 0}, {"Back", NULL, 0}};
-				library_folder(item, maps, where, sizeof(where));
-				text_print(line, sizeof(line), "%s comes off this Xbox (its folder %s is deleted). You can download it "
-					"again any time.", item->name, where);
-				if (menu(title, line, sure, 2, 1) == 0 && library_remove(item, maps, error))
-					page(title, error);
+				for (k = chosen - 1; k >= 0 && shelf_rows[k].item != -1; k--)
+					;
+				/* (k: this group's heading; the one before it starts the previous group) */
+				for (k = k - 1; k >= 0 && shelf_rows[k].item != -1; k--)
+					;
+				chosen = k >= 0 ? k + 1 : (shelf_rows[0].item == -1 ? 1 : 0);
 			}
 		}
+		else if (b == X)
+		{
+			do
+				sort = (sort + 1) % SORT_COUNT;
+			while (!shelf_sort_ok(shelf, sort));
+			chosen = 0;
+			first = 0;
+			rebuild = 1;
+		}
+		else if (b == A || b == Y)
+		{
+			int index = shelf_rows[chosen].item;
+			if (index == -2)
+			{
+				picks_mark();
+				shelf_run(h, "H1U's Picks");
+				rebuild = 1;
+			}
+			else if (index >= 0)
+			{
+				struct library_item *it = &library.items[index];
+				if (b == Y && it->pack_of[0] && it->pack_index >= 0)
+					library.items[it->pack_index].marked = library.items[it->pack_index].state != LIBRARY_INSTALLED;
+				else if (it->state == LIBRARY_INSTALLED)
+					page(it->name, "This is on your Xbox, as the library has it. To take it off, use Manage Installed Maps "
+						"on the main menu.");
+				else
+					it->marked = !it->marked;
+			}
+		}
+		else if (b == START)
+		{
+			shelf_run(h, shelf_titles[shelf]);
+			rebuild = 1;
+		}
+		else if (b == B)
+			return;
 	}
-	free(items);
-	free(shown);
 }
 
-/* Download New Maps: the library's single maps, or its whole map packs */
+/* (the main menu's) how many items the library has newer versions of on this Xbox: -1 not known (yet) */
+static int library_main_note(struct halo *h)
+{
+	char maps[200];
+	unsigned long long bytes;
+	struct library *from;
+	if (library_note_updates >= 0)
+		return library_note_updates;
+	if (library.items)
+		from = &library;
+	else if (library_background_state == 2 && !library_background_result && library_background.items)
+		from = &library_background;
+	else
+		return -1;
+	text_print(maps, sizeof(maps), "%s\\maps", h->path);
+	library_states(from, maps);
+	{
+		/* (library_updates counts the list in use: the start's own fetch is counted as it would be) */
+		struct library keep = library;
+		library = *from;
+		library_note_updates = library_updates(&bytes);
+		*from = library;
+		library = keep;
+	}
+	return library_note_updates;
+}
+
+/* Download New Maps: the shelves, Update all and what's marked */
 static void player_download(struct halo *h)
 {
-	struct menu_item items[3];
-	int k = 0, i, maps_count = 0, packs_count = 0;
-	if (!h || library_load())
+	int k = 0;
+	char maps[200];
+	if (!h || library_load(h))
 		return;
 	if (!library.count)
 	{
 		page("Download New Maps", "The map library has nothing in it yet.");
 		return;
 	}
-	for (i = 0; i < library.count; i++)
-		*(library.items[i].pack ? &packs_count : &maps_count) += 1;
-	memset(items, 0, sizeof(items));
-	text_print(items[0].text, sizeof(items[0].text), maps_count ? "Download Individual Maps (%d)" :
-		"Download Individual Maps (none yet)", maps_count);
-	items[0].about = "Maps made for Halo 1 Unlimited (Halo Map Porter's), one at a time: they go together in the Library "
-		"pack of its map list.";
-	items[0].disabled = !maps_count;
-	text_print(items[1].text, sizeof(items[1].text), packs_count ? "Download Full Map Packs (%d)" :
-		"Download Full Map Packs (none yet)", packs_count);
-	items[1].about = "Whole map packs, already made small: each one is a pack of its own in the map list.";
-	items[1].disabled = !packs_count;
-	text_print(items[2].text, sizeof(items[2].text), "Back");
-	if (!maps_count)
-		k = 1;
-	while ((k = menu("Download New Maps", NULL, items, 3, k)) >= 0 && k != 2)
-		player_library(h, k);
+	text_print(maps, sizeof(maps), "%s\\maps", h->path);
+	library_settle(&library, maps);
+	for (;;)
+	{
+		struct menu_item items[SHELF_COUNT + 3];
+		int actions[SHELF_COUNT + 3], n = 0, s, updates, marked = 0, i;
+		unsigned long long bytes, room;
+		char sizes[24];
+		enum { UPDATE_ALL = SHELF_COUNT, MARKED, BACK };
+		static char const *const abouts[SHELF_COUNT] = {
+			"Our favourite maps and packs: what Halo 1 Unlimited's own servers play.",
+			"Maps for system link, online and split screen, each one on its own.",
+			"Custom campaigns, each a whole pack of levels.",
+			"Whole map packs: or get a pack's maps one at a time from Multiplayer Maps."};
+		library_states(&library, maps);
+		memset(items, 0, sizeof(items));
+		for (s = 0; s < SHELF_COUNT; s++)
+		{
+			int c = shelf_count(s);
+			text_print(items[n].text, sizeof(items[n].text), c ? "%s (%d)" : "%s (none yet)", shelf_titles[s], c);
+			items[n].about = abouts[s];
+			items[n].disabled = !c;
+			actions[n++] = s;
+		}
+		updates = library_updates(&bytes);
+		if (updates)
+		{
+			text_print(items[n].text, sizeof(items[n].text), "Update all (%d, %s)", updates, size_text(bytes, sizes, sizeof(sizes)));
+			items[n].about = "Maps on this Xbox the library has a newer version of: each is downloaded and takes the old "
+				"one's place.";
+			actions[n++] = UPDATE_ALL;
+		}
+		for (i = 0; i < library.count; i++)
+			marked += library.items[i].marked;
+		if (marked && queue_make(&bytes, &room))
+		{
+			text_print(items[n].text, sizeof(items[n].text), "Download what's marked (%d, %s)", queue_count,
+				size_text(bytes, sizes, sizeof(sizes)));
+			items[n].about = "Everything you marked on the lists, one download after another.";
+			actions[n++] = MARKED;
+		}
+		text_print(items[n].text, sizeof(items[n].text), "Back");
+		actions[n++] = BACK;
+		if (k >= n)
+			k = 0;
+		k = menu("Download New Maps", NULL, items, n, k);
+		if (k < 0 || actions[k] == BACK)
+			return;
+		if (actions[k] < SHELF_COUNT)
+			player_shelf(h, actions[k]);
+		else if (actions[k] == UPDATE_ALL)
+		{
+			marks_clear();
+			for (i = 0; i < library.count; i++)
+			{
+				struct library_item *it = &library.items[i];
+				if (!(it->pack && library.format >= 2) && (it->state == LIBRARY_UPDATE ||
+					(it->pack_of[0] && it->state == LIBRARY_OTHER)))
+					it->marked = 1;
+			}
+			shelf_run(h, "Update all");
+		}
+		else if (actions[k] == MARKED)
+			shelf_run(h, "Download New Maps");
+	}
+}
+
+/* ---- Manage Installed Maps: every map in the install's maps folder (Halo's own aside: they're files, not folders),
+with its size and when it was last played (the game's T:\hmp_stats.txt); A marks, Y marks its pack's, START deletes
+what's marked. A pack's own files (its .shared) go with its last map ---- */
+
+struct installed
+{
+	char folder[96];         /* in the maps folder: "Precipice", "Library\Coldsnap", "CEX\Abyss" */
+	char pack[48];           /* "" (a map of its own), "Library", or its pack's folder */
+	char name[49];
+	unsigned long long bytes;
+	unsigned long plays, order; /* (the game's stats: plays, and when it was last played as a count) */
+	int marked;
+};
+
+static struct installed *installed;
+static int installed_count, installed_most;
+
+static unsigned long long folder_bytes(char const *folder, int depth)
+{
+	WIN32_FIND_DATAA found;
+	char pattern[300], path[300];
+	unsigned long long total = 0;
+	HANDLE find;
+	text_print(pattern, sizeof(pattern), "%s\\*", folder);
+	find = FindFirstFileA(pattern, &found);
+	if (find == INVALID_HANDLE_VALUE)
+		return 0;
+	do
+	{
+		if (!strcmp(found.cFileName, ".") || !strcmp(found.cFileName, ".."))
+			continue;
+		if (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+		{
+			if (depth > 0)
+			{
+				text_print(path, sizeof(path), "%s\\%s", folder, found.cFileName);
+				total += folder_bytes(path, depth - 1);
+			}
+		}
+		else
+			total += ((unsigned long long)found.nFileSizeHigh << 32) | found.nFileSizeLow;
+	} while (FindNextFileA(find, &found));
+	FindClose(find);
+	return total;
+}
+
+/* a folder a map's: a .map in it, or the map.link of a linked pack's map */
+static int map_folder(char const *folder)
+{
+	WIN32_FIND_DATAA found;
+	char pattern[300];
+	HANDLE find;
+	int is = 0;
+	text_print(pattern, sizeof(pattern), "%s\\*", folder);
+	find = FindFirstFileA(pattern, &found);
+	if (find == INVALID_HANDLE_VALUE)
+		return 0;
+	do
+	{
+		size_t n = strlen(found.cFileName);
+		if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && ((n > 4 && !_stricmp(found.cFileName + n - 4, ".map")) ||
+			!_stricmp(found.cFileName, "map.link")))
+			is = 1;
+	} while (!is && FindNextFileA(find, &found));
+	FindClose(find);
+	return is;
+}
+
+static void installed_add(char const *maps, char const *folder, char const *pack)
+{
+	struct installed *e;
+	char path[300], info[300], line[100];
+	FILE *file;
+	if (installed_count >= installed_most)
+	{
+		struct installed *grown = realloc(installed, (installed_most + 256) * sizeof(*installed));
+		if (!grown)
+			return;
+		installed = grown;
+		installed_most += 256;
+	}
+	e = &installed[installed_count++];
+	memset(e, 0, sizeof(*e));
+	text_print(e->folder, sizeof(e->folder), "%s", folder);
+	text_print(e->pack, sizeof(e->pack), "%s", pack);
+	text_print(path, sizeof(path), "%s\\%s", maps, folder);
+	e->bytes = folder_bytes(path, 1);
+	text_print(e->name, sizeof(e->name), "%s", strrchr(folder, '\\') ? strrchr(folder, '\\') + 1 : folder);
+	text_print(info, sizeof(info), "%s\\info.txt", path);
+	if ((file = fopen(info, "r")) != NULL)
+	{
+		if (fgets(line, sizeof(line), file))
+		{
+			int n = (int)strlen(line);
+			unsigned char *u = (unsigned char *)line;
+			while (n && (line[n - 1] == '\n' || line[n - 1] == '\r' || line[n - 1] == ' '))
+				line[--n] = 0;
+			/* (a UTF-8 mark at its start skipped; other text not ASCII shown as '?') */
+			if (u[0] == 0xEF && u[1] == 0xBB && u[2] == 0xBF)
+				memmove(line, line + 3, strlen(line + 3) + 1);
+			for (n = 0; line[n]; n++)
+				if ((unsigned char)line[n] < 32 || (unsigned char)line[n] > 126)
+					line[n] = '?';
+			if (line[0])
+				text_print(e->name, sizeof(e->name), "%s", line);
+		}
+		fclose(file);
+	}
+}
+
+/* the game's play stats (E:\TDATA\4c4a4855\hmp_stats.txt: "CEX\Abyss  plays=14  last=...  order=37") */
+static void installed_stats(void)
+{
+	FILE *file = fopen("E:\\TDATA\\4c4a4855\\hmp_stats.txt", "r");
+	char line[300];
+	if (!file)
+		return;
+	while (fgets(line, sizeof(line), file))
+	{
+		char *end = line, *p;
+		int i;
+		if (line[0] == '#' || line[0] == '*')
+			continue;
+		while (*end && *end != ' ' && *end != '\t' && *end != '\n')
+			end++;
+		if (*end == 0)
+			continue;
+		*end++ = 0;
+		for (i = 0; i < installed_count; i++)
+		{
+			if (_stricmp(installed[i].folder, line))
+				continue;
+			if ((p = strstr(end, "plays=")) != NULL)
+				installed[i].plays = strtoul(p + 6, NULL, 10);
+			if ((p = strstr(end, "order=")) != NULL)
+				installed[i].order = strtoul(p + 6, NULL, 10);
+		}
+	}
+	fclose(file);
+}
+
+static void installed_scan(char const *maps)
+{
+	WIN32_FIND_DATAA found, inner;
+	char pattern[300], path[300], sub[300], folder[200];
+	HANDLE find, inside;
+	installed_count = 0;
+	text_print(pattern, sizeof(pattern), "%s\\*", maps);
+	find = FindFirstFileA(pattern, &found);
+	if (find == INVALID_HANDLE_VALUE)
+		return;
+	do
+	{
+		if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || !strcmp(found.cFileName, ".") ||
+			!strcmp(found.cFileName, "..") || strstr(found.cFileName, ".hmp_"))
+			continue;
+		text_print(path, sizeof(path), "%s\\%s", maps, found.cFileName);
+		if (map_folder(path))
+		{
+			installed_add(maps, found.cFileName, "");
+			continue;
+		}
+		/* (a pack's folder, Library's too: its maps' folders) */
+		text_print(sub, sizeof(sub), "%s\\*", path);
+		inside = FindFirstFileA(sub, &inner);
+		if (inside == INVALID_HANDLE_VALUE)
+			continue;
+		do
+		{
+			char map[300];
+			if (!(inner.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || !strcmp(inner.cFileName, ".") ||
+				!strcmp(inner.cFileName, "..") || strstr(inner.cFileName, ".hmp_"))
+				continue;
+			text_print(map, sizeof(map), "%s\\%s", path, inner.cFileName);
+			if (!map_folder(map))
+				continue;
+			text_print(folder, sizeof(folder), "%s\\%s", found.cFileName, inner.cFileName);
+			installed_add(maps, folder, found.cFileName);
+		} while (FindNextFileA(inside, &inner));
+		FindClose(inside);
+	} while (FindNextFileA(find, &found));
+	FindClose(find);
+	installed_stats();
+}
+
+enum { KEEP_NAME, KEEP_SIZE, KEEP_PACKS, KEEP_PLAYED, KEEP_COUNT };
+static char const *const keep_titles[KEEP_COUNT] = {"Name", "Size", "Packs", "Least played"};
+static int keep_sort;
+
+static int installed_compare(void const *a, void const *b)
+{
+	struct installed const *x = a, *y = b;
+	switch (keep_sort)
+	{
+	case KEEP_SIZE:
+		if (x->bytes != y->bytes)
+			return x->bytes > y->bytes ? -1 : 1;
+		break;
+	case KEEP_PACKS:
+	{
+		int c = _stricmp(x->pack[0] ? x->pack : "~", y->pack[0] ? y->pack : "~");
+		if (c)
+			return c;
+		break;
+	}
+	case KEEP_PLAYED:
+		/* (never played first, then the longest since) */
+		if ((x->order == 0) != (y->order == 0))
+			return x->order == 0 ? -1 : 1;
+		if (x->order != y->order)
+			return x->order < y->order ? -1 : 1;
+		break;
+	}
+	return _stricmp(x->name, y->name);
+}
+
+/* a group heading for an installed map in the sort ("" none) */
+static void keep_group(struct installed const *e, char *out, int size)
+{
+	unsigned long mb = (unsigned long)(e->bytes >> 20);
+	switch (keep_sort)
+	{
+	case KEEP_NAME:
+		text_print(out, size, "%c", e->name[0] >= 'a' && e->name[0] <= 'z' ? e->name[0] - 32 : e->name[0] >= 'A' &&
+			e->name[0] <= 'Z' ? e->name[0] : '#');
+		break;
+	case KEEP_SIZE:
+		text_print(out, size, "%s", mb >= 100 ? "100 MB and up" : mb >= 50 ? "50 to 100 MB" : mb >= 10 ? "10 to 50 MB" :
+			"Under 10 MB");
+		break;
+	case KEEP_PACKS:
+		text_print(out, size, "%s", e->pack[0] ? e->pack : "Single maps");
+		break;
+	default:
+		text_print(out, size, "%s", !e->order ? "Never played" : e->plays == 1 ? "Played once" : "Played");
+		break;
+	}
+}
+
+static void installed_delete(char const *install)
+{
+	char maps[200];
+	int i, k;
+	text_print(maps, sizeof(maps), "%s\\maps", install);
+	for (i = 0; i < installed_count; i++)
+	{
+		char path[300];
+		if (!installed[i].marked)
+			continue;
+		text_print(path, sizeof(path), "%s\\%s", maps, installed[i].folder);
+		delete_tree(path, 0);
+		RemoveDirectoryA(path);
+		text_print(path, sizeof(path), "manage: deleted %s", installed[i].folder);
+		log_file(path);
+	}
+	/* (a pack none of whose maps are left: its folder, its own files with it, and its campaign's folder) */
+	for (i = 0; i < installed_count; i++)
+	{
+		char path[300];
+		int left = 0;
+		if (!installed[i].marked || !installed[i].pack[0])
+			continue;
+		for (k = 0; k < installed_count; k++)
+			if (!installed[k].marked && !_stricmp(installed[k].pack, installed[i].pack))
+				left = 1;
+		if (left)
+			continue;
+		text_print(path, sizeof(path), "%s\\%s", maps, installed[i].pack);
+		if (GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES)
+		{
+			delete_tree(path, 0);
+			RemoveDirectoryA(path);
+			text_print(path, sizeof(path), "%s\\campaigns\\%s", install, installed[i].pack);
+			delete_tree(path, 0);
+			RemoveDirectoryA(path);
+			text_print(path, sizeof(path), "manage: deleted the pack %s (its last map gone)", installed[i].pack);
+			log_file(path);
+		}
+	}
+}
+
+static void player_manage(struct halo *h)
+{
+	char maps[200], line[100], sizes[24], group[40], last[40];
+	int chosen = 0, first = 0, picture_of = -3, rescan = 1, *rows = NULL, row_count = 0;
+	if (!h)
+		return;
+	text_print(maps, sizeof(maps), "%s\\maps", h->path);
+	for (;;)
+	{
+		int r, b, k, marked = 0;
+		unsigned long long marked_bytes = 0;
+		if (rescan)
+		{
+			player_heading("Manage Installed Maps");
+			screen_text(MENU_TOP, 1, COLOUR_GREY, "Looking at the maps on this Xbox...");
+			screen_show();
+			installed_scan(maps);
+			rescan = 0;
+			chosen = first = 0;
+			picture_of = -3;
+		}
+		if (!installed_count)
+		{
+			free(rows);
+			page("Manage Installed Maps", "There are no maps in Halo 1 Unlimited's maps folder besides Halo's own.");
+			return;
+		}
+		/* (the rows: each map, a heading where the sort's group changes; -1 a heading) */
+		qsort(installed, installed_count, sizeof(*installed), installed_compare);
+		free(rows);
+		rows = malloc((installed_count * 2 + 1) * sizeof(*rows));
+		if (!rows)
+			return;
+		row_count = 0;
+		last[0] = 0;
+		for (k = 0; k < installed_count; k++)
+		{
+			keep_group(&installed[k], group, sizeof(group));
+			if (!k || strcmp(group, last))
+			{
+				rows[row_count++] = -1 - k;      /* (a heading: its group is its next map's) */
+				text_print(last, sizeof(last), "%s", group);
+			}
+			rows[row_count++] = k;
+			marked += installed[k].marked;
+			if (installed[k].marked)
+				marked_bytes += installed[k].bytes;
+		}
+		if (chosen >= row_count)
+			chosen = row_count - 1;
+		while (chosen < row_count - 1 && rows[chosen] < 0)
+			chosen++;
+		player_heading(NULL);
+		screen_text(3, 1, COLOUR_WHITE, "Manage Installed Maps");
+		screen_text(3, SHELF_PICTURE_COLUMN - 5 - (int)strlen(keep_titles[keep_sort]), COLOUR_DIM, "by %s",
+			keep_titles[keep_sort]);
+		if (chosen < first + 1)
+			first = chosen > 0 ? chosen - 1 : 0;
+		if (chosen >= first + SHELF_LIST_ROWS)
+			first = chosen - SHELF_LIST_ROWS + 1;
+		for (r = 0; r < SHELF_LIST_ROWS && first + r < row_count; r++)
+		{
+			int row = SHELF_LIST_TOP + r, at = rows[first + r];
+			if (at < 0)
+			{
+				keep_group(&installed[-1 - at], group, sizeof(group));
+				screen_text(row, 2, COLOUR_YELLOW, "%.33s", group);
+				continue;
+			}
+			screen_text(row, 1, COLOUR_RED, "%c", installed[at].marked ? 'x' : ' ');
+			screen_text(row, 3, first + r == chosen ? COLOUR_WHITE : COLOUR_GREEN, "%-24.24s %7s", installed[at].name,
+				size_text(installed[at].bytes, sizes, sizeof(sizes)));
+			if (first + r == chosen)
+				screen_shade(row, 0, SHELF_PICTURE_COLUMN - 1, COLOUR_BAR);
+		}
+		if (first)
+			screen_text(SHELF_LIST_TOP, 0, COLOUR_DIM, "^");
+		if (first + SHELF_LIST_ROWS < row_count)
+			screen_text(SHELF_LIST_TOP + SHELF_LIST_ROWS - 1, 0, COLOUR_DIM, "v");
+		/* (the chosen map's own picture, its preview.bin) */
+		{
+			int at = rows[chosen];
+			if (at >= 0)
+			{
+				struct installed const *e = &installed[at];
+				char text[300];
+				if (at != picture_of)
+				{
+					char path[300];
+					unsigned char *raw = malloc(LIBRARY_PICTURE_SIZE);
+					HANDLE file;
+					DWORD got = 0;
+					int ok = 0;
+					picture_of = at;
+					text_print(path, sizeof(path), "%s\\%s\\preview.bin", maps, e->folder);
+					file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+					if (raw && file != INVALID_HANDLE_VALUE)
+						ok = ReadFile(file, raw, LIBRARY_PICTURE_SIZE, &got, NULL) && got == LIBRARY_PICTURE_SIZE &&
+							picture_pixels_from(raw);
+					if (file != INVALID_HANDLE_VALUE)
+						CloseHandle(file);
+					if (!ok)
+						picture_pixels_none();
+					free(raw);
+				}
+				picture_show();
+				screen_text(SHELF_DETAIL_TOP, SHELF_PICTURE_COLUMN, COLOUR_WHITE, "%.35s", e->name);
+				text_print(text, sizeof(text), "%s%s%s. %s. %s", e->pack[0] ? "In " : "A map of its own", e->pack,
+					e->pack[0] && _stricmp(e->pack, LIBRARY_PACK) ? "" : e->pack[0] ? " (the map library's)" : "",
+					size_text(e->bytes, sizes, sizeof(sizes)), !e->order ? "Never played on this Xbox." : "");
+				if (e->order)
+					text_print(text + strlen(text), sizeof(text) - strlen(text), "Played %lu time%s.", e->plays,
+						e->plays == 1 ? "" : "s");
+				wrapped(SHELF_DETAIL_TOP + 1, SHELF_PICTURE_COLUMN, SCREEN_COLUMNS - SHELF_PICTURE_COLUMN, 4, COLOUR_GREY,
+					text);
+			}
+		}
+		if (marked)
+			screen_text(SCREEN_ROWS - 2, 1, COLOUR_RED, "To delete: %d (%s). START: delete them.", marked,
+				size_text(marked_bytes, sizes, sizeof(sizes)));
+		text_print(line, sizeof(line), "A mark  Y its pack  X sort  LT/RT jump  START delete  B back");
+		screen_text(SCREEN_ROWS - 1, SCREEN_COLUMNS - (int)strlen(line), COLOUR_DIM, "%s", line);
+		screen_show();
+		b = wait_input();
+		if (b == UP || b == DOWN)
+		{
+			int step = b == UP ? -1 : 1, n = chosen + step;
+			while (n >= 0 && n < row_count && rows[n] < 0)
+				n += step;
+			if (n >= 0 && n < row_count)
+				chosen = n;
+		}
+		else if (b == PAGE_DOWN)
+		{
+			for (k = chosen + 1; k < row_count && rows[k] >= 0; k++)
+				;
+			if (k + 1 < row_count)
+				chosen = k + 1;
+		}
+		else if (b == PAGE_UP)
+		{
+			for (k = chosen - 1; k >= 0 && rows[k] >= 0; k--)
+				;
+			for (k = k - 1; k >= 0 && rows[k] >= 0; k--)
+				;
+			chosen = k + 1;
+		}
+		else if (b == X)
+		{
+			keep_sort = (keep_sort + 1) % KEEP_COUNT;
+			chosen = first = 0;
+			picture_of = -3;
+		}
+		else if (b == A && rows[chosen] >= 0)
+			installed[rows[chosen]].marked = !installed[rows[chosen]].marked;
+		else if (b == Y && rows[chosen] >= 0 && installed[rows[chosen]].pack[0])
+		{
+			char const *pack = installed[rows[chosen]].pack;
+			int all = 1;
+			for (k = 0; k < installed_count; k++)
+				if (!_stricmp(installed[k].pack, pack) && !installed[k].marked)
+					all = 0;
+			for (k = 0; k < installed_count; k++)
+				if (!_stricmp(installed[k].pack, pack))
+					installed[k].marked = !all;
+		}
+		else if (b == START && marked)
+		{
+			struct menu_item sure[2] = {{"Delete them", NULL, 0}, {"Back", NULL, 0}};
+			char text[300];
+			text_print(text, sizeof(text), "%d maps (%s) come off this Xbox: their folders are deleted. Maps from the map "
+				"library can be downloaded again; others can't be got back here.", marked,
+				size_text(marked_bytes, sizes, sizeof(sizes)));
+			if (menu("Manage Installed Maps", text, sure, 2, 1) == 0)
+			{
+				player_heading("Manage Installed Maps");
+				screen_text(MENU_TOP, 1, COLOUR_GREY, "Deleting...");
+				screen_show();
+				installed_delete(h->path);
+				rescan = 1;
+			}
+		}
+		else if (b == B)
+		{
+			free(rows);
+			return;
+		}
+	}
 }
 
 /* Halo 1 Unlimited as installed: the last install that worked (installer_last.txt), else the first found; NULL: none */
@@ -5816,13 +7071,13 @@ static void player_main(void)
 	int chosen = 0, pointed_at_update = 0;
 	for (;;)
 	{
-		struct menu_item items[6];
-		int n = 0, k, actions[6];
+		struct menu_item items[8];
+		int n = 0, k, actions[8];
 		struct halo *h;
 		if (check_state == CHECK_NEWER && !update_asked)
 			update_prompt();               /* (the answer came after the start's wait) */
 		h = player_install();
-		enum { INSTALL, WHAT, PLAY, UPDATE, PACKS, LIBRARY, MORE, DEVELOPER };
+		enum { INSTALL, WHAT, PLAY, UPDATE, PACKS, LIBRARY, MANAGE, MORE, DEVELOPER };
 		if (!h)
 		{
 			text_print(items[n].text, sizeof(items[n].text), "Install Halo 1 Unlimited");
@@ -5871,11 +7126,21 @@ static void player_main(void)
 			actions[n++] = UPDATE;
 			if (library_ready() || developer_library[0])
 			{
-				text_print(items[n].text, sizeof(items[n].text), "Download New Maps");
-				items[n].about = "Download new maps for Halo 1 Unlimited.";
+				int updates = library_main_note(h);
+				if (updates > 0)
+					text_print(items[n].text, sizeof(items[n].text), "Download New Maps (%d update%s)", updates,
+						updates == 1 ? "" : "s");
+				else
+					text_print(items[n].text, sizeof(items[n].text), "Download New Maps");
+				items[n].about = updates > 0 ? "Download new maps for Halo 1 Unlimited. The library has newer versions of "
+					"maps you have: Update all gets them." : "Download new maps for Halo 1 Unlimited.";
 				items[n].disabled = 0;
 				actions[n++] = LIBRARY;
 			}
+			text_print(items[n].text, sizeof(items[n].text), "Manage Installed Maps");
+			items[n].about = "Every map on this Xbox: how big it is, when you last played it. Delete the ones you don't need.";
+			items[n].disabled = 0;
+			actions[n++] = MANAGE;
 			text_print(items[n].text, sizeof(items[n].text), "Manage Classic Map Packs");
 			items[n].about = "Add the map packs on your Xbox to Halo 1 Unlimited's map list.";
 			items[n].disabled = 0;
@@ -5943,6 +7208,11 @@ static void player_main(void)
 			break;
 		case LIBRARY:
 			player_download(h);
+			library_note_updates = -1;     /* (counted again: an update may be in now) */
+			break;
+		case MANAGE:
+			player_manage(h);
+			library_note_updates = -1;
 			break;
 		case MORE:
 			player_more(h);

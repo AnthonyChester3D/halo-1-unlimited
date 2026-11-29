@@ -565,13 +565,25 @@ static long links_translate(long const *table, long count, long tag)
 
 /* ---------- public code */
 
-/* whether the games list shows a PC game on this map: a Custom Edition or MCC map this Xbox has a link for */
+/* (v1.224) the map library's, while ONLINE PLAY's list has OXUPD loaded (net/oxbox_library.c sets them): whether a
+PC game's map is one the library has a port of, what its row says, and A on it (the port got first) */
+int (*oxbox_library_listed)(char const *map);
+int (*oxbox_library_join)(char const *map, unsigned char const *identifier);
+int (*oxbox_library_row)(unsigned char const *identifier, char const *map, unsigned short *name, int size);
+
+/* (for oxbox_library.c: the hash, kind and "a link here" of hmp_links.c's own) */
+unsigned long hmp_links_hash(char const *name, int kind) { return link_match_hash(name, (short)kind); }
+int hmp_links_kind(char const *name) { return link_kind_of(name); }
+int hmp_links_have(char const *map) { return map && map[0] != '+' && links_find(map, 0, NULL) != NULL; }
+
+/* whether the games list shows a PC game on this map: a Custom Edition or MCC map this Xbox has a link for (or the map
+library has a port of: oxbox_library_listed) */
 boolean hmp_links_listed(char const *map)
 {
 	long map_index, index;
 
 	if (!map || map[0] != '+')
-		return links_find(map, 0, NULL) != NULL;
+		return links_find(map, 0, NULL) != NULL || (oxbox_library_listed && oxbox_library_listed(map));
 	/* (one already named by its port: an advertisement's, network_client_message_handler.c) */
 	map_index = hmp_maps_find(map);
 	if (map_index == NONE)

@@ -743,9 +743,14 @@ void hmp_online_release(void)
 }
 
 /* a row of the games listed online (the list's rows, as an advertised game's record) */
+boolean oxbox_online_row_join(void const *server);
+
 static int listed_rows(int known_count, void **known)
 {
 	int game_count, index, row_count = 0;
+#if defined(OXBOX_CROSSPLAY)
+	struct online_row *library_row = NULL;     /* (its map got from the library: joined now) */
+#endif
 
 	if (!online_listed)
 	{
@@ -791,6 +796,16 @@ static int listed_rows(int known_count, void **known)
 			row_name(row->game_name, NUMBEROF(row->game_name), "JOINING...", NULL);
 		else
 			row_name(row->game_name, NUMBEROF(row->game_name), game->failed ? "(failed) " : "", game->name);
+#if defined(OXBOX_CROSSPLAY)
+		/* (v1.224: a PC game on a map the library has: "[GET] ", how far its download is; got: joined) */
+		{
+			extern int (*oxbox_library_row)(unsigned char const *, char const *, unsigned short *, int);
+
+			if (!game->on_xbox && oxbox_library_row &&
+				oxbox_library_row(game->identifier, game->map, (unsigned short *)row->game_name, NUMBEROF(row->game_name)) == 2)
+				library_row = row;
+		}
+#endif
 		strncpy(row->map_name, game->map, sizeof(row->map_name) - 1);
 		/* (a PC game on a linked map: by this Xbox's port's name, hmp_links.c) */
 		{
@@ -809,6 +824,10 @@ static int listed_rows(int known_count, void **known)
 		row->has_teams = game->has_teams ? TRUE : FALSE;
 		row_count++;
 	}
+#if defined(OXBOX_CROSSPLAY)
+	if (library_row)
+		oxbox_online_row_join(library_row);
+#endif
 	return row_count;
 }
 
@@ -1180,6 +1199,16 @@ boolean oxbox_online_row_join(void const *server)
 		return FALSE;
 	}
 	game = &online_listed->games[row - online_listed->rows];
+#if defined(OXBOX_CROSSPLAY)
+	/* (v1.224: a PC game on a map the library has and this Xbox hasn't: the map got first, then joined) */
+	{
+		extern int (*oxbox_library_join)(char const *map, unsigned char const *identifier);
+
+		if (!memcmp(game->identifier, row->identifier, sizeof(row->identifier)) && !game->on_xbox && oxbox_library_join &&
+			oxbox_library_join(game->map, row->identifier))
+			return TRUE;
+	}
+#endif
 	if (!memcmp(game->identifier, row->identifier, sizeof(row->identifier)) && game->invite[0] &&
 		p2p_join_invite(game->invite))
 	{

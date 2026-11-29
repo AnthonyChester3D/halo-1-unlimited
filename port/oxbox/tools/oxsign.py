@@ -9,10 +9,11 @@ passphrase, and never go in the repository. Plain Python 3, nothing to install.
     python3 oxsign.py verify FILE... [--keys keys.txt]   checks packages and their signatures
     python3 oxsign.py show FILE...             a package's manifest
 
-The map library's catalog (catalog.oxlb, made by library.py: docs/map_library.md) is signed the same way, with a key of
-its own ("python3 oxsign.py keygen library"; its public line goes in port/oxbox/installer/library_keys.txt):
-    python3 oxsign.py sign library.oxkey catalog.oxlb
-    python3 oxsign.py verify catalog.oxlb --keys port/oxbox/installer/library_keys.txt
+The map library's catalogs (catalog.oxlb and catalog2.oxlb, made by library.py: docs/map_library.md) are signed the
+same way, with a key of its own ("python3 oxsign.py keygen library"; its public line goes in
+port/oxbox/installer/library_keys.txt):
+    python3 oxsign.py sign library.oxkey catalog.oxlb catalog2.oxlb
+    python3 oxsign.py verify catalog.oxlb catalog2.oxlb --keys port/oxbox/installer/library_keys.txt
 
 Signing in one go, on Windows (once: setup, with the key you sign with):
 
@@ -313,7 +314,7 @@ class Catalog:
         self.path = path
         data = open(path, 'rb').read()
         fmt, size = struct.unpack_from('<II', data, 4)
-        if fmt != 1 or len(data) < 12 + size:
+        if fmt not in (1, 2) or len(data) < 12 + size:   # (2: catalog2.oxlb, docs/map_library.md)
             sys.exit('oxsign: %s isn\'t a catalog this knows (format %d)' % (path, fmt))
         self.header, self.text = data[:12], data[12:12 + size]
         lines = self.text.split(b'\n\n', 1)[0]

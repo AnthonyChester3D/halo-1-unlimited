@@ -99,6 +99,37 @@ static int folder_ok(char const *name, int pack)
 	return 1;
 }
 
+/* (format 2) a value's words: up to most of them, each cut at its space; how many */
+static int words(char const *value, int length, char words_out[][200], int most)
+{
+	int n = 0, at = 0;
+	while (n < most)
+	{
+		int start, w;
+		while (at < length && value[at] == ' ')
+			at++;
+		if (at >= length)
+			break;
+		start = at;
+		while (at < length && value[at] != ' ')
+			at++;
+		w = at - start < 199 ? at - start : 199;
+		memcpy(words_out[n], value + start, w);
+		words_out[n++][w] = 0;
+	}
+	return n;
+}
+
+/* "412.5": tenths (4125) */
+static unsigned long tenths(char const *value)
+{
+	unsigned long whole = strtoul(value, NULL, 10), part = 0;
+	char const *dot = strchr(value, '.');
+	if (dot && dot[1] >= '0' && dot[1] <= '9')
+		part = (unsigned long)(dot[1] - '0');
+	return whole * 10 + part;
+}
+
 static int parse(char *text, unsigned long size, struct library *library, char *error)
 {
 	char *line = text, *end = text + size;
@@ -133,17 +164,80 @@ static int parse(char *text, unsigned long size, struct library *library, char *
 			{
 				item = library->count < count ? &library->items[library->count++] : NULL;
 				if (item)
+				{
 					value_copy(item->item, sizeof(item->item), value, length);
+					item->picture = -1;
+					item->pack_index = -1;
+				}
 			}
 			else if (!item)
 			{
 				if (key_length == 6 && !strncmp(line, "serial", 6))
 					library->serial = strtoul(value, NULL, 10);
-				else if (key_length == 6 && !strncmp(line, "format", 6) && strtoul(value, NULL, 10) != 1)
+				else if (key_length == 6 && !strncmp(line, "format", 6))
 				{
-					text_print(error, 256, "the library's list is a newer kind: update the installer first");
-					return 1;
+					library->format = (int)strtoul(value, NULL, 10);
+					if (library->format < 1 || library->format > 2)
+					{
+						text_print(error, 256, "the library's list is a newer kind: update the installer first");
+						return 1;
+					}
 				}
+				else if (key_length == 8 && !strncmp(line, "pictures", 8))
+				{
+					char w[3][200];
+					if (words(value, length, w, 3) == 3 && hex_digest(w[2], (int)strlen(w[2]), library->pictures_sha256))
+					{
+						text_print(library->pictures_file, sizeof(library->pictures_file), "%s", w[0]);
+						library->pictures_size = strtoul(w[1], NULL, 10);
+					}
+				}
+			}
+			else if (key_length == 4 && !strncmp(line, "pack", 4))
+				value_copy(item->pack_of, sizeof(item->pack_of), value, length);
+			else if (key_length == 4 && !strncmp(line, "play", 4))
+				item->play = length == 8 && !strncmp(value, "campaign", 8) ? LIBRARY_PLAY_CAMPAIGN :
+					length == 11 && !strncmp(value, "multiplayer", 11) ? LIBRARY_PLAY_MULTIPLAYER : LIBRARY_PLAY_UNKNOWN;
+			else if (key_length == 7 && !strncmp(line, "players", 7))
+				value_copy(item->players, sizeof(item->players), value, length);
+			else if (key_length == 9 && !strncmp(line, "gametypes", 9))
+				value_copy(item->gametypes, sizeof(item->gametypes), value, length);
+			else if (key_length == 6 && !strncmp(line, "genres", 6))
+				value_copy(item->genres, sizeof(item->genres), value, length);
+			else if (key_length == 5 && !strncmp(line, "added", 5))
+				value_copy(item->added, sizeof(item->added), value, length);
+			else if (key_length == 4 && !strncmp(line, "pick", 4))
+				item->pick = length >= 1 && value[0] == '1';
+			else if (key_length == 7 && !strncmp(line, "popular", 7))
+				item->popular = tenths(value);
+			else if (key_length == 7 && !strncmp(line, "picture", 7))
+				item->picture = (long)strtoul(value, NULL, 10);
+			else if (key_length == 8 && !strncmp(line, "identity", 8))
+			{
+				char w[3][200];
+				if (words(value, length, w, 3) == 3)
+				{
+					item->identity[0] = strtoul(w[0], NULL, 10);
+					item->identity[1] = strtoul(w[1], NULL, 16);
+					item->identity[2] = strtoul(w[2], NULL, 16);
+					item->has_identity = 1;
+				}
+			}
+			else if (key_length == 6 && !strncmp(line, "shared", 6))
+			{
+				/* (a pack's shared part: its download, as a map's file/size/unpacked/sha256) */
+				char w[4][200];
+				if (words(value, length, w, 4) == 4 && hex_digest(w[3], (int)strlen(w[3]), item->sha256))
+				{
+					text_print(item->file, sizeof(item->file), "%s", w[0]);
+					item->size = strtoul(w[1], NULL, 10);
+					item->unpacked = strtoul(w[2], NULL, 10);
+				}
+			}
+			else if (key_length == 10 && !strncmp(line, "sharedfile", 10))
+			{
+				if (item->shared_files < 2)
+					value_copy(item->shared_file[item->shared_files++], sizeof(item->shared_file[0]), value, length);
 			}
 			else if (key_length == 4 && !strncmp(line, "name", 4))
 				value_copy(item->name, sizeof(item->name), value, length);
@@ -168,20 +262,65 @@ static int parse(char *text, unsigned long size, struct library *library, char *
 		}
 		line = next + 1;
 	}
-	/* (an item that can't be put on an Xbox is dropped: a bad folder name, no file, no size) */
+	if (!library->format)
+		library->format = 1;
+	/* (an item that can't be put on an Xbox is dropped: a bad folder name, no file, no size; format 2's pack may have no
+	shared part, and a pack's map needs its pack in the list) */
 	{
 		int i, n = 0;
 		for (i = 0; i < library->count; i++)
 		{
 			struct library_item *it = &library->items[i];
-			if (folder_ok(it->item, it->pack) && it->file[0] && it->size && !strstr(it->file, "..") && it->unpacked < 0xF0000000ul)
+			int shared_less = library->format == 2 && it->pack && !it->file[0];
+			int name_ok;
+			if (library->format < 2)
+				it->pack_of[0] = 0;
+			name_ok = it->pack_of[0] ? folder_ok(it->pack_of, 1) && strlen(it->pack_of) + 1 + strlen(it->item) <= 30 &&
+				folder_ok(it->item, 1) : folder_ok(it->item, it->pack);
+			if (name_ok && (shared_less || (it->file[0] && it->size && !strstr(it->file, ".."))) && it->unpacked < 0xF0000000ul)
 			{
 				if (!it->name[0])
 					text_print(it->name, sizeof(it->name), "%s", it->item);
+				if (library->format < 2)
+					it->play = it->pack ? LIBRARY_PLAY_UNKNOWN : LIBRARY_PLAY_MULTIPLAYER;
 				library->items[n++] = *it;
 			}
 		}
 		library->count = n;
+		/* (a pack's map whose pack isn't in the list is dropped: it can't be put on an Xbox without the pack's files) */
+		for (i = 0, n = 0; i < library->count; i++)
+		{
+			struct library_item *it = &library->items[i];
+			int k;
+			if (it->pack_of[0])
+			{
+				for (k = 0; k < library->count; k++)
+					if (library->items[k].pack && !_stricmp(library->items[k].item, it->pack_of))
+						break;
+				if (k == library->count)
+					continue;
+			}
+			library->items[n++] = *it;
+		}
+		library->count = n;
+		/* (then each to its pack, by its index now) */
+		for (i = 0; i < library->count; i++)
+		{
+			struct library_item *it = &library->items[i];
+			int k;
+			it->members = 0;
+			it->pack_index = -1;
+			if (it->pack_of[0])
+			{
+				for (k = 0; k < library->count; k++)
+					if (library->items[k].pack && !_stricmp(library->items[k].item, it->pack_of))
+						break;
+				it->pack_index = k < library->count ? k : -1;
+			}
+		}
+		for (i = 0; i < library->count; i++)
+			if (library->items[i].pack_index >= 0)
+				library->items[library->items[i].pack_index].members++;
 	}
 	return 0;
 }
@@ -314,21 +453,148 @@ static int mark_read(char const *folder, unsigned char *digest, char *group, int
 
 void library_folder(struct library_item const *item, char const *maps, char *folder, int size)
 {
-	if (item->pack)
+	if (item->pack_of[0])
+		text_print(folder, size, "%s\\%s\\%s", maps, item->pack_of, item->item);
+	else if (item->pack)
 		text_print(folder, size, "%s\\%s", maps, item->item);
 	else
 		text_print(folder, size, "%s\\" LIBRARY_PACK "\\%s", maps, item->item);
 }
 
+static int read_at(HANDLE file, unsigned long at, void *buffer, unsigned long size);
+
+int library_map_identity(char const *folder, unsigned long *identity)
+{
+	WIN32_FIND_DATAA found;
+	char pattern[300], path[300];
+	HANDLE find, file;
+	unsigned char *buffer;
+	unsigned long size, n;
+	int ok = 0;
+	/* (its first .map: "*" and the names' ends looked at, so a name with two dots is found too) */
+	text_print(pattern, sizeof(pattern), "%s\\*", folder);
+	find = FindFirstFileA(pattern, &found);
+	if (find == INVALID_HANDLE_VALUE)
+		return 0;
+	path[0] = 0;
+	do
+	{
+		size_t length = strlen(found.cFileName);
+		if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && length > 4 &&
+			!_stricmp(found.cFileName + length - 4, ".map"))
+		{
+			text_print(path, sizeof(path), "%s\\%s", folder, found.cFileName);
+			break;
+		}
+	} while (FindNextFileA(find, &found));
+	FindClose(find);
+	if (!path[0])
+		return 0;
+	file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+	if (file == INVALID_HANDLE_VALUE)
+		return 0;
+	size = GetFileSize(file, NULL);
+	n = size < 65536 ? size : 65536;
+	if ((buffer = malloc(65536)) != NULL)
+	{
+		identity[0] = size;
+		if (read_at(file, 0, buffer, n))
+		{
+			identity[1] = crc32(crc32(0, NULL, 0), buffer, n);
+			if (read_at(file, size - n, buffer, n))
+			{
+				identity[2] = crc32(crc32(0, NULL, 0), buffer, n);
+				ok = 1;
+			}
+		}
+		free(buffer);
+	}
+	CloseHandle(file);
+	return ok;
+}
+
+/* (format 2) a pack's shared part's mark in maps\<pack>\: whether it names this sha256 */
+static int pack_mark_is(struct library_item const *pack, char const *maps)
+{
+	char path[300], line[128];
+	unsigned char digest[32];
+	FILE *file;
+	int found = 0;
+	text_print(path, sizeof(path), "%s\\%s\\" LIBRARY_PACK_MARK, maps, pack->item);
+	if (!(file = fopen(path, "r")))
+		return 0;
+	while (fgets(line, sizeof(line), file))
+	{
+		int n = (int)strlen(line);
+		while (n && (line[n - 1] == '\n' || line[n - 1] == '\r'))
+			line[--n] = 0;
+		if (!strncmp(line, "sha256: ", 8))
+			found = hex_digest(line + 8, n - 8, digest) && !memcmp(digest, pack->sha256, 32);
+	}
+	fclose(file);
+	return found;
+}
+
+/* (format 2) a pack's shared part on this Xbox: its .shared files in maps\<pack>\ (they may have come by map sharing),
+or, with none named, the library's mark there; a pack with no shared part has it */
+static int shared_present(struct library_item const *pack, char const *maps)
+{
+	char path[300];
+	int k;
+	if (!pack->file[0])
+		return 1;
+	if (!pack->shared_files)
+		return pack_mark_is(pack, maps);
+	for (k = 0; k < pack->shared_files; k++)
+	{
+		text_print(path, sizeof(path), "%s\\%s\\%s", maps, pack->item, pack->shared_file[k]);
+		if (GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES)
+			return 0;
+	}
+	return 1;
+}
+
 void library_states(struct library *library, char const *maps)
 {
 	int i;
+	/* (format 2's packs' shared parts first: a pack's map needs its pack's) */
+	for (i = 0; i < library->count; i++)
+	{
+		struct library_item *item = &library->items[i];
+		item->members_in = 0;
+		if (item->pack && library->format >= 2)
+			item->shared_in = shared_present(item, maps);
+	}
 	for (i = 0; i < library->count; i++)
 	{
 		struct library_item *item = &library->items[i];
 		char folder[300], group[32];
 		unsigned char digest[32];
+		if (item->pack && library->format >= 2)
+			continue;                  /* (from its maps, below) */
 		library_folder(item, maps, folder, sizeof(folder));
+		if (item->pack_of[0])
+		{
+			/* (a pack's map: in maps\<pack>\<item>\, from the library (its mark), or the same map come another way: map
+			sharing, by hand (its identity); else a copy the download replaces) */
+			unsigned long identity[3];
+			struct library_item *pack = item->pack_index >= 0 ? &library->items[item->pack_index] : NULL;
+			if (!folder_exists(folder))
+				item->state = LIBRARY_NEW;
+			else if (mark_read(folder, digest, group, sizeof(group)))
+				item->state = !memcmp(digest, item->sha256, 32) ? LIBRARY_INSTALLED : LIBRARY_UPDATE;
+			else if (item->has_identity && library_map_identity(folder, identity) && identity[0] == item->identity[0] &&
+				identity[1] == item->identity[1] && identity[2] == item->identity[2])
+				item->state = LIBRARY_INSTALLED;
+			else
+				item->state = LIBRARY_OTHER;
+			/* (a map whose pack's shared part isn't here can't load: getting it again brings the shared part) */
+			if (item->state == LIBRARY_INSTALLED && pack && !pack->shared_in)
+				item->state = LIBRARY_UPDATE;
+			if (pack && item->state != LIBRARY_NEW)
+				pack->members_in++;
+			continue;
+		}
 		if (!folder_exists(folder))
 		{
 			/* (a copy put in maps\<item>\ by hand: the download takes its place) */
@@ -341,6 +607,32 @@ void library_states(struct library *library, char const *maps)
 			item->state = LIBRARY_INSTALLED;
 		else
 			item->state = !_stricmp(group, item->group) ? LIBRARY_UPDATE : LIBRARY_SWAP;
+	}
+	/* (a format 2 pack: none of it here, all of it as the library has it, some to update, or some of it) */
+	for (i = 0; i < library->count; i++)
+	{
+		struct library_item *pack = &library->items[i];
+		int k, all = 1, update = 0;
+		if (!pack->pack || library->format < 2)
+			continue;
+		for (k = 0; k < library->count; k++)
+		{
+			struct library_item const *m = &library->items[k];
+			if (m->pack_index != i)
+				continue;
+			if (m->state != LIBRARY_INSTALLED)
+				all = 0;
+			if (m->state == LIBRARY_UPDATE || m->state == LIBRARY_OTHER)
+				update = 1;
+		}
+		if (!pack->members_in && !pack->shared_in)
+			pack->state = LIBRARY_NEW;
+		else if (all && pack->shared_in && pack->members_in == pack->members)
+			pack->state = LIBRARY_INSTALLED;
+		else if (update || (pack->members_in && !pack->shared_in))
+			pack->state = LIBRARY_UPDATE;
+		else
+			pack->state = LIBRARY_PARTIAL;
 	}
 }
 
@@ -419,7 +711,7 @@ void library_settle(struct library const *library, char const *maps)
 	for (i = 0; i < library->count; i++)
 	{
 		struct library_item const *item = &library->items[i];
-		if (item->pack)
+		if (item->pack || item->pack_of[0])
 			continue;
 		text_print(top, sizeof(top), "%s\\%s", maps, item->item);
 		library_folder(item, maps, folder, sizeof(folder));
@@ -663,31 +955,18 @@ static int free_megabytes(char const *maps, unsigned long *megabytes)
 	return 1;
 }
 
-int library_get(struct library const *library, struct library_item const *item, char const *maps,
-	struct download_report const *report, char *error)
+/* an item's zip downloaded to zip, its size and SHA-256 checked as the catalog has them; 0 when it is */
+static int fetch_zip(struct library const *library, struct library_item const *item, char const *zip,
+	char const *maps, struct download_report const *report, char *error)
 {
-	char url[720], zip[300], fresh[300], final[300], old[300], mark[320], parent[300], top[300];
+	char url[720];
 	unsigned char digest[32];
-	unsigned long size = 0, megabytes, need = (item->size >> 20) + (item->unpacked >> 20) + 2;
+	unsigned long size = 0;
 	struct writer w;
-	FILE *file;
-	library_folder(item, maps, final, sizeof(final));
-	text_print(parent, sizeof(parent), "%s", final);
-	*strrchr(parent, '\\') = 0;
-	CreateDirectoryA(parent, NULL);
-	library_tidy(parent);
-	if (free_megabytes(maps, &megabytes) && megabytes < need)
-	{
-		text_print(error, 256, "%c: needs %lu MB free for it (%lu MB now)", maps[0], need, megabytes);
-		return 1;
-	}
 	if (!strncmp(item->file, "http://", 7) || !strncmp(item->file, "https://", 8))
 		text_print(url, sizeof(url), "%s", item->file);
 	else
 		text_print(url, sizeof(url), "%s%s", library->base, item->file);
-	text_print(zip, sizeof(zip), "%s.hmp_dl.zip", final);
-	text_print(fresh, sizeof(fresh), "%s.hmp_dl", final);
-	text_print(old, sizeof(old), "%s.hmp_old", final);
 	memset(&w, 0, sizeof(w));
 	sha256_start(&w.sha);
 	w.file = CreateFileA(zip, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
@@ -712,6 +991,110 @@ int library_get(struct library const *library, struct library_item const *item, 
 		text_print(error, 256, "the download isn't the library's file (it changed, or came damaged): try again");
 		return 1;
 	}
+	return 0;
+}
+
+static void write_mark(char const *path, struct library_item const *item, char const *what)
+{
+	FILE *file;
+	int k;
+	if ((file = fopen(path, "w")) == NULL)
+		return;
+	fprintf(file, "From the map library: %s%s\nfile: %s\ngroup: %s\nsha256: ", item->name, what, item->file, item->group);
+	for (k = 0; k < 32; k++)
+		fprintf(file, "%02x", item->sha256[k]);
+	fprintf(file, "\n");
+	fclose(file);
+}
+
+/* (format 2) a pack's shared part put in maps\<pack>\: its zip unpacked into maps\<pack>\shared.hmp_dl\ (the game
+skips it), each file then moved up in place of the one there; its mark written last */
+static int shared_get(struct library const *library, struct library_item const *pack, char const *maps,
+	struct download_report const *report, char *error)
+{
+	WIN32_FIND_DATAA found;
+	char folder[300], zip[320], fresh[320], pattern[330], from[400], to[400], mark[330];
+	unsigned long megabytes, need = (pack->size >> 20) + (pack->unpacked >> 20) + 2;
+	HANDLE find;
+	int failed = 0;
+	if (!pack->file[0])
+		return 0;
+	library_folder(pack, maps, folder, sizeof(folder));
+	CreateDirectoryA(folder, NULL);
+	library_tidy(folder);
+	if (free_megabytes(maps, &megabytes) && megabytes < need)
+	{
+		text_print(error, 256, "%c: needs %lu MB free for %s's shared files (%lu MB now)", maps[0], need, pack->name,
+			megabytes);
+		return 1;
+	}
+	text_print(zip, sizeof(zip), "%s\\shared.hmp_dl.zip", folder);
+	text_print(fresh, sizeof(fresh), "%s\\shared.hmp_dl", folder);
+	if (fetch_zip(library, pack, zip, maps, report, error))
+		return 1;
+	if (unzip(zip, fresh, pack->unpacked, report, error))
+	{
+		DeleteFileA(zip);
+		delete_tree(fresh, 2);
+		return 1;
+	}
+	DeleteFileA(zip);
+	text_print(pattern, sizeof(pattern), "%s\\*", fresh);
+	find = FindFirstFileA(pattern, &found);
+	if (find != INVALID_HANDLE_VALUE)
+	{
+		do
+		{
+			if (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+				continue;
+			text_print(from, sizeof(from), "%s\\%s", fresh, found.cFileName);
+			text_print(to, sizeof(to), "%s\\%s", folder, found.cFileName);
+			DeleteFileA(to);
+			if (!MoveFileA(from, to))
+				failed = 1;
+		} while (FindNextFileA(find, &found));
+		FindClose(find);
+	}
+	delete_tree(fresh, 2);
+	if (failed)
+	{
+		text_print(error, 256, "couldn't put %s's shared files in place", pack->name);
+		return 1;
+	}
+	text_print(mark, sizeof(mark), "%s\\" LIBRARY_PACK_MARK, folder);
+	write_mark(mark, pack, " (its shared files)");
+	return 0;
+}
+
+int library_get(struct library const *library, struct library_item const *item, char const *maps,
+	struct download_report const *report, char *error)
+{
+	char zip[300], fresh[300], final[300], old[300], mark[320], parent[300], top[300];
+	unsigned long megabytes, need = (item->size >> 20) + (item->unpacked >> 20) + 2;
+	/* (format 2: a pack is its shared part; a pack's map brings its pack's shared part when that isn't here) */
+	if (item->pack && library->format >= 2)
+		return shared_get(library, item, maps, report, error);
+	if (item->pack_of[0] && item->pack_index >= 0)
+	{
+		struct library_item const *pack = &library->items[item->pack_index];
+		if (!shared_present(pack, maps) && shared_get(library, pack, maps, report, error))
+			return 1;
+	}
+	library_folder(item, maps, final, sizeof(final));
+	text_print(parent, sizeof(parent), "%s", final);
+	*strrchr(parent, '\\') = 0;
+	CreateDirectoryA(parent, NULL);
+	library_tidy(parent);
+	if (free_megabytes(maps, &megabytes) && megabytes < need)
+	{
+		text_print(error, 256, "%c: needs %lu MB free for it (%lu MB now)", maps[0], need, megabytes);
+		return 1;
+	}
+	text_print(zip, sizeof(zip), "%s.hmp_dl.zip", final);
+	text_print(fresh, sizeof(fresh), "%s.hmp_dl", final);
+	text_print(old, sizeof(old), "%s.hmp_old", final);
+	if (fetch_zip(library, item, zip, maps, report, error))
+		return 1;
 	if (unzip(zip, fresh, item->unpacked, report, error))
 	{
 		DeleteFileA(zip);
@@ -720,15 +1103,7 @@ int library_get(struct library const *library, struct library_item const *item, 
 	}
 	DeleteFileA(zip);
 	text_print(mark, sizeof(mark), "%s\\" LIBRARY_MARK, fresh);
-	if ((file = fopen(mark, "w")) != NULL)
-	{
-		int k;
-		fprintf(file, "From the map library: %s\nfile: %s\ngroup: %s\nsha256: ", item->name, item->file, item->group);
-		for (k = 0; k < 32; k++)
-			fprintf(file, "%02x", item->sha256[k]);
-		fprintf(file, "\n");
-		fclose(file);
-	}
+	write_mark(mark, item, "");
 	/* (swapped in: the old one aside, the new one in its place, the old one gone) */
 	if (folder_exists(final) && !MoveFileA(final, old))
 	{
@@ -747,9 +1122,93 @@ int library_get(struct library const *library, struct library_item const *item, 
 		delete_tree(old, 2);
 	/* (a copy put in maps\<item>\ by hand: this one in its place now) */
 	text_print(top, sizeof(top), "%s\\%s", maps, item->item);
-	if (!item->pack && folder_exists(top))
+	if (!item->pack && !item->pack_of[0] && folder_exists(top))
 		delete_tree(top, 2);
 	return 0;
+}
+
+/* (a file's SHA-256 and size) */
+static int file_sha256(char const *path, unsigned char *digest, unsigned long *size)
+{
+	HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+	unsigned char *buffer;
+	struct sha256 sha;
+	DWORD got;
+	int ok = 1;
+	if (file == INVALID_HANDLE_VALUE)
+		return 0;
+	if (!(buffer = malloc(PIECE)))
+	{
+		CloseHandle(file);
+		return 0;
+	}
+	*size = 0;
+	sha256_start(&sha);
+	for (;;)
+	{
+		if (!ReadFile(file, buffer, PIECE, &got, NULL))
+		{
+			ok = 0;
+			break;
+		}
+		if (!got)
+			break;
+		sha256_add(&sha, buffer, got);
+		*size += got;
+	}
+	sha256_end(&sha, digest);
+	free(buffer);
+	CloseHandle(file);
+	return ok;
+}
+
+int library_pictures(struct library const *library, char const *cache, struct download_report const *report,
+	char *error)
+{
+	struct library_item file_item;
+	char fresh[320];
+	unsigned char digest[32];
+	unsigned long size = 0;
+	if (!library->pictures_file[0])
+	{
+		text_print(error, 256, "the library has no pictures");
+		return 1;
+	}
+	/* (kept from before: the same file) */
+	if (file_sha256(cache, digest, &size) && size == library->pictures_size && !memcmp(digest, library->pictures_sha256, 32))
+		return 0;
+	memset(&file_item, 0, sizeof(file_item));
+	text_print(file_item.file, sizeof(file_item.file), "%s", library->pictures_file);
+	file_item.size = library->pictures_size;
+	memcpy(file_item.sha256, library->pictures_sha256, 32);
+	text_print(fresh, sizeof(fresh), "%s.hmp_dl", cache);
+	if (fetch_zip(library, &file_item, fresh, cache, report, error))
+		return 1;
+	DeleteFileA(cache);
+	if (!MoveFileA(fresh, cache))
+	{
+		DeleteFileA(fresh);
+		text_print(error, 256, "couldn't keep the library's pictures");
+		return 1;
+	}
+	return 0;
+}
+
+int library_picture(char const *cache, struct library_item const *item, unsigned char *out)
+{
+	HANDLE file;
+	unsigned char head[12];
+	int ok;
+	if (item->picture < 0)
+		return 1;
+	file = CreateFileA(cache, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+	if (file == INVALID_HANDLE_VALUE)
+		return 1;
+	ok = read_at(file, 0, head, 12) && !memcmp(head, "OXLP", 4) && u32(head + 4) == 1 &&
+		(unsigned long)item->picture < u32(head + 8) &&
+		read_at(file, 12 + (unsigned long)item->picture * LIBRARY_PICTURE_SIZE, out, LIBRARY_PICTURE_SIZE);
+	CloseHandle(file);
+	return ok ? 0 : 1;
 }
 
 int library_remove(struct library_item const *item, char const *maps, char *error)
