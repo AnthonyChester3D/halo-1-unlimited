@@ -457,6 +457,9 @@ static struct
 	long edge_stops;                        /* steps kept off a death cliff (bots_act) */
 	long gap_hops, gap_jumps, gap_links_found, vehicle_links_learned;
 	boolean learned_dirty;                  /* what the bots learned changed since it was last saved */
+	/* (v1.227: how much the bots have trained on this map, kept in the file's trained line: ticks with a bot acting,
+	games, things learned (links found good, unusable, jumps, vehicles that don't fit); the ticks at the last save) */
+	long trained_ticks, trained_games, learned_facts, trained_saved;
 	/* the ladders (bot files' ladder lines): a link climbed by walking along the ladder's facing, into it, until the
 	feet are above the top end, then on to the top end */
 	short ladder_count;
@@ -495,6 +498,8 @@ static struct
 	unsigned long stuck_log_time;
 	struct bots_stuck_spot stuck_spots[BOTS_STUCK_SPOT_MAXIMUM];
 } bots_route;
+
+static void bots_learned_fact(void);   /* (something learned: below) */
 
 struct bots_brain
 {
@@ -1831,6 +1836,19 @@ static long bots_learned_read(
 				lines++;
 			}
 		}
+		/* (v1.227: the training so far: seconds with a bot acting, games, things learned) */
+		else if (!nodes && !csstrncmp(c, "trained", 7))
+		{
+			c += 7;
+			for (k = 0; k < 3 && bots_learned_number(&c, &numbers[k]); k++)
+				;
+			if (k == 3 && numbers[0] >= 0.0f && numbers[1] >= 0.0f && numbers[2] >= 0.0f)
+			{
+				bots_route.trained_ticks = (long)numbers[0] * BOTS_TICKS_PER_SECOND;
+				bots_route.trained_games = (long)numbers[1];
+				bots_route.learned_facts = (long)numbers[2];
+			}
+		}
 		else if (!nodes && !csstrncmp(c, "link", 4))
 		{
 			c += 4;
@@ -1901,6 +1919,7 @@ static void bots_learned_load(
 	char *text = (char *)malloc(BOTS_LEARNED_FILE_MAXIMUM);
 	long baked = 0, learned = 0;
 
+	bots_route.trained_ticks = bots_route.trained_games = bots_route.learned_facts = 0;
 	if (!text)
 		return;
 	if (bots_learned_path(FALSE, path, sizeof(path)))
@@ -1909,6 +1928,7 @@ static void bots_learned_load(
 		learned = bots_learned_read(path, text, FALSE);
 	free(text);
 	bots_route.learned_dirty = FALSE;
+	bots_route.trained_saved = bots_route.trained_ticks;
 	if ((baked || learned) && bots_log_enabled())
 		bots_log("bots: %s: %ld links known from the map's bots.txt, %ld learned in earlier games, %d ladders",
 			bots_route.map, baked, learned, (int)bots_route.ladder_count);
@@ -1948,9 +1968,11 @@ static void bots_learned_save(
 	long length, lines = 0;
 	short from, link;
 
-	if (!bots_route.learned_dirty || !bots_learned_path(TRUE, path, sizeof(path)))
+	if ((!bots_route.learned_dirty && bots_route.trained_ticks - bots_route.trained_saved < 60 * BOTS_TICKS_PER_SECOND) ||
+		!bots_learned_path(TRUE, path, sizeof(path)))
 		return;
 	bots_route.learned_dirty = FALSE;
+	bots_route.trained_saved = bots_route.trained_ticks;
 	if (!(text = (char *)malloc(BOTS_LEARNED_FILE_MAXIMUM)))
 		return;
 	length = halo_linux_snprintf(text, BOTS_LEARNED_FILE_MAXIMUM,
@@ -1958,8 +1980,11 @@ static void bots_learned_save(
 		"# node <x y z>: a waypoint (the map's spawns, weapons, flags and bot nodes)\r\n"
 		"# link <from x y z> <to x y z>: g walked, b unusable, j a jump over a gap, J a jump that failed, c walked straight\r\n"
 		"#   (no search), v vehicle types that don't fit\r\n"
-		"# ladder <foot x y z> <top x y z> <facing i j>: climbed facing the ladder till the feet pass the top, then off\r\n",
-		bots_route.map);
+		"# ladder <foot x y z> <top x y z> <facing i j>: climbed facing the ladder till the feet pass the top, then off\r\n"
+		"# trained <seconds with a bot playing> <games> <things learned>: how much the bots have trained here\r\n"
+		"trained %ld %ld %ld\r\n",
+		bots_route.map, bots_route.trained_ticks / BOTS_TICKS_PER_SECOND, bots_route.trained_games,
+		bots_route.learned_facts);
 	/* (every waypoint, the map's own and its bot nodes: a copy of this file as another version's bots.txt brings them) */
 	for (from = 0; from < bots_route.waypoint_count && length > 0 && length < BOTS_LEARNED_FILE_MAXIMUM - 128; from++)
 	{
@@ -2092,6 +2117,12 @@ static void bots_route_update(
 
 	if (!map)
 		map = "";
+	/* (v1.227: the training's time, ticks with a bot acting on this map: this runs once a tick while one does) */
+	if (!csstrncmp(map, bots_route.map, sizeof(bots_route.map) - 1) && now >= bots_route.game_time &&
+		now - bots_route.game_time <= BOTS_TICKS_PER_SECOND)
+	{
+		bots_route.trained_ticks += now - bots_route.game_time;
+	}
 	if (csstrncmp(map, bots_route.map, sizeof(bots_route.map) - 1))
 	{
 		if (bots_route.stuck_log_dirty)
@@ -2101,6 +2132,7 @@ static void bots_route_update(
 			bots_brains[index].gap_hop = FALSE;
 		bots_route_build(map);
 		bots_learned_load();
+		bots_route.trained_games++;
 		/* (the map's own ladders, after the files' ladder lines, which say better) */
 		if (bots_route_add_found_ladders() && bots_log_enabled())
 			bots_log("bots: %s: %d ladders found in the map, %d climbed", bots_route.map,
@@ -2112,6 +2144,7 @@ static void bots_route_update(
 	else if (now < bots_route.game_time)
 	{
 		bots_learned_save();
+		bots_route.trained_games++;
 		for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
 			bots_brains[index].gap_hop = FALSE;
 		for (index = 0; index < bots_route.waypoint_count; index++)
@@ -2127,7 +2160,8 @@ static void bots_route_update(
 	/* (and every 3 minutes of a game while it changed: a long game, the bot trainer's, or a console switched off) */
 	if (now < bots_route.learned_save_time)
 		bots_route.learned_save_time = now;
-	if (bots_route.learned_dirty && now - bots_route.learned_save_time >= 180 * BOTS_TICKS_PER_SECOND)
+	if ((bots_route.learned_dirty || bots_route.trained_ticks - bots_route.trained_saved >= 60 * BOTS_TICKS_PER_SECOND) &&
+		now - bots_route.learned_save_time >= 180 * BOTS_TICKS_PER_SECOND)
 	{
 		bots_learned_save();
 		bots_route.learned_save_time = now;
@@ -2163,7 +2197,7 @@ static void bots_gap_failed(
 		return;
 	waypoint->jump_failed |= (byte)FLAG(link);
 	waypoint->link_failures[link] = BOTS_LINK_FAILURES_CERTAIN;
-	bots_route.learned_dirty = TRUE;
+	bots_learned_fact();
 	if (bots_log_enabled())
 		bots_log("bots: the jump from waypoint %d to %d didn't make it: not tried again", (int)from, (int)waypoint->links[link]);
 }
@@ -2187,7 +2221,7 @@ static void bots_link_vehicle_failed(
 		return;
 	waypoint->vehicle_bad[link] |= (byte)FLAG(vehicle_type);
 	bots_route.vehicle_links_learned++;
-	bots_route.learned_dirty = TRUE;
+	bots_learned_fact();
 	if (bots_log_enabled())
 		bots_log("bots: vehicle type %d doesn't fit from waypoint %d to %d: its drivers go around", (int)vehicle_type,
 			(int)from, (int)waypoint->links[link]);
@@ -2262,7 +2296,7 @@ static void bots_gap_check(
 	waypoint->jump_links |= (byte)FLAG(link);
 	waypoint->link_failures[link] = 0;
 	bots_route.gap_links_found++;
-	bots_route.learned_dirty = TRUE;
+	bots_learned_fact();
 	if (bots_log_enabled())
 		bots_log("bots: a gap of %.1f from waypoint %d to %d: a jump link from now on", longest, (int)from,
 			(int)waypoint->links[link]);
@@ -2270,6 +2304,14 @@ static void bots_gap_check(
 
 static void bots_learned_save(void);
 static void bots_learned_load(void);
+
+/* something learned: the file is written again (and the training's count grows) */
+static void bots_learned_fact(
+	void)
+{
+	bots_route.learned_dirty = TRUE;
+	bots_route.learned_facts++;
+}
 static void bots_learned_load_nodes(void);
 
 static void bots_link_result(
@@ -2285,7 +2327,7 @@ static void bots_link_result(
 	if (walked)
 	{
 		if (!bots_route.waypoints[from].link_good[index])
-			bots_route.learned_dirty = TRUE;
+			bots_learned_fact();
 		bots_route.waypoints[from].link_good[index] = TRUE;
 		bots_route.waypoints[from].link_failures[index] = 0;
 	}
@@ -3351,7 +3393,7 @@ static boolean bots_arrive(
 			struct bots_waypoint *from = &bots_route.waypoints[brain->from_waypoint];
 
 			if (TEST_FLAG(from->vehicle_bad[link], brain->vehicle_type))
-				bots_route.learned_dirty = TRUE;
+				bots_learned_fact();
 			from->vehicle_once[link] &= (byte)~FLAG(brain->vehicle_type);
 			from->vehicle_bad[link] &= (byte)~FLAG(brain->vehicle_type);
 		}

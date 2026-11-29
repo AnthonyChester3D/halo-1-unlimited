@@ -2387,8 +2387,10 @@ every map this log hasn't measured yet at its current version, one run after ano
 and writes a row for it to perf\sweep.csv beside the XBE (T:\perf when the XBE's folder can't be written). A press
 stops it until the Xbox restarts; the next boot carries on where it stopped.
 
-The runs: a multiplayer map plays three, with no bots, with 4 and with its suggested players' count (info.txt's
-"Players:", else 8; at most 15; this run is left out when that's 4 or fewer), in a system link game the showcase hosts
+The runs (v1.227): a multiplayer map plays 15 bots first (run 2); when that run doesn't pass (SWEEP_PASS_FPS average,
+under SWEEP_PASS_UNDER25 percent of its time under 25 frames a second) it plays 8 (run 1), and when that doesn't, 4
+(run 0); a pass of its own (perf_sweep_pass) plays no bots, 4 and 15 (before v1.227: no bots, 4 and the map's
+suggested players' count, info.txt's "Players:", else 8, at most 15), in a system link game the showcase hosts
 (its camera shots, or a turn at each of up to 8 spawn points for a map without a showcase.txt). A campaign level plays
 one, from its start at Normal, the player deathless and still, its own view. Each run's first SWEEP_WARMUP_SECONDS
 aren't measured (the textures streaming in); then perf_sweep_seconds (60) are. A run that has stayed under 10 frames
@@ -2547,6 +2549,17 @@ enum
 #define SWEEP_RETURN_SECONDS 180                /* (back to the main menu after a run) */
 #define SWEEP_MENU_SECONDS 300                  /* (at the main menu: the next run started; a press stands it down) */
 #define SWEEP_SCALE_BELOW_FPS 29                /* a map whose slowest run is slower than this gets the scaling runs */
+/* v1.227 (Llama: release testing, content out the door): a multiplayer map plays 15 bots first (run 2); a run passes
+at SWEEP_PASS_FPS average or more with under SWEEP_PASS_UNDER25 percent of its time under 25 frames a second (frames
+over 41 ms: a map that averages well but stalls fails); one that doesn't steps down to 8 bots (run 1), then 4 (run 0).
+A pass of its own (perf_sweep_pass) still plays 0, 4 and 15 bots, for comparisons. No scaling runs */
+#if !defined(SWEEP_PASS_FPS)
+#define SWEEP_PASS_FPS 29.0                     /* (a lab build may set it lower: xemu passes nothing at 15 bots) */
+#endif
+#if !defined(SWEEP_PASS_UNDER25)
+#define SWEEP_PASS_UNDER25 2.0
+#endif
+#define SWEEP_FULL_BOTS 15
 #define SWEEP_SCALE_GPU 50                      /* ...if the graphics chip was busy this share (percent) of it, or more */
 #define SWEEP_SCALE_85 85                       /* run 4's res_scale; run 5's (when run 4 is still slow) */
 #define SWEEP_SCALE_70 70
@@ -2570,7 +2583,7 @@ static char const sweep_fields[] =
 fast maps run (v1.199: 1, after v1.195-198's multiplayer savings; v1.200: 2, resting vehicles, equipment, scenery and
 off lights; v1.203: 3, resting doors, lifts and switches, teleporters): the maps measured at an older one that weren't
 perfect are measured again, the slowest first (sweep_next) */
-#define SWEEP_VERSION 9   /* (v1.225: vehicles' mass points tested among their neighbours) */
+#define SWEEP_VERSION 10   /* (v1.225 9: vehicles' mass points tested among their neighbours; v1.227 10: 15 bots first) */
 #define SWEEP_PRIORITY "sweep_priority.txt"     /* (perf\: maps measured first, a key a line) */
 
 /* v1.201: perf_sweep_lod = 1 with perf_sweep_pass N: the pass's maps (perf\sweep_list_p<N>.txt) measured with widescreen
@@ -2588,6 +2601,7 @@ struct sweep_done
 	/* v1.199: its latest measurement: the highest sweep version (version 0, the tables before: the newest build's
 	rows), its runs (a bit each; SWEEP_RUNS_ROUGH, SWEEP_RUNS_BROKEN), and the slowest run above is that one's */
 	unsigned char version, build, latest;
+	unsigned char failed;                       /* (v1.227: the latest measurement's runs that didn't pass: SWEEP_PASS_*) */
 };
 
 static struct
@@ -2811,13 +2825,16 @@ static void sweep_note(
 	long run,
 	char const *status,
 	double fps,
-	long gpu)
+	long gpu,
+	double under25)
 {
 	boolean measured = !strcmp(status, "ok") || !strcmp(status, "fail_fps");
 	long fps4 = fps <= 0.0 ? 0 : fps >= 63.0 ? 252 : (long)(fps * 4.0 + 0.5);
 
 	if (!done)
 		return;
+	if (run <= 3 && (strcmp(status, "ok") || fps < SWEEP_PASS_FPS || under25 >= SWEEP_PASS_UNDER25) && strcmp(status, "skipped"))
+		done->failed |= (unsigned char)(1 << run);
 	if (run <= 3)
 	{
 		if (!measured && strcmp(status, "skipped"))
@@ -2843,6 +2860,7 @@ static void sweep_take(
 	char const *status,
 	double fps,
 	long gpu,
+	double under25,
 	unsigned char version,
 	unsigned char build)
 {
@@ -2854,6 +2872,7 @@ static void sweep_take(
 		done->version = version;
 		done->build = build;
 		done->latest = 0;
+		done->failed = 0;
 		done->slow_run = 0xff;
 		done->slow_fps4 = done->slow_gpu = 0;
 	}
@@ -2862,24 +2881,20 @@ static void sweep_take(
 		return;
 	}
 	done->latest |= (unsigned char)(1 << run);
-	sweep_note(done, run, status, fps, gpu);
+	sweep_note(done, run, status, fps, gpu, under25);
 }
 
-/* the scaling runs the map wants now (runs 4 and 5's bits), once its normal runs all have rows */
+/* the runs the map wants now beyond its first (v1.227: the step down): 15 bots didn't pass, 8; 8 didn't, 4. None in a
+pass of its own, for a campaign level, or when a run crashed, hung or didn't load (fewer bots don't mend that) */
 static unsigned char sweep_extra(
 	struct sweep_done const *done)
 {
-	unsigned char extra;
-
-	if (!done || !sweep.scaling || sweep.scale || sweep.pass || done->version != SWEEP_VERSION ||
-		(done->latest & sweep.needed_base) != sweep.needed_base ||
-		(done->latest & SWEEP_RUNS_BROKEN) || done->slow_run == 0xff ||
-		done->slow_fps4 >= SWEEP_SCALE_BELOW_FPS * 4 || done->slow_gpu < SWEEP_SCALE_GPU)
+	if (!done || sweep.scale || sweep.pass || done->version != SWEEP_VERSION || (done->latest & SWEEP_RUNS_BROKEN) ||
+		!(done->latest & (1 << 2)) || !(done->failed & (1 << 2)))
 		return 0;
-	extra = 1 << 4;
-	if ((done->latest & (1 << 4)) && (done->latest & SWEEP_RUNS_ROUGH))
-		extra |= 1 << 5;
-	return extra;
+	if (!(done->latest & (1 << 1)) || !(done->failed & (1 << 1)))
+		return 1 << 1;
+	return (1 << 1) | (1 << 0);
 }
 
 static void sweep_read_line(
@@ -2887,7 +2902,7 @@ static void sweep_read_line(
 {
 	char status[16], key[SWEEP_KEY_LENGTH + 8], identity[16], run[8], field[64];
 	long at = 0, k, gpu = 0;
-	double fps = 0.0;
+	double fps = 0.0, under25 = 0.0;
 	struct sweep_done *done;
 
 	if (!strncmp(line, "# imported", 10))
@@ -2938,12 +2953,15 @@ static void sweep_read_line(
 				build = strtol(field + 3, NULL, 10) - 100;
 			else if (k == 17)
 				fps = atof(field);
+			else if (k == 21)
+				under25 = atof(field);
 			else if (k == 30)
 				gpu = strtol(field, NULL, 10);
 			else if (k == version_column)
 				version = strtol(field, NULL, 10);
 		}
-		sweep_take(done, run[0] - '0', status, fps, gpu, (unsigned char)(version < 0 ? 0 : version > 255 ? 255 : version),
+		sweep_take(done, run[0] - '0', status, fps, gpu, under25,
+			(unsigned char)(version < 0 ? 0 : version > 255 ? 255 : version),
 			(unsigned char)(build < 0 ? 0 : build > 255 ? 255 : build));
 	}
 }
@@ -3453,6 +3471,7 @@ static void sweep_row(
 	sweep_take(sweep_find(sweep_hash(sweep.key), sweep.identity, TRUE), sweep.run, status,
 		sweep.frames && seconds > 0.0 ? sweep.frames / seconds : 0.0,
 		sweep.gpu_samples ? (long)((sweep.gpu_busy * 100 + sweep.gpu_samples / 2) / sweep.gpu_samples) : 0,
+		sweep.time ? 100.0 * (double)sweep.under[1] / (double)sweep.time : 0.0,
 		SWEEP_VERSION, (unsigned char)(OXBOX_BUILD_NUMBER - 100));
 }
 
@@ -3462,7 +3481,12 @@ static short sweep_run_bots(
 {
 	if (run >= 4)
 		run = sweep.slow_run;
-	return run == 0 || run == 3 ? 0 : run == 1 ? 4 : sweep.full_bots;
+	if (run == 3)
+		return 0;
+	/* (v1.227: the normal sweep 15, then 8, then 4; a pass of its own 0, 4 and 15, as before) */
+	if (sweep.pass || sweep.scale)
+		return run == 0 ? 0 : run == 1 ? 4 : sweep.full_bots;
+	return run == 0 ? 4 : run == 1 ? 8 : sweep.full_bots;
 }
 
 /* the scale this run draws at (a scaling run's; else opence.ini's) */
@@ -4104,7 +4128,6 @@ static boolean sweep_map_ready(
 	void)
 {
 	struct sweep_done *done;
-	short players;
 
 	if (!sweep_map_key(sweep.cursor, sweep.map_key, &sweep.solo))
 		return FALSE;
@@ -4131,11 +4154,9 @@ static boolean sweep_map_ready(
 	}
 	else
 	{
-		players = hmp_browse_suggested_players(sweep.map_key);
-		if (players <= 0)
-			players = 8;
-		sweep.full_bots = players > 15 ? 15 : players;
-		sweep.needed = sweep.needed_base = (unsigned char)(sweep.full_bots > 4 ? 7 : 3);
+		/* (v1.227: 15 bots on every map, whatever its suggested players: a server can fill any) */
+		sweep.full_bots = SWEEP_FULL_BOTS;
+		sweep.needed = sweep.needed_base = (unsigned char)(sweep.pass || sweep.scale ? 7 : 1 << 2);
 	}
 	done = sweep_find(sweep_hash(sweep.key), sweep.identity, FALSE);
 	sweep.have = sweep_have(done);
@@ -4394,14 +4415,12 @@ static void sweep_initialize(
 			}
 			else if (sweep.run >= 0 && sweep.run < SWEEP_RUNS)
 			{
-				short players = sweep.map_key[0] == '+' || hmp_browse_stock_title(sweep.map_key) ? hmp_browse_suggested_players(sweep.map_key) : 0;
-
 				struct sweep_done const *done = sweep_find(sweep_hash(sweep.key), sweep.identity, FALSE);
 
 				sweep.slow_run = done && done->slow_run != 0xff ? done->slow_run : 0;
 				sweep.solo = sweep.run == 3 || (sweep.run >= 4 && sweep.slow_run == 3);
-				sweep.full_bots = players <= 0 ? 8 : players > 15 ? 15 : players;
-				sweep.needed = sweep.needed_base = (unsigned char)(sweep.solo ? 1 << 3 : sweep.full_bots > 4 ? 7 : 3);
+				sweep.full_bots = SWEEP_FULL_BOTS;
+				sweep.needed = sweep.needed_base = (unsigned char)(sweep.solo ? 1 << 3 : sweep.pass || sweep.scale ? 7 : 1 << 2);
 				sweep.have = 0;
 				sweep.bots = sweep_run_bots(sweep.run);
 				sweep_map_info();
