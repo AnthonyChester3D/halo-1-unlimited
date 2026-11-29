@@ -62,7 +62,8 @@ boolean attract_mode_should_start(
 	/* oxbox: the main menu's OPTIONS' ATTRACT MODE OFF: nothing starts (the menu's music plays on) */
 	{
 		extern boolean hmp_attract_off(void);
-		if (hmp_attract_off())
+		extern boolean showcase_required(void);   /* (v1.227: the perf sweep and the bot trainer start all the same) */
+		if (hmp_attract_off() && !showcase_required())
 		{
 			if (main_menu_screen_is_active() && !ui_main_menu_music_active() && !bink_playback_active())
 				ui_start_main_menu_music();

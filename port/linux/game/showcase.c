@@ -1740,12 +1740,20 @@ boolean showcase_quiet(
 	return showcase.state != _showcase_off && showcase.state != _showcase_menu_return && !showcase.user_ended;
 }
 
+/* v1.227: whether the showcase runs whatever the main menu's OPTIONS' ATTRACT MODE says: the perf sweep's runs, or the
+bot trainer (opence.ini showcase_train = 1: both are opence.ini's own asking; attract_mode.c's OFF lets them by) */
+boolean showcase_required(
+	void)
+{
+	return showcase_sweep() != NULL || oxbox_setting_showcase_train;
+}
+
 boolean showcase_start(
 	void)
 {
 	if (showcase.state != _showcase_off)
 		return TRUE;
-	if (!oxbox_setting_showcase && !showcase_sweep())
+	if (!oxbox_setting_showcase && !showcase_required())
 		return FALSE;
 	{
 		extern int oxbox_update_prompt_showing(void);   /* (oxbox_sdk.c: the offer of a newer release waits for an answer) */
