@@ -79,7 +79,9 @@ NOTICE_SIZE = 128
 NETWORK_VERSION = 38
 # the RCON's hello's capabilities, and the status's (server_http.c's server_http_capabilities)
 CAPABILITIES = ["events", "status", "rotation", "settings", "bans", "owner_web", "ban_address", "stop",
-                "event_addresses", "identity", "vpn", "link"]
+                "event_addresses", "identity", "vpn", "link",
+                # (Halo 1 Unlimited: the map pool, /api/pool, and maps' "supports")
+                "pool"]
 # the VPN policy's netlist (server_netlist.c): a master's list the simulator holds, and the addresses it lists
 VPN_LISTED = ("198.51.100.0", "198.51.100.255")
 VPN_REASONS = ("vpn_link_required", "vpn_blocked", "vpn_link_invalid", "vpn_link_too_new", "vpn_link_in_use")
@@ -360,6 +362,15 @@ def default_settings():
                  "HALO_SERVER_PUBLIC"),
         _setting("server.rotation_fallback", "boolean", False, "With no playable rotation entry, play "
                  "bloodgulch:slayer rather than stop (exit code 3).", "HALO_SERVER_ROTATION_FALLBACK"),
+        # (Halo 1 Unlimited: the map pool, server_pool.c)
+        _setting("server.playlist", "string", "rotation", "What plays: \"rotation\" (server.rotation, in order) or "
+                 "\"pool\" (server.pool, at random).", "HALO_SERVER_PLAYLIST", choices=["rotation", "pool"]),
+        _setting("server.pool", "string", "", "The map pool: map:gametype|gametype, ... (the web page's Playlist "
+                 "tab writes it).", "HALO_SERVER_POOL"),
+        _setting("server.pool_columns", "string", "", "The gametypes the Playlist tab's grid shows (the page's "
+                 "own).", "HALO_SERVER_POOL_COLUMNS"),
+        _setting("server.pool_recent", "integer", 3, "The pool doesn't play one of the maps it played last (this "
+                 "many, 0 to 16) while it has others.", "HALO_SERVER_POOL_RECENT", low=0, high=16),
         _setting("server.lobby_seconds", "integer", 15, "Seconds the lobby counts down once min_players are in (0 to "
                  "300; 0 starts at once).", "HALO_SERVER_LOBBY_SECONDS", low=0, high=300),
         _setting("server.postgame_seconds", "integer", 12, "Seconds the scores show after a game (0 to 300).",
@@ -1156,6 +1167,54 @@ class Sim:
         next_index = self.next_entry()
         return {"ok": True, "index": self.rotation_index, "entries": [self.entry_json(e) for e in self.rotation],
                 "next": self.entry_json(self.rotation[next_index]) if next_index is not None else None}
+
+    # ----- the map pool (Halo 1 Unlimited: server_pool.c, server_director.c's server_director_pool_json)
+
+    def parse_pool(self, text):
+        """[(map, [(gametype, rejected or None)])]: items split at ',', ';' or lines, map:gametype|gametype"""
+        items = []
+        for part in re.split(r"[,;\n]", text or ""):
+            part = part.strip()
+            if not part:
+                continue
+            map_text, _, gametypes = part.partition(":")
+            pairs = []
+            for gametype in (gametypes.split("|") if gametypes else ["slayer"])[:16]:
+                gametype = gametype.strip()
+                if not gametype:
+                    continue
+                entry = self.parse_entry(f"{map_text.strip()}:{gametype}")
+                pairs.append((gametype, entry["rejected"] if entry else "empty"))
+            items.append((map_text.strip(), pairs))
+        return items[:128]
+
+    def pool_json(self):
+        items = self.parse_pool(self.value("server.pool"))
+        playable = [(name, gametype) for name, pairs in items for gametype, why in pairs if not why]
+        active = self.value("server.playlist") == "pool" and bool(playable)
+        columns = [part.strip() for part in self.value("server.pool_columns").split(",") if part.strip()]
+        return {"ok": True, "playlist": self.value("server.playlist"), "active": active,
+                "recent": self.value("server.pool_recent"), "columns": columns,
+                "maps": [{"map": name, "gametypes": [gametype for gametype, _ in pairs],
+                          "rejected": [{"gametype": gametype, "reason": why} for gametype, why in pairs if why]}
+                         for name, pairs in items],
+                "next": {"map": playable[0][0], "gametype": playable[0][1]} if active else None}
+
+    def set_pool(self, playlist, text, columns, recent):
+        """(True, []) or (False, rejected) with nothing changed"""
+        items = self.parse_pool(text)
+        rejected = [{"map": name, "gametype": gametype, "reason": why}
+                    for name, pairs in items for gametype, why in pairs if why]
+        if not rejected and playlist == "pool" and not any(not why for _, pairs in items for _, why in pairs):
+            rejected = [{"reason": "the pool has nothing to play"}]
+        if rejected:
+            return False, rejected
+        self.setting("server.pool")["value"] = ", ".join(f"{name}:{'|'.join(g for g, _ in pairs)}"
+                                                           for name, pairs in items)
+        self.setting("server.pool_columns")["value"] = columns
+        self.setting("server.pool_recent")["value"] = recent
+        self.setting("server.playlist")["value"] = playlist
+        return True, []
 
     # ----- players
 
@@ -2470,6 +2529,36 @@ def h_rotation_put(api, request, session, body):
         raise CommandError("rejected", "some entries cannot be played: nothing changed", rejected=rejected)
     api.sim.log("info", "server", f"rotation set by {session.by}: {api.sim.rotation_text}")
     return Response(200, api.sim.rotation_json())
+
+
+@route("GET", r"/api/pool", "viewer")
+def h_pool(api, request, session, body):
+    return Response(200, api.sim.pool_json())
+
+
+@route("PUT", r"/api/pool", "admin")
+def h_pool_put(api, request, session, body):
+    refusal = CommandError("schema", "playlist is \"pool\" or \"rotation\", recent 0 to 16, columns a list of "
+                           "gametypes, maps a list of up to 128 {map, gametypes: 1 to 16} (no commas, colons, bars or "
+                           "plus signs)")
+    playlist, recent, columns, maps = body.get("playlist"), body.get("recent", 3), body.get("columns", []), body.get("maps")
+    bad = lambda text, chars: not isinstance(text, str) or not text or any(c in text for c in chars)
+    if playlist not in ("pool", "rotation") or not isinstance(recent, (int, float)) or isinstance(recent, bool) or \
+            not 0 <= recent <= 16 or not isinstance(columns, list) or any(bad(c, ",\n") for c in columns) or \
+            not isinstance(maps, list) or len(maps) > 128:
+        raise refusal
+    parts = []
+    for item in maps:
+        gametypes = item.get("gametypes") if isinstance(item, dict) else None
+        if not isinstance(item, dict) or bad(item.get("map"), ",:|\n") or not isinstance(gametypes, list) or \
+                not 1 <= len(gametypes) <= 16 or any(bad(g, ",:|+\n") for g in gametypes):
+            raise refusal
+        parts.append(f"{item['map']}:{'|'.join(gametypes)}")
+    ok, rejected = api.sim.set_pool(playlist, ", ".join(parts), ", ".join(columns), int(recent))
+    if not ok:
+        raise CommandError("rejected", "some of the pool cannot be played: nothing changed", rejected=rejected)
+    api.sim.log("info", "server", f"playlist set by {session.by}: {playlist}")
+    return Response(200, api.sim.pool_json())
 
 
 @route("POST", r"/api/rotation/next", "moderator")

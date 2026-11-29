@@ -73,6 +73,11 @@ short server_director_state(void);
 /* the rotation, the entry being played (its index; NONE for one sv_map
 interposed, or before the first is set), and the next */
 struct server_rotation const *server_director_rotation(void);
+/* the map pool (server.playlist "pool": server_pool.c), as GET /api/pool says it; and set by PUT /api/pool (FALSE:
+nothing changed, rejected says why) */
+void server_director_pool_json(struct server_json *json);
+int server_director_set_pool(char const *playlist, char const *pool_text, char const *columns, long recent,
+	struct server_json *rejected);
 long server_director_index(void);
 struct server_entry const *server_director_current(void);
 struct server_entry const *server_director_next(void);

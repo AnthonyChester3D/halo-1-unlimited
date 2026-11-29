@@ -1608,6 +1608,8 @@ int main(int argc, char **argv)
 			{ "POST", "/api/rotation/next", _server_role_moderator },
 			{ "POST", "/api/rotation/play", _server_role_moderator },
 			{ "PUT", "/api/rotation", _server_role_admin }, { "POST", "/api/gametypes/ctf.txt", _server_role_admin },
+			/* (Halo 1 Unlimited: the map pool) */
+			{ "GET", "/api/pool", _server_role_viewer }, { "PUT", "/api/pool", _server_role_admin },
 			{ "DELETE", "/api/gametypes/ctf.txt", _server_role_admin }, { "GET", "/api/bans", _server_role_admin },
 			{ "DELETE", "/api/bans/1", _server_role_admin }, { "GET", "/api/settings", _server_role_admin },
 			{ "PUT", "/api/settings", _server_role_admin }, { "POST", "/api/bans", _server_role_admin },

@@ -511,6 +511,14 @@ static void server_status_map(
 			server_json_string(json, "link", text);
 		}
 	}
+	/* (the gametypes it has shown it has, when this server last loaded it: server_pool.c; the engines' bits) */
+	{
+		extern long server_pool_map_supports(char const *map);
+		long supports = server_pool_map_supports(name);
+
+		if (supports >= 0)
+			server_json_integer(json, "supports", supports);
+	}
 	server_json_object_end(json);
 }
 

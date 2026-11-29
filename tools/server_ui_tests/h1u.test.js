@@ -4,7 +4,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
-const { h1uGametypesIn, h1uMapItems, h1uFilterItems } = require('../../port/assets/server_ui/h1u.js');
+const { h1uGametypesIn, h1uMapItems, h1uFilterItems, h1uWhoJoins, h1uSupports, h1uPoolBody } =
+  require('../../port/assets/server_ui/h1u.js');
 const { mapToken, titleOf } = require('../../port/assets/server_ui/app.js');
 
 const maps = [
@@ -14,6 +15,7 @@ const maps = [
   { name: '+PackA/Bigass', kind: 'folder', title: 'Bigass Day' },
   { name: '+PackB/Bigass', kind: 'folder', title: 'Bigass Day', gametypes: 'King of the Hill' },
   { name: 'beavercreek', kind: 'xbox', title: 'Battle Creek' },
+  { name: 'hugeass', kind: 'custom', title: 'Hugeass' },
 ];
 
 test('a "Gametypes:" line', () => {
@@ -40,4 +42,26 @@ test('copies of one title say where they are; filters and search', () => {
   assert.strictEqual(h1uFilterItems(items, 'stock', '').length, 1);
   assert.strictEqual(h1uFilterItems(items, 'all', 'bigass').length, 2);
   assert.ok(h1uFilterItems(items, 'stock', '')[0].gametypes.has('race'));
+});
+
+test("the pool's rows: who can join, and what a map takes", () => {
+  const items = h1uMapItems(maps, mapToken, titleOf);
+  const kindOf = (token) => items.find((item) => item.token === token).kind;
+  assert.strictEqual(h1uWhoJoins(kindOf('custom_maps\\anxiety')), 'crossplay');
+  assert.strictEqual(h1uWhoJoins(kindOf('beavercreek')), 'crossplay');
+  assert.strictEqual(h1uWhoJoins(kindOf('+PackA/Bigass')), 'xbox');
+  assert.strictEqual(h1uWhoJoins(kindOf('custom_maps\\hugeass')), 'pc');
+  // (the server's own look at the map wins over info.txt; a linked pair's bits on either half count)
+  const seen = maps.map((map) => (map.name === '+CustomEd/Anxiety' ? { ...map, supports: 2 | 8 } : map));
+  const anxiety = items.find((item) => item.token === 'custom_maps\\anxiety');
+  assert.deepStrictEqual([...h1uSupports(anxiety, seen)].sort(), ['king', 'slayer']);
+  assert.deepStrictEqual([...h1uSupports(anxiety, maps)].sort(), ['ctf', 'slayer']);
+  assert.strictEqual(h1uSupports(items.find((item) => item.token === 'custom_maps\\hugeass'), maps), null);
+});
+
+test("the pool's save: rows with no gametype ticked left out", () => {
+  const body = h1uPoolBody('pool', 40, ['slayer', 'ctf'], [{ token: 'bloodgulch', gametypes: new Set(['ctf', 'slayer']) },
+    { token: '+PackA/Bigass', gametypes: new Set() }]);
+  assert.deepStrictEqual(body, { playlist: 'pool', recent: 16, columns: ['slayer', 'ctf'],
+    maps: [{ map: 'bloodgulch', gametypes: ['ctf', 'slayer'] }] });
 });

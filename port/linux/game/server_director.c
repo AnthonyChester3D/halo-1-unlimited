@@ -38,6 +38,7 @@ Called from the main loop every frame (main.c).
 #include "network_distributed.h"
 #include "network_map_vote.h"
 #include "server_director.h"
+#include "server_pool.h"
 #include "server_gametypes.h"
 
 #include "../src/p2p.h" /* port: port/linux/src/p2p.c, p2p_lobby.c */
@@ -223,6 +224,14 @@ static struct
 	real update_lobby_seconds;
 	boolean update_end_asked;
 	boolean update_checked_once;
+	/* the map pool (server.playlist "pool", server.pool: server_pool.c): whether it plays, its pick for the next
+	game (made when it's first needed, kept until that game is over), and the maps played last, newest first */
+	struct server_pool pool;
+	boolean pool_mode;
+	struct server_entry pool_pick;
+	boolean pool_pick_set;
+	char pool_recent[SERVER_POOL_MAXIMUM_RECENT][SERVER_MAP_SIZE];
+	long pool_recent_count;
 	/* this lobby's map vote: over (or not held), and the rotation's entries
 	it offers (server.map_vote) */
 	boolean map_vote_done;
@@ -469,6 +478,116 @@ static void server_read_rotation(
 	}
 }
 
+/* the pool from the settings (server.pool), each pair checked; whether it plays (server.playlist "pool", and a pair
+of it can be played: else the rotation, said) */
+static void server_read_pool(
+	void)
+{
+	short index, gametype;
+	boolean wanted = !strcmp(config_string("server.playlist"), "pool");
+
+	server_pool_parse(config_string("server.pool"), &server.pool);
+	server_pool_check(&server.pool);
+	if (wanted)
+	{
+		for (index = 0; index < server.pool.count; index++)
+			for (gametype = 0; gametype < server.pool.items[index].gametype_count; gametype++)
+				if (server.pool.items[index].rejected[gametype][0])
+					server_log(_server_log_warning, "server", "pool: %s:%s left out: %s", server.pool.items[index].map,
+						server.pool.items[index].gametypes[gametype], server.pool.items[index].rejected[gametype]);
+		if (server.pool.truncated)
+			server_log(_server_log_warning, "server", "the pool has more than %d maps, %d gametypes a map or %d "
+				"characters: the rest left out", SERVER_POOL_MAXIMUM_MAPS, SERVER_POOL_MAXIMUM_GAMETYPES,
+				SERVER_POOL_MAXIMUM_TEXT);
+		if (!server_pool_playable(&server.pool))
+			server_log(_server_log_warning, "server", "the pool (server.pool) has nothing playable: the rotation plays");
+	}
+	server.pool_mode = wanted && server_pool_playable(&server.pool) > 0;
+	server.pool_pick_set = FALSE;
+}
+
+static boolean server_entry_teams(struct server_entry const *entry);
+
+/* (game_engine.c: the engines the map just loaded has, noted for the map being set up: as it was written and as found) */
+extern void (*game_engine_map_supports_told)(unsigned long engines);
+
+static void server_map_supports_told(
+	unsigned long engines)
+{
+	if (!server.current_set)
+		return;
+	server_pool_note_supports(server.current.map, engines);
+	if (strcmp(server.current.map, server.current.map_name))
+		server_pool_note_supports(server.current.map_name, engines);
+}
+
+/* the pool's pick set up in the lobby: its map among the recent ones (newest first), and the next game picked anew
+when it's next needed */
+static void server_pool_taken(
+	void)
+{
+	long k;
+	char *c;
+
+	for (k = MIN(server.pool_recent_count, SERVER_POOL_MAXIMUM_RECENT - 1); k > 0; k--)
+		memcpy(server.pool_recent[k], server.pool_recent[k - 1], SERVER_MAP_SIZE);
+	snprintf(server.pool_recent[0], SERVER_MAP_SIZE, "%s", server.pool_pick.map_name);
+	for (c = server.pool_recent[0]; *c; c++)
+		if (*c >= 'A' && *c <= 'Z')
+			*c = (char)(*c + 32);
+	server.pool_recent_count = MIN(server.pool_recent_count + 1, SERVER_POOL_MAXIMUM_RECENT);
+	server.pool_pick_set = FALSE;
+}
+
+/* the pool's pick couldn't be set up (its map gone since, say): that pair isn't picked again, and another is */
+static void server_pool_set_up_failed(
+	void)
+{
+	short index, gametype;
+
+	for (index = 0; index < server.pool.count; index++)
+	{
+		struct server_pool_item *item = &server.pool.items[index];
+
+		for (gametype = 0; gametype < item->gametype_count; gametype++)
+		{
+			char text[SERVER_ENTRY_TEXT_SIZE];
+
+			snprintf(text, sizeof(text), "%s:%s", item->map, item->gametypes[gametype]);
+			if (!strcmp(text, server.pool_pick.text))
+				snprintf(item->rejected[gametype], SERVER_REASON_SIZE, "could not be set up");
+		}
+	}
+	server.pool_pick_set = FALSE;
+	if (!server_pool_playable(&server.pool))
+	{
+		server.pool_mode = FALSE;
+		server_log(_server_log_warning, "server", "nothing in the pool can be set up: the rotation plays");
+	}
+}
+
+/* the pool's pick for the next game, made now if it hasn't been (one player waiting and server.team_start skip: not a
+team game's, when the pool has one); NULL when nothing in it can be played */
+static struct server_entry const *server_pool_next(
+	void)
+{
+	long recent = PIN(config_integer("server.pool_recent"), 0, SERVER_POOL_MAXIMUM_RECENT);
+	boolean solo = !strcmp(config_string("server.team_start"), "skip") && server_player_count() == 1 &&
+		server_pool_has_solo_with(&server.pool, server_entry_teams);
+
+	if (!server.pool_pick_set)
+	{
+		if (!server_pool_pick_with(&server.pool, (char const (*)[SERVER_MAP_SIZE])server.pool_recent,
+			MIN(recent, server.pool_recent_count), solo ? server_entry_teams : NULL, &server.pool_pick))
+		{
+			return NULL;
+		}
+		server.pool_pick_set = TRUE;
+		server_log(_server_log_info, "lobby", "the pool picked %s", server.pool_pick.text);
+	}
+	return &server.pool_pick;
+}
+
 /* the entry after the one at index that can be played (index itself
 last), NONE if none can */
 static long server_rotation_after(
@@ -510,6 +629,8 @@ struct server_entry const *server_director_next(
 
 	if (server.has_interposed && !server.current_is_interposed)
 		return &server.interposed;
+	if (server.pool_mode)
+		return server_pool_next();
 	if (!server.rotation.count)
 		return NULL;
 	next = server_rotation_after(server.index);
@@ -657,6 +778,11 @@ static struct server_entry const *server_lobby_entry(
 	*index = NONE;
 	if (server.has_interposed)
 		return &server.interposed;
+	if (server.pool_mode)
+	{
+		*index = SERVER_POOL_INDEX;
+		return server_pool_next();
+	}
 	if (!server.rotation.count)
 		return NULL;
 	*index = server_rotation_after(server.index);
@@ -671,6 +797,7 @@ static void server_advance(
 	if (server.current_is_interposed)
 		server.has_interposed = FALSE;
 	server.current_is_interposed = FALSE;
+
 }
 
 /* ---------- ending a game */
@@ -917,6 +1044,137 @@ boolean server_director_set_rotation(
 	return TRUE;
 }
 
+/* (the web's, GET /api/pool: server_http.c) the playlist setting and whether the pool plays, the recent maps it
+leaves out, the page's columns, the pool's maps with their gametypes (and why a pair can't be played), and its next */
+void server_director_pool_json(
+	struct server_json *json)
+{
+	char const *columns = config_string("server.pool_columns");
+	short index, gametype;
+
+	server_json_string(json, "playlist", !strcmp(config_string("server.playlist"), "pool") ? "pool" : "rotation");
+	server_json_boolean(json, "active", server.pool_mode);
+	server_json_integer(json, "recent", PIN(config_integer("server.pool_recent"), 0, SERVER_POOL_MAXIMUM_RECENT));
+	server_json_array_begin(json, "columns");
+	while (*columns)
+	{
+		char column[SERVER_GAMETYPE_SIZE];
+		char const *comma = strchr(columns, ',');
+		char const *end = comma ? comma : columns + strlen(columns);
+		long length;
+
+		while (columns < end && *columns == ' ')
+			columns++;
+		length = MIN((long)(end - columns), (long)sizeof(column) - 1);
+		memcpy(column, columns, (size_t)length);
+		column[length] = 0;
+		while (length > 0 && column[length - 1] == ' ')
+			column[--length] = 0;
+		if (column[0])
+			server_json_string(json, NULL, column);
+		columns = comma ? comma + 1 : end;
+	}
+	server_json_array_end(json);
+	server_json_array_begin(json, "maps");
+	for (index = 0; index < server.pool.count; index++)
+	{
+		struct server_pool_item const *item = &server.pool.items[index];
+
+		server_json_object_begin(json, NULL);
+		server_json_string(json, "map", item->map);
+		server_json_array_begin(json, "gametypes");
+		for (gametype = 0; gametype < item->gametype_count; gametype++)
+			server_json_string(json, NULL, item->gametypes[gametype]);
+		server_json_array_end(json);
+		server_json_array_begin(json, "rejected");
+		for (gametype = 0; gametype < item->gametype_count; gametype++)
+		{
+			if (!item->rejected[gametype][0])
+				continue;
+			server_json_object_begin(json, NULL);
+			server_json_string(json, "gametype", item->gametypes[gametype]);
+			server_json_string(json, "reason", item->rejected[gametype]);
+			server_json_object_end(json);
+		}
+		server_json_array_end(json);
+		server_json_object_end(json);
+	}
+	server_json_array_end(json);
+	if (server.pool_mode && server_pool_next())
+	{
+		server_json_object_begin(json, "next");
+		server_json_string(json, "map", server.pool_pick.map);
+		server_json_string(json, "gametype", server.pool_pick.gametype);
+		server_json_object_end(json);
+	}
+	else
+	{
+		server_json_null(json, "next");
+	}
+}
+
+/* (the web's, PUT /api/pool) the playlist setting, the pool, the page's columns and the recent maps it leaves out,
+written to config.toml: TRUE; FALSE (nothing changed) when a pair of it can't be played (rejected lists them: map,
+gametype, reason), or it's to play and has nothing playable */
+int server_director_set_pool(
+	char const *playlist,
+	char const *pool_text,
+	char const *columns,
+	long recent,
+	struct server_json *rejected)
+{
+	static struct server_pool pool;
+	char text[SERVER_POOL_MAXIMUM_TEXT + 1], number[16];
+	boolean ok = TRUE;
+	short index, gametype;
+
+	server_pool_parse(pool_text, &pool);
+	server_pool_check(&pool);
+	server_json_array_begin(rejected, "rejected");
+	if (pool.truncated)
+	{
+		server_json_object_begin(rejected, NULL);
+		server_json_string(rejected, "reason", "more than 128 maps, 16 gametypes a map or 4096 characters");
+		server_json_object_end(rejected);
+		ok = FALSE;
+	}
+	for (index = 0; index < pool.count; index++)
+	{
+		for (gametype = 0; gametype < pool.items[index].gametype_count; gametype++)
+		{
+			if (!pool.items[index].rejected[gametype][0])
+				continue;
+			server_json_object_begin(rejected, NULL);
+			server_json_string(rejected, "map", pool.items[index].map);
+			server_json_string(rejected, "gametype", pool.items[index].gametypes[gametype]);
+			server_json_string(rejected, "reason", pool.items[index].rejected[gametype]);
+			server_json_object_end(rejected);
+			ok = FALSE;
+		}
+	}
+	if (ok && !strcmp(playlist, "pool") && !server_pool_playable(&pool))
+	{
+		server_json_object_begin(rejected, NULL);
+		server_json_string(rejected, "reason", "the pool has nothing to play");
+		server_json_object_end(rejected);
+		ok = FALSE;
+	}
+	server_json_array_end(rejected);
+	if (!ok)
+		return FALSE;
+	server_pool_text(&pool, text, sizeof(text));
+	snprintf(number, sizeof(number), "%ld", PIN(recent, 0, SERVER_POOL_MAXIMUM_RECENT));
+	if (!config_write("server.pool", text) || !config_write("server.pool_columns", columns) ||
+		!config_write("server.pool_recent", number) || !config_write("server.playlist", playlist))
+	{
+		server_log(_server_log_warning, "server", "config.toml cannot be written: the pool holds for this run");
+	}
+	server_read_pool();
+	server_log(_server_log_info, "server", "the playlist is the %s (%d maps in the pool, %ld games it can play)",
+		server.pool_mode ? "pool" : "rotation", pool.count, server_pool_playable(&pool));
+	return TRUE;
+}
+
 /* (the web's: server_http.c) */
 int server_director_set_rotation_text(
 	char const *text,
@@ -999,6 +1257,7 @@ void server_director_reload(
 	{
 		server_log(_server_log_info, "server", "reloaded");
 	}
+	server_read_pool();
 	server_director_apply_settings();
 }
 
@@ -1687,7 +1946,7 @@ static boolean server_map_vote(
 		struct server_json json;
 
 		server.map_vote_done = TRUE;
-		if (!config_boolean("server.map_vote") || server.has_interposed || !server.games_hosted ||
+		if (!config_boolean("server.map_vote") || server.pool_mode || server.has_interposed || !server.games_hosted ||
 			server_player_count() == 0)
 		{
 			return FALSE;
@@ -1815,7 +2074,7 @@ static void server_lobby(
 			return;
 		/* (a team entry skipped while one player waits: server.team_start skip) */
 		entry = server_lobby_entry(&index);
-		if (entry && index != NONE && skip_teams && players == 1)
+		if (entry && index >= 0 && skip_teams && players == 1)
 		{
 			long tries;
 
@@ -1837,17 +2096,21 @@ static void server_lobby(
 			/* (its map gone since: the next) */
 			if (index == NONE)
 				server.has_interposed = FALSE;
+			else if (index == SERVER_POOL_INDEX)
+				server_pool_set_up_failed();
 			else
 				snprintf(server.rotation.entries[index].rejected, sizeof(server.rotation.entries[index].rejected),
 					"could not be set up");
 			server.lobby_seconds = 0.0f;
 			return;
 		}
-		if (index != NONE)
+		if (index >= 0)
 		{
 			server.index = index;
 			server.index_anchored = TRUE;
 		}
+		else if (index == SERVER_POOL_INDEX)
+			server_pool_taken();
 		server.entry_applied = TRUE;
 		server.map_checked_seconds = server.lobby_seconds;
 		network_game_server_pause_countdown(network_server, TRUE);
@@ -1898,8 +2161,12 @@ static void server_lobby(
 			/* (a team game, and one player waits: the next entry for him, if
 			the rotation has one he can play: server.team_start skip) */
 			if (skip_teams && players == 1 && !server.current_is_interposed && server_entry_teams(&server.current) &&
-				server_rotation_has_solo_entry())
+				(server.current_index == SERVER_POOL_INDEX ? server_pool_has_solo_with(&server.pool, server_entry_teams) :
+					server_rotation_has_solo_entry()))
 			{
+				/* (the pool's: picked again, without the team games) */
+				if (server.current_index == SERVER_POOL_INDEX)
+					server.pool_pick_set = FALSE;
 				server_log(_server_log_info, "lobby", "one player waits: %s skipped (server.team_start)",
 					server.current.text);
 				server.entry_applied = FALSE;
@@ -2210,6 +2477,8 @@ void server_update(
 		for (index = 0; index < MAXIMUM_SLOTS; index++)
 			server.seen_machines[index] = NONE;
 		server_read_rotation(&server.rotation, config_string("server.rotation"));
+		server_read_pool();
+		game_engine_map_supports_told = server_map_supports_told;
 		server.index = server.rotation.count - 1;
 		server.current_index = NONE;
 		server.last_countdown_seconds = NONE;

@@ -898,7 +898,7 @@ function startPage(root) {
   }
 
   // (Halo 1 Unlimited's additions, h1u.js: what of the page they use)
-  const h1uApi = (admin) => ({ page, admin, h, option, editRotation, makeEntry, mapToken, titleOf, engineOf, toast });
+  const h1uApi = (admin) => ({ page, admin, h, option, editRotation, makeEntry, mapToken, titleOf, engineOf, toast, call });
 
   function renderPickers() {
     const gametypes = page.gametypes;
@@ -1330,6 +1330,7 @@ function startPage(root) {
     if (name === 'console') follow();
     if (name === 'rotation') loadRotation();
     if (name === 'bans') loadBans();
+    if (name === 'playlist' && root.h1uServerUi) root.h1uServerUi.playlist(h1uApi(roleAtLeast(page.role, 'admin'))); // (Halo 1 Unlimited: h1u.js)
   }
 
   for (const tab of doc.querySelectorAll('[data-tab]')) {

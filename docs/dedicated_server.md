@@ -564,12 +564,14 @@ are checked in all. `/api/login` takes `POST` alone (any other method:
 | `GET /api/rotation` | viewer | `{"ok":true,"index":0,"entries":[<entry>…],"next":<entry>}` |
 | `PUT /api/rotation` | admin | `{"entries":["bloodgulch:ctf",…]}` → the rotation, or `400 rejected` with `"error":{…,"rejected":[{"index":1,"entry":"…","reason":"…"}]}` and nothing changed |
 | `POST /api/rotation/next` | moderator | `{}`: `sv_map_next` |
+| `GET /api/pool` | viewer | `{"ok":true,"playlist":"pool","active":true,"recent":3,"columns":["slayer",…],"maps":[{"map":"bloodgulch","gametypes":["slayer","ctf"],"rejected":[{"gametype":"…","reason":"…"}]}…],"next":{"map":"…","gametype":"…"}\|null}` (`active`: the pool plays; `next`: its pick for the next game) |
+| `PUT /api/pool` | admin | `{"playlist":"pool","recent":3,"columns":["slayer",…],"maps":[{"map":"bloodgulch","gametypes":["slayer","ctf"]}…]}` → the pool (as `GET`), or `400 rejected` with `"error":{…,"rejected":[{"map":"…","gametype":"…","reason":"…"}]}` and nothing changed; `400 schema` for a map or gametype with a comma, colon, bar or plus sign, more than 128 maps or 16 gametypes a map |
 | `POST /api/rotation/play` | moderator | `{"map":"…","gametype":"…"}`: `sv_map` (a map or gametype that cannot be played: `400 failed`) |
 | `GET /api/gametypes` | viewer | `{"ok":true,"builtin":["slayer",…],"schema":{"fields":[<field>…]},"files":[{"name":…,"base":…,"description":…,"error":null}]}` (`builtin`: the Xbox's gametypes, then OpenCE's; a file that cannot be read has `base` and `description` empty and `error` saying why) |
 | `GET /api/gametypes/{name}` | viewer | `{"ok":true,"name":…,"text":"<the TOML>"}` |
 | `PUT /api/gametypes/{name}` | admin | `{"text":"<TOML>"}` → `{"ok":true}`, or `400 invalid` with `line` and `message` (a name is `a`–`z`, `0`–`9`, `_` and `-`, 32 at most) |
 | `DELETE /api/gametypes/{name}` | admin | `{"ok":true}` |
-| `GET /api/maps` | viewer | `{"ok":true,"maps":[{"name":"bloodgulch","level":"levels\\test\\bloodgulch\\bloodgulch","kind":"xbox","title":"Blood Gulch"}…]}` (`kind`: `xbox` or `custom`; `title` is the map's display name, else its `name`) |
+| `GET /api/maps` | viewer | `{"ok":true,"maps":[{"name":"bloodgulch","level":"levels\\test\\bloodgulch\\bloodgulch","kind":"xbox","title":"Blood Gulch"}…]}` (`kind`: `xbox` or `custom`; `title` is the map's display name, else its `name`); `supports`, when this server has loaded the map: the engines it has what they need for, as bits: 1 CTF, 2 Slayer, 4 Oddball, 8 King of the Hill, 16 Race) |
 | `GET /api/bans` | admin | `{"ok":true,"bans":[{"n":0,"when":"2026-10-19 18:00:00","ip":"…","hwid":"…","discord_id":"…","discord_verified":true,"players":"…","reason":"…","until":<unix>\|null}…]}` |
 | `GET /api/vpn` | viewer | `{"ok":true,"policy":"link","fail":"open","lists":[{"master":"<url>","key_id":"…","serial":12,"generated":<unix>,"fetched":<unix>\|null,"ranges":30582,"error":""}…],"file":"<server.vpn_list>","allow_ranges":0,"block_ranges":0,"held":true,"refused":{"vpn_link_required":0,"vpn_blocked":0,"vpn_link_invalid":0,"vpn_link_too_new":0,"vpn_link_in_use":0}}` (`held`: a list is held, from a master or the file) |
 | `POST /api/vpn/check` | moderator | `{"ip":"203.0.113.5"}` → `{"ok":true,"listed":true,"by":"netlist"}` (`by`: `netlist`, `vpn_block.txt`, `vpn_allow.txt`, or `""`) |
@@ -844,6 +846,35 @@ again when its countdown would begin. With no entry left, the server
 stops with exit code 3 (2 when no rotation map is there), or plays
 `bloodgulch:slayer` with `server.rotation_fallback`.
 
+## The map pool
+
+With `server.playlist = "pool"` the server plays, instead of the rotation's
+entries in order, a map of `server.pool` at random, then one of the
+gametypes ticked for it at random. A map among the `server.pool_recent`
+maps played last isn't picked while the pool has another. The pick is made
+when the lobby opens for the game before (the status and the postgame show
+it as the next game) and is kept once its game is set up: `sv_map_next`
+plays it. There is no map vote in pool mode. `server.team_start = skip`
+works as with the rotation (one player waiting: a gametype without teams).
+
+    pool := item { "," item }
+    item := map [ ":" gametype { "|" gametype } ]   (no gametype: slayer)
+
+The web page's Playlist tab writes it: the playlist (rotation or pool), the
+number of recent maps, which gametypes show as the grid's columns
+(`server.pool_columns`: the page's own; gametype files come first, so make
+the gametypes you want there with your settings), and the grid: a map a row,
+a gametype a column, a tick where that map plays that gametype. Each row says
+who can join its games: Crossplay (Halo's maps, and a folder map linked to a
+Custom Edition map), Xbox only (a folder map without a link) or PC only (a
+Custom Edition map that no folder map links). A box the map can't play is
+greyed: the server notes each map's gametypes when it loads it
+(`map_gametypes.txt`, `GET /api/maps`' `supports`), else a folder map's
+`info.txt` `Gametypes:` line says; a map not loaded yet and without that line
+allows every box. A pair that can't be played (the map gone, the gametype
+file gone) is refused when saved, and left out with a warning at the start.
+`config.toml` edited by hand: `sv_reload` reads the pool again.
+
 ## Gametype files
 
 A gametype file, `gametypes/<name>.toml` (the name `a`–`z`, `0`–`9`, `_`
@@ -903,6 +934,7 @@ lists;
 | `publisher.key` | The publisher key for the master servers (beside `config.toml`). On Windows, a server's `config.toml` and `publisher.key` are given an access list of their owner alone (the entries inherited for Administrators and SYSTEM taken out) |
 | `masters.txt` | The master servers (`server.masters_file`: beside `config.toml`, else beside the executable); one that names none leaves the official master, built in |
 | `bans.txt`, `cheaters.txt`, `debug.txt` | In `paths.logs`, else the data root |
+| `map_gametypes.txt` | Beside `bans.txt`: the gametypes each map has shown it has when this server loaded it (the engines' bits in hex, then the map), which the Playlist tab's grid greys by |
 | `vpn_allow.txt`, `vpn_block.txt`, `netlist-<master key id>.bin` | Beside `bans.txt`: ranges never refused as a VPN's, ranges refused besides, and the masters' netlists held ("VPNs and linked Discord accounts") |
 | `status.json` (`server.status_file`) | The status, written every 2 seconds |
 | A password's file (`HALO_SERVER_WEB_PASSWORD_FILE`, `HALO_SERVER_WEB_OWNER_PASSWORD_FILE`, `HALO_SERVER_WEB_MODERATOR_PASSWORD_FILE`, `HALO_SERVER_WEB_VIEWER_PASSWORD_FILE`, `HALO_SERVER_PASSWORD_FILE`) | A container's secret: when the plain variable is not set, the file's first line (its CR and LF off) is the setting's value, which is then pinned as the plain variable's would be (`sv_set` and `PUT /api/settings` refuse it, `409 pinned`). Read once, at the start; a file that cannot be read is logged, and the setting is `config.toml`'s |

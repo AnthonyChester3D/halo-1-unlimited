@@ -157,6 +157,27 @@ test("the rotation editor's save, refused entries marked where they are", async 
   assert.ok(maps.some((map) => app.mapToken(map) === 'custom_maps\\hugeass'));
 });
 
+test("the pool's save (Halo 1 Unlimited): a pair that can't be played refused, nothing changed", async () => {
+  const { api } = await signIn(sim.url);
+  const before = (await api.call('GET', '/api/pool')).data;
+  assert.strictEqual(before.playlist, 'rotation');
+  const refused = await api.call('PUT', '/api/pool', { playlist: 'pool', recent: 2, columns: ['slayer'],
+    maps: [{ map: 'bloodgulch', gametypes: ['slayer', 'ctf'] }, { map: 'nowhere', gametypes: ['slayer'] }] });
+  assert.deepStrictEqual([refused.status, refused.error.code], [400, 'rejected']);
+  assert.deepStrictEqual(refused.error.rejected.map((item) => item.map), ['nowhere']);
+  assert.strictEqual((await api.call('GET', '/api/pool')).data.playlist, 'rotation');
+  const bad = await api.call('PUT', '/api/pool', { playlist: 'pool', maps: [{ map: 'blood,gulch', gametypes: ['slayer'] }] });
+  assert.deepStrictEqual([bad.status, bad.error.code], [400, 'schema']);
+  const saved = await api.call('PUT', '/api/pool', { playlist: 'pool', recent: 2, columns: ['slayer', 'ctf'],
+    maps: [{ map: 'bloodgulch', gametypes: ['slayer', 'ctf'] }, { map: 'custom_maps\\hugeass', gametypes: ['king'] }] });
+  assert.ok(saved.ok, JSON.stringify(saved));
+  assert.deepStrictEqual([saved.data.playlist, saved.data.active, saved.data.recent], ['pool', true, 2]);
+  assert.deepStrictEqual(saved.data.maps.map((item) => [item.map, item.gametypes]),
+    [['bloodgulch', ['slayer', 'ctf']], ['custom_maps\\hugeass', ['king']]]);
+  const back = await api.call('PUT', '/api/pool', { playlist: 'rotation', recent: 3, columns: [], maps: [] });
+  assert.ok(back.ok, JSON.stringify(back));
+});
+
 test("the console's completion from the server's help", async () => {
   const { api } = await signIn(sim.url);
   const help = await api.call('POST', '/api/command', { line: 'help' });

@@ -48,6 +48,10 @@ short server_director_state(void);
 char const *server_status_state_name(short state);
 char *server_commands_run(char const *line, int role, int origin, unsigned char *succeeded);
 int server_director_set_rotation_text(char const *text, struct server_json *rejected);
+/* (the map pool: port/linux/game/server_director.c, server_pool.c) */
+void server_director_pool_json(struct server_json *json);
+int server_director_set_pool(char const *playlist, char const *pool_text, char const *columns, long recent,
+	struct server_json *rejected);
 int server_commands_set_setting_text(char const *name, char const *value, int role, char *reason, long reason_size,
 	int *code);
 int server_commands_ban_address_text(char const *ip, char const *hwid, char const *discord_id, char const *names,
@@ -2150,6 +2154,7 @@ static int route_needs_game(const char *method, const char *path)
 {
 	return !strncmp(path, "/api/players/", 13) || !strcmp(path, "/api/say") || !strncmp(path, "/api/rotation", 13) ||
 		!strncmp(path, "/api/gametypes", 14) || !strcmp(path, "/api/maps") || !strncmp(path, "/api/bans", 9) ||
+		!strcmp(path, "/api/pool") ||
 		!strcmp(path, "/api/settings") || !strcmp(path, "/api/command") || !strcmp(path, "/api/stop") ||
 		!strncmp(path, "/api/vpn", 8);
 	(void)method;
@@ -2167,8 +2172,11 @@ static int route_role(const char *method, const char *path)
 	{
 		return _server_role_moderator;
 	}
-	if ((!strncmp(path, "/api/rotation", 13) || !strncmp(path, "/api/gametypes", 14)) && mutation)
+	if ((!strncmp(path, "/api/rotation", 13) || !strncmp(path, "/api/gametypes", 14) || !strcmp(path, "/api/pool")) &&
+		mutation)
+	{
 		return _server_role_admin;
+	}
 	if (!strncmp(path, "/api/bans", 9) || !strcmp(path, "/api/settings"))
 		return _server_role_admin;
 	return _server_role_viewer;
@@ -2344,7 +2352,9 @@ void server_http_capabilities(struct server_json *json, const char *key)
 		address, a drain and stop, addresses in the events, the server's
 		identity in the status; the VPN policy's /api/vpn and join_refused,
 		and verified Discord accounts in the players and the bans) */
-		"owner_web", "ban_address", "stop", "event_addresses", "identity", "vpn", "link" };
+		"owner_web", "ban_address", "stop", "event_addresses", "identity", "vpn", "link",
+		/* (Halo 1 Unlimited: the map pool, /api/pool, and maps' "supports") */
+		"pool" };
 	int index;
 
 	server_json_array_begin(json, key);
@@ -3468,6 +3478,145 @@ static void ticket_api(struct server_ticket *ticket)
 			server_json_free(&rejected);
 		}
 		free(text);
+	}
+	else if (!strcmp(path, "/api/pool") && !strcmp(method, "GET"))
+	{
+		server_json_object_begin(&json, NULL);
+		server_json_boolean(&json, "ok", 1);
+		server_director_pool_json(&json);
+		server_json_object_end(&json);
+		ticket_answer(ticket, 200, &json);
+	}
+	else if (!strcmp(path, "/api/pool") && !strcmp(method, "PUT"))
+	{
+		/* {"playlist":"pool"|"rotation","recent":n,"columns":["gametype"...],"maps":[{"map":"...","gametypes":[...]}]} */
+		enum { POOL_TEXT = 4200 };
+		struct server_json_document document;
+		char *text = malloc(POOL_TEXT), *columns = malloc(POOL_TEXT);
+		char playlist[16] = "";
+		double recent = 3.0;
+		int maps, column_list, token, index, used = 0, columns_used = 0, ok = 1;
+
+		if (!text || !columns || !server_json_parse_tokens(&document, body, length, 8, 8192))
+		{
+			ticket_error(ticket, 400, "bad_request", "the body is not JSON");
+			free(text);
+			free(columns);
+			server_json_free(&json);
+			return;
+		}
+		text[0] = columns[0] = 0;
+		token = server_json_member(&document, 0, "playlist");
+		if (token < 0 || !server_json_get_string(&document, token, playlist, sizeof(playlist)) ||
+			(strcmp(playlist, "pool") && strcmp(playlist, "rotation")))
+		{
+			ok = 0;
+		}
+		token = server_json_member(&document, 0, "recent");
+		if (token >= 0 && (!server_json_get_number(&document, token, &recent) || recent < 0 || recent > 16))
+			ok = 0;
+		column_list = server_json_member(&document, 0, "columns");
+		for (index = 0; ok && column_list >= 0 && server_json_element(&document, column_list, index) >= 0; index++)
+		{
+			char column[64];
+
+			if (!server_json_get_string(&document, server_json_element(&document, column_list, index), column,
+				sizeof(column)) || !column[0] || strpbrk(column, ",\n"))
+			{
+				ok = 0;
+				break;
+			}
+			columns_used += snprintf(columns + columns_used, (size_t)(POOL_TEXT - columns_used), "%s%s",
+				index ? ", " : "", column);
+			if (columns_used >= POOL_TEXT - 1)
+				ok = 0;
+		}
+		maps = server_json_member(&document, 0, "maps");
+		if (maps < 0 || document.tokens[maps].type != _server_json_array || document.tokens[maps].size > 128)
+			ok = 0;
+		for (index = 0; ok && server_json_element(&document, maps, index) >= 0; index++)
+		{
+			int item = server_json_element(&document, maps, index);
+			int gametypes = server_json_member(&document, item, "gametypes");
+			char map[128];
+			int k;
+
+			token = server_json_member(&document, item, "map");
+			if (token < 0 || !server_json_get_string(&document, token, map, sizeof(map)) || !map[0] ||
+				strpbrk(map, ",:|\n") || gametypes < 0 || document.tokens[gametypes].type != _server_json_array ||
+				!document.tokens[gametypes].size || document.tokens[gametypes].size > 16)
+			{
+				ok = 0;
+				break;
+			}
+			used += snprintf(text + used, (size_t)(POOL_TEXT - used), "%s%s:", index ? ", " : "", map);
+			for (k = 0; ok && server_json_element(&document, gametypes, k) >= 0; k++)
+			{
+				char gametype[64];
+
+				if (!server_json_get_string(&document, server_json_element(&document, gametypes, k), gametype,
+					sizeof(gametype)) || !gametype[0] || strpbrk(gametype, ",:|+\n"))
+				{
+					ok = 0;
+					break;
+				}
+				used += snprintf(text + used, (size_t)(POOL_TEXT - used), "%s%s", k ? "|" : "", gametype);
+			}
+			if (used >= POOL_TEXT - 1)
+				ok = 0;
+		}
+		server_json_document_free(&document);
+		if (!ok)
+		{
+			ticket_error(ticket, 400, "schema", "playlist is \"pool\" or \"rotation\", recent 0 to 16, columns a list "
+				"of gametypes, maps a list of up to 128 {map, gametypes: 1 to 16} (no commas, colons, bars or plus signs)");
+		}
+		else
+		{
+			struct server_json rejected;
+
+			server_json_begin(&rejected);
+			server_json_object_begin(&rejected, NULL);
+			if (server_director_set_pool(playlist, text, columns, (long)recent, &rejected))
+			{
+				server_log(_server_log_info, "server", "playlist set by %s: %s", ticket->by, playlist);
+				server_json_object_begin(&json, NULL);
+				server_json_boolean(&json, "ok", 1);
+				server_director_pool_json(&json);
+				server_json_object_end(&json);
+				ticket_answer(ticket, 200, &json);
+			}
+			else
+			{
+				const char *rejected_text;
+
+				server_json_object_end(&rejected);
+				rejected_text = server_json_text(&rejected);
+				server_json_object_begin(&json, NULL);
+				server_json_boolean(&json, "ok", 0);
+				server_json_object_begin(&json, "error");
+				server_json_string(&json, "code", "rejected");
+				server_json_string(&json, "message", "some of the pool cannot be played: nothing changed");
+				/* ({"rejected":[...]}'s array) */
+				if (strlen(rejected_text) > 13)
+				{
+					char *array = strdup(rejected_text + 12);
+
+					if (array)
+					{
+						array[strlen(array) - 1] = 0;
+						server_json_raw(&json, "rejected", array);
+					}
+					free(array);
+				}
+				server_json_object_end(&json);
+				server_json_object_end(&json);
+				ticket_answer(ticket, 400, &json);
+			}
+			server_json_free(&rejected);
+		}
+		free(text);
+		free(columns);
 	}
 	else if (!strcmp(path, "/api/rotation/next") && !strcmp(method, "POST"))
 	{

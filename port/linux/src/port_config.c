@@ -858,6 +858,22 @@ static const struct config_setting config_settings[] =
 		_platform_server,
 		"With no playable rotation entry, play bloodgulch:slayer rather than\n"
 		"stop (exit code 3)." },
+	{ "server.playlist", _config_string, "\"rotation\"", "HALO_SERVER_PLAYLIST", _environment_value, _platform_server,
+		"\"rotation\": server.rotation's entries one after another; \"pool\": a map\n"
+		"of server.pool at random (not one of the server.pool_recent maps played\n"
+		"last, when it has others) with one of its gametypes at random. The web\n"
+		"page's Playlist tab sets it, the pool and its columns." },
+	{ "server.pool", _config_string, "\"\"", "HALO_SERVER_POOL", _environment_value, _platform_server,
+		"The map pool: map:gametype|gametype..., separated by commas, 128 maps\n"
+		"at most (a map and a gametype as server.rotation's; no +rules: a\n"
+		"gametype file has its own). Played when server.playlist is \"pool\"." },
+	{ "server.pool_columns", _config_string, "\"\"", "HALO_SERVER_POOL_COLUMNS", _environment_value, _platform_server,
+		"The gametypes the web page's Playlist tab shows as columns, separated by\n"
+		"commas (empty: the gametype files, else slayer, team_slayer, ctf, king,\n"
+		"oddball and race). Only the page reads it." },
+	{ "server.pool_recent", _config_integer, "3", "HALO_SERVER_POOL_RECENT", _environment_value, _platform_server,
+		"How many of the maps played last the pool doesn't pick again while it\n"
+		"has others (0 to 16)." },
 	{ "server.lobby_seconds", _config_integer, "15", "HALO_SERVER_LOBBY_SECONDS", _environment_value,
 		_platform_server,
 		"Seconds the lobby counts down once min_players are in (0 to 300; 0\n"

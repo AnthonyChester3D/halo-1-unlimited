@@ -230,7 +230,9 @@ static BOOL names_match(const char *a, const char *b, unsigned long length)
 server's maps mounted so. The rest of the path after them in rest */
 static int translate_elsewhere(const char *cursor, char *resolved, unsigned long size, const char **rest)
 {
-	static const char *const logs[] = { "debug.txt", "bans.txt", "cheaters.txt" };
+	static const char *const logs[] = { "debug.txt", "bans.txt", "cheaters.txt",
+		/* (Halo 1 Unlimited: the map pool's, server_pool.c) */
+		"map_gametypes.txt", "map_gametypes.txt.new" };
 	const char *logs_folder = config_string("paths.logs");
 	const char *custom_maps = config_string("paths.custom_maps");
 	unsigned long index;

@@ -10,6 +10,12 @@
 //   maps have them all), the others marked "(no flags)" but still there to choose.
 // - Edit on each rotation slot: the slot in the add row, ADD becomes UPDATE (with CANCEL); the slot is replaced in
 //   place.
+// - A Playlist tab: the rotation in order, or a pool of maps played at random (server.playlist, server.pool:
+//   /api/pool). The pool is a grid: a map a row, a gametype a column (the columns chosen above it), a tick where that
+//   map plays that gametype; a tick the map can't take is greyed (its flags: what the server saw when it loaded the
+//   map, /api/maps' "supports", else its info.txt's "Gametypes:"; Halo's maps take them all). Each row says who can
+//   join it: Crossplay (Xboxes and PCs: Halo's maps, and folder maps linked to a Custom Edition map), Xbox only (a
+//   folder map with no link), PC only (a Custom Edition map no folder map links).
 
 'use strict';
 
@@ -76,6 +82,45 @@ function h1uMapItems(maps, mapToken, titleOf) {
 function h1uFilterItems(items, filter, search) {
   const text = String(search || '').trim().toLowerCase();
   return items.filter((item) => (filter === 'all' || item.kind === filter) && (!text || item.search.includes(text)));
+}
+
+// ---------- the playlist's logic
+
+const H1U_ENGINE_BITS = { ctf: 1, slayer: 2, oddball: 4, king: 8, race: 16 };
+const H1U_DEFAULT_COLUMNS = ['slayer', 'team_slayer', 'ctf', 'king', 'oddball', 'race'];
+
+// who can join a map item (h1uMapItems' kind): crossplay, xbox, pc
+function h1uWhoJoins(kind) {
+  return kind === 'linked' || kind === 'stock' ? 'crossplay' : kind === 'folder' ? 'xbox' : 'pc';
+}
+
+// the engines a pool map takes: the server's own look at it when it loaded it (/api/maps' "supports", the engines'
+// bits, on the map or the folder map linked to it), else the item's info.txt gametypes, else null (not known:
+// every gametype allowed)
+function h1uSupports(item, maps) {
+  const list = Array.isArray(maps) ? maps : [];
+  const token = String((item && item.token) || '').toLowerCase();
+  const related = list.filter((entry) => {
+    const name = String(entry.name || '').toLowerCase();
+    return name === token || 'custom_maps\\' + name === token ||
+      (entry.kind === 'folder' && String(entry.link || '').toLowerCase() === token);
+  });
+  const bits = related.filter((entry) => typeof entry.supports === 'number').map((entry) => entry.supports);
+  if (bits.length) {
+    return new Set(Object.keys(H1U_ENGINE_BITS).filter((engine) => bits.some((b) => (b & H1U_ENGINE_BITS[engine]) !== 0)));
+  }
+  return item && item.gametypes ? new Set(item.gametypes) : null;
+}
+
+// the pool as PUT /api/pool takes it, from the page's rows ({token, gametypes: Set|Array})
+function h1uPoolBody(playlist, recent, columns, rows) {
+  return {
+    playlist: playlist === 'pool' ? 'pool' : 'rotation',
+    recent: Math.max(0, Math.min(16, Number(recent) || 0)),
+    columns: columns.slice(),
+    maps: rows.filter((row) => row.gametypes.size || row.gametypes.length)
+      .map((row) => ({ map: row.token, gametypes: Array.from(row.gametypes) })),
+  };
 }
 
 // ---------- the page
@@ -210,13 +255,247 @@ function h1uServerUi(root) {
     $('rotation-add').scrollIntoView({ block: 'nearest' });
   }
 
+  // ---------- the Playlist tab (/api/pool)
+
+  const pool = { loaded: false, playlist: 'rotation', recent: 3, columns: [], rows: [], dirty: false, filter: 'all',
+    search: '', next: null, active: false, saved: null };
+  const WHO = { crossplay: 'Crossplay', xbox: 'Xbox only', pc: 'PC only', missing: 'Not on this server' };
+  const POOL_FILTERS = [['all', 'All'], ['crossplay', 'Crossplay'], ['xbox', 'Xbox only'], ['pc', 'PC only']];
+
+  // (the tab and its panel, put in before app.js wires the tabs, so it treats it as its own)
+  function addPlaylistTab() {
+    const rotationTab = doc.querySelector('[data-tab="rotation"]');
+    const main = doc.querySelector('main');
+    if (!rotationTab || !main || doc.getElementById('tab-playlist')) return;
+    const button = doc.createElement('button');
+    button.setAttribute('role', 'tab');
+    button.setAttribute('data-tab', 'playlist');
+    button.textContent = 'Playlist';
+    rotationTab.parentNode.insertBefore(button, rotationTab);
+    const section = doc.createElement('section');
+    section.id = 'tab-playlist';
+    section.className = 'tab';
+    section.setAttribute('role', 'tabpanel');
+    section.hidden = true;
+    const rotationSection = doc.getElementById('tab-rotation');
+    main.insertBefore(section, rotationSection || main.firstChild);
+  }
+  addPlaylistTab();
+
+  const poolItems = () => state.items.length ? state.items : [];
+  const itemOf = (token) => poolItems().find((item) => item.token.toLowerCase() === String(token).toLowerCase()) || null;
+
+  function poolFiles(api) { return (api.page.gametypes && api.page.gametypes.files) || []; }
+  function poolBuiltin(api) { return (api.page.gametypes && api.page.gametypes.builtin) || []; }
+
+  // every gametype there is: the files (the player's own) first, then the built-ins
+  function allGametypes(api) {
+    const files = poolFiles(api).map((file) => ({ name: file.name, base: file.base, file: true }));
+    const builtin = poolBuiltin(api).map((item) => (typeof item === 'string' ? item : item && item.name)).filter(Boolean)
+      .map((name) => ({ name, base: name, file: false }));
+    return files.concat(builtin);
+  }
+
+  function engineFor(api, gametype) {
+    const file = poolFiles(api).find((entry) => entry.name === gametype);
+    return api.engineOf(file ? file.base : gametype, poolBuiltin(api));
+  }
+
+  function defaultColumns(api) {
+    const files = poolFiles(api).map((file) => file.name);
+    if (files.length) return files;
+    const names = new Set(allGametypes(api).map((g) => g.name));
+    return H1U_DEFAULT_COLUMNS.filter((name) => names.has(name));
+  }
+
+  async function loadPool(api) {
+    if (!state.items.length) state.items = h1uMapItems(api.page.maps, api.mapToken, api.titleOf);
+    const result = await api.call('GET', '/api/pool');
+    if (!result.ok) {
+      renderPool(api, result.status === 404 ? 'This server has no map pool (an older build).' : 'The pool could not be read.');
+      return;
+    }
+    takePool(api, result.data);
+    renderPool(api);
+  }
+
+  function takePool(api, data) {
+    pool.playlist = data.playlist === 'pool' ? 'pool' : 'rotation';
+    pool.recent = Number.isFinite(data.recent) ? data.recent : 3;
+    pool.columns = Array.isArray(data.columns) && data.columns.length ? data.columns.slice() : defaultColumns(api);
+    pool.rows = (Array.isArray(data.maps) ? data.maps : []).map((map) => ({ token: map.map,
+      gametypes: new Set(Array.isArray(map.gametypes) ? map.gametypes : []),
+      rejected: Array.isArray(map.rejected) ? map.rejected : [] }));
+    pool.next = data.next || null;
+    pool.active = !!data.active;
+    pool.dirty = false;
+    pool.loaded = true;
+  }
+
+  function changed(api) {
+    pool.dirty = true;
+    renderPool(api);
+  }
+
+  function nowText() {
+    if (pool.dirty) return 'Changes not saved yet.';
+    if (pool.playlist === 'rotation') return 'The Rotation tab\'s list plays, in order.';
+    if (!pool.active) return 'The pool has nothing that can be played: the rotation plays.';
+    if (pool.next) {
+      const item = itemOf(pool.next.map);
+      return `The pool plays at random. Next game: ${item ? item.label : pool.next.map}, ${pool.next.gametype}.`;
+    }
+    return 'The pool plays at random.';
+  }
+
+  function renderPool(api, problem) {
+    const section = doc.getElementById('tab-playlist');
+    if (!section) return;
+    const h = api.h;
+    const admin = api.admin;
+    if (problem) {
+      section.replaceChildren(h('div', { class: 'panel' }, [h('h2', { text: 'Playlist' }), h('p', { class: 'note', text: problem })]));
+      return;
+    }
+    const radio = (value, text) => h('label', { class: 'h1u-choice' }, [h('input', { type: 'radio', name: 'h1u-playlist', value,
+      checked: pool.playlist === value, disabled: !admin, listen: { change: () => { pool.playlist = value; changed(api); } } }), ' ' + text]);
+    const recent = h('input', { type: 'number', min: 0, max: 16, value: String(pool.recent), id: 'h1u-recent', disabled: !admin,
+      listen: { change: (event) => { pool.recent = Math.max(0, Math.min(16, Number(event.target.value) || 0)); changed(api); } } });
+    const modePanel = h('div', { class: 'panel wide' }, [
+      h('h2', { text: 'Playlist' }),
+      h('div', { class: 'h1u-mode' }, [radio('rotation', 'The rotation, in order (the Rotation tab)'),
+        radio('pool', 'The pool below, at random')]),
+      h('label', { class: 'h1u-choice' }, ['The pool doesn\'t repeat the last ', recent, ' maps (while it has others).']),
+      h('p', { class: 'note', id: 'h1u-playlist-now', text: nowText() })]);
+
+    // (the columns: every gametype, ticked when it's a column)
+    const columnSet = new Set(pool.columns);
+    const chips = allGametypes(api).map((g) => h('label', { class: 'h1u-chip' + (g.file ? ' h1u-file' : '') }, [
+      h('input', { type: 'checkbox', checked: columnSet.has(g.name), disabled: !admin, listen: { change: (event) => {
+        if (event.target.checked) pool.columns.push(g.name);
+        else pool.columns = pool.columns.filter((name) => name !== g.name);
+        changed(api);
+      } } }), ' ' + g.name + (g.file ? ` (${g.base})` : '')]));
+    const columnsPanel = h('div', { class: 'panel wide' }, [
+      h('h2', { text: 'Gametype columns' }),
+      h('p', { class: 'note', text: 'The gametypes the pool\'s grid shows. Make your own (with the settings you want) in the Gametypes tab; ' +
+        'they come first here.' }),
+      h('div', { class: 'h1u-chips' }, chips)]);
+
+    // (the grid)
+    const head = h('tr', {}, [h('th', { text: 'Map' }), h('th', { text: 'Who can join' })]
+      .concat(pool.columns.map((name) => h('th', { text: name, title: engineFor(api, name) || '' })))
+      .concat([h('th', { text: '' })]));
+    const body = pool.rows.map((row, index) => {
+      const item = itemOf(row.token);
+      // (a map the server hasn't: its pairs are refused, so it can't be saved until it's there or removed)
+      const who = item ? h1uWhoJoins(item.kind) : 'missing';
+      const supports = h1uSupports(item || { token: row.token, gametypes: null }, api.page.maps);
+      const hidden = Array.from(row.gametypes).filter((name) => !columnSet.has(name));
+      const rejected = new Map(row.rejected.map((entry) => [entry.gametype, entry.reason]));
+      const cells = pool.columns.map((name) => {
+        const engine = engineFor(api, name);
+        const ok = !supports || !engine || supports.has(engine);
+        const why = rejected.get(name);
+        return h('td', { class: 'h1u-tick' + (ok ? '' : ' h1u-no') + (why ? ' h1u-bad' : '') }, [h('input', { type: 'checkbox',
+          checked: row.gametypes.has(name), disabled: !admin || (!ok && !row.gametypes.has(name)),
+          title: why ? `Can't be played: ${why}` : ok ? (supports ? '' : 'This map hasn\'t been loaded on this server yet: not known') :
+            `This map has no ${engine} spots`,
+          listen: { change: (event) => {
+            if (event.target.checked) row.gametypes.add(name); else row.gametypes.delete(name);
+            changed(api);
+          } } })]);
+      });
+      return h('tr', { class: row.gametypes.size ? '' : 'h1u-empty' }, [
+        h('td', {}, [h('span', { text: item ? item.label : row.token }),
+          hidden.length ? h('span', { class: 'note', text: ` also ${hidden.join(', ')}` }) : null]),
+        h('td', {}, [h('span', { class: 'h1u-badge h1u-' + who, text: WHO[who] })])
+      ].concat(cells).concat([h('td', {}, [admin ? h('button', { type: 'button', class: 'small', text: 'Remove',
+        listen: { click: () => { pool.rows.splice(index, 1); changed(api); } } }) : null])]));
+    });
+    const table = h('table', { class: 'h1u-pool' }, [h('thead', {}, [head]), h('tbody', {}, body)]);
+
+    // (adding a map: the maps not in the pool, by who can join them and a search)
+    const inPool = new Set(pool.rows.map((row) => String(row.token).toLowerCase()));
+    const text = pool.search.trim().toLowerCase();
+    const choices = poolItems().filter((item) => !inPool.has(item.token.toLowerCase()) &&
+      (pool.filter === 'all' || h1uWhoJoins(item.kind) === pool.filter) && (!text || item.search.includes(text)));
+    const select = h('select', { id: 'h1u-pool-map', disabled: !admin }, choices.length ?
+      choices.map((item) => api.option(item.token, `${item.label} — ${WHO[h1uWhoJoins(item.kind)]}`)) :
+      [api.option('', 'No maps match', true, true)]);
+    const filters = POOL_FILTERS.map(([key, label]) => h('button', { type: 'button', class: 'small' + (key === pool.filter ? ' h1u-on' : ''),
+      text: label, listen: { click: () => { pool.filter = key; renderPool(api); } } }));
+    const search = h('input', { type: 'search', placeholder: 'Search maps', value: pool.search, id: 'h1u-pool-search',
+      listen: { input: (event) => { pool.search = event.target.value; renderPool(api); doc.getElementById('h1u-pool-search').focus(); } } });
+    const add = h('button', { type: 'button', class: 'small', text: 'Add to the pool', disabled: !admin || !choices.length,
+      listen: { click: () => {
+        const token = doc.getElementById('h1u-pool-map').value;
+        if (!token) return;
+        pool.rows.push({ token, gametypes: new Set(), rejected: [] });
+        changed(api);
+      } } });
+
+    const counts = { crossplay: 0, xbox: 0, pc: 0, missing: 0 };
+    let games = 0;
+    for (const row of pool.rows) {
+      const item = itemOf(row.token);
+      counts[item ? h1uWhoJoins(item.kind) : 'missing']++;
+      games += row.gametypes.size;
+    }
+    const empty = pool.rows.filter((row) => !row.gametypes.size).length;
+    const summary = `${pool.rows.length} map${pool.rows.length === 1 ? '' : 's'}, ${games} map and gametype pairs. ` +
+      `${counts.crossplay} crossplay, ${counts.xbox} Xbox only, ${counts.pc} PC only.` +
+      (counts.missing ? ` ${counts.missing} not on this server (remove ${counts.missing === 1 ? 'it' : 'them'} to save).` : '') +
+      (empty ? ` ${empty} with no gametype ticked (left out when saved).` : '');
+
+    const save = h('button', { type: 'button', class: 'primary', text: 'Save', disabled: !admin || !pool.dirty,
+      listen: { click: () => savePool(api) } });
+    const revert = h('button', { type: 'button', text: 'Revert', disabled: !pool.dirty, listen: { click: () => loadPool(api) } });
+    const poolPanel = h('div', { class: 'panel wide' }, [
+      h('h2', { text: 'Pool' }),
+      h('div', { class: 'h1u-map-bar' }, [...filters, search]),
+      h('div', { class: 'h1u-map-bar' }, [select, add]),
+      h('div', { class: 'h1u-pool-scroll' }, [table]),
+      h('p', { class: 'note', text: summary }),
+      h('div', { class: 'bar' }, [save, revert])]);
+    section.replaceChildren(h('div', { class: 'grid' }, [modePanel, columnsPanel, poolPanel]));
+  }
+
+  async function savePool(api) {
+    const result = await api.call('PUT', '/api/pool', h1uPoolBody(pool.playlist, pool.recent, pool.columns, pool.rows));
+    if (result.ok) {
+      takePool(api, result.data);
+      renderPool(api);
+      api.toast('The playlist is saved.');
+      return;
+    }
+    const rejected = result.error && Array.isArray(result.error.rejected) ? result.error.rejected : [];
+    api.toast(rejected.length ? 'Not saved: ' + rejected.map((entry) => (entry.map ? `${entry.map} ${entry.gametype}: ` : '') +
+      entry.reason).join('; ') : 'Not saved: ' + ((result.error && result.error.message) || 'the server said no'), true);
+  }
+
   return {
+    // app.js's showTab('playlist'): the pool read (again, unless there are changes not saved)
+    playlist(api) {
+      state.api = api;
+      if (!state.items.length) state.items = h1uMapItems(api.page.maps, api.mapToken, api.titleOf);
+      if (pool.loaded && pool.dirty) renderPool(api);
+      else loadPool(api);
+    },
     // app.js's renderPickers: the map list and the gametypes
     pickers(api) {
       state.api = api;
       state.items = h1uMapItems(api.page.maps, api.mapToken, api.titleOf);
       ensureBar();
       fillMaps();
+      // (the Playlist tab open before the maps and gametypes came: drawn again with them)
+      const section = doc.getElementById('tab-playlist');
+      if (section && !section.hidden) {
+        if (pool.loaded) {
+          if (!pool.columns.length) pool.columns = defaultColumns(api);
+          renderPool(api);
+        } else loadPool(api);
+      }
     },
     // app.js's renderRotation: an Edit button on each slot (admins)
     rotation(api) {
@@ -236,7 +515,7 @@ function h1uServerUi(root) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { h1uGametypesIn, h1uMapItems, h1uFilterItems };
+  module.exports = { h1uGametypesIn, h1uMapItems, h1uFilterItems, h1uWhoJoins, h1uSupports, h1uPoolBody };
 } else {
   window.h1uServerUi = h1uServerUi(window);
 }

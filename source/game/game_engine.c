@@ -8016,10 +8016,25 @@ static boolean game_engine_map_supports(
 	return FALSE;
 }
 
+/* port (a dedicated server's map pool, server_pool.c): told which game engines the multiplayer map just loaded has
+what they need for (bit engine - 1: CTF 1, Slayer 2, Oddball 4, King of the Hill 8, Race 10), so the web page can grey
+the gametypes a map can't play. NULL: nobody asks */
+void (*game_engine_map_supports_told)(unsigned long engines);
+
 void game_engine_initialize_for_new_map(
 	void)
 {
 	teleporter_sources.known = FALSE;   /* (port, v1.202: listed again from this map's flags) */
+	if (game_engine && game_engine_map_supports_told)
+	{
+		unsigned long engines = 0;
+		long engine;
+
+		for (engine = game_engine_ctf; engine <= game_engine_race; engine++)
+			if (game_engine_map_supports(engine))
+				engines |= 1ul << (engine - game_engine_ctf);
+		game_engine_map_supports_told(engines);
+	}
 	/* port: a gametype the map hasn't (the map browser stops this when the map's info.txt says so: hmp_browse.c):
 	Slayer instead of a crash, on every machine alike (each decides from the same map). Its own options zeroed
 	(Slayer's defaults); teams and the rest of the gametype as chosen */

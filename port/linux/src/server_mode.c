@@ -39,6 +39,7 @@ without a display to wait for, and its exits.
 /* the game side's check of a rotation entry's gametype
 (port/linux/game/server_gametypes.c) */
 void server_gametype_check_entry(struct server_entry *entry);
+int server_pool_config_playable(char const *text);   /* (port/linux/game/server_pool.c) */
 
 enum
 {
@@ -230,6 +231,14 @@ static void check_rotation(void)
 {
 	static struct server_rotation rotation;
 	int index, missing = 0;
+
+	/* (server.playlist "pool": the pool plays when it has a game to play; else the rotation, which must) */
+	if (!strcmp(config_string("server.playlist"), "pool"))
+	{
+		if (server_pool_config_playable(config_string("server.pool")) > 0)
+			return;
+		server_log(_server_log_warning, "server", "the pool (server.pool) has nothing playable: the rotation plays");
+	}
 
 	server_rotation_parse(config_string("server.rotation"), &rotation);
 	for (index = 0; index < rotation.count; index++)
