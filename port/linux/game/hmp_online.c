@@ -243,6 +243,11 @@ struct online_listed
 {
 	struct online_row rows[MAXIMUM_LISTED];
 	struct p2p_listing games[MAXIMUM_LISTED];
+	/* (v1.223) the games' places in ONLINE PLAY: their identifiers in the order they were first listed
+	(online_order). A host reached (for its ping too) moved its game from the listed rows to the list's own, and every
+	row around it moved: a press meant for one game landed on another (Llama, 2026-11-29) */
+	unsigned char order[MAXIMUM_ROWS][6];
+	int order_count;
 };
 static struct online_listed *online_listed;
 
@@ -824,6 +829,69 @@ static boolean row_on_xbox(void const *row, void const *available, int available
 	return TRUE;
 }
 
+/* ONLINE PLAY's rows (all, count) put in the order their games were first listed, a game seen for the first time
+after the rest (the order forgotten for games gone when it's full); returns reached (an index in all) where it went */
+static int online_order(void **all, int count, int reached)
+{
+	void *sorted[MAXIMUM_ROWS];
+	int rank[MAXIMUM_ROWS];
+	int index, place, moved = NONE;
+
+	for (index = 0; index < count; index++)
+	{
+		struct online_row const *row = (struct online_row const *)all[index];
+
+		rank[index] = MAXIMUM_ROWS;
+		if (!row->valid)
+			continue;
+		for (place = 0; place < online_listed->order_count; place++)
+			if (!memcmp(online_listed->order[place], row->identifier, 6))
+				break;
+		if (place == online_listed->order_count && place == MAXIMUM_ROWS)
+		{
+			int kept = 0, other;
+
+			/* (full: the games no longer listed forgotten, the others kept in their order) */
+			for (place = 0; place < online_listed->order_count; place++)
+			{
+				for (other = 0; other < count; other++)
+					if (((struct online_row const *)all[other])->valid &&
+						!memcmp(online_listed->order[place], ((struct online_row const *)all[other])->identifier, 6))
+						break;
+				if (other < count)
+					memcpy(online_listed->order[kept++], online_listed->order[place], 6);
+			}
+			online_listed->order_count = kept;
+			for (place = 0; place < kept; place++)
+				if (!memcmp(online_listed->order[place], row->identifier, 6))
+					break;
+		}
+		if (place == online_listed->order_count && place < MAXIMUM_ROWS)
+			memcpy(online_listed->order[online_listed->order_count++], row->identifier, 6);
+		rank[index] = place;
+	}
+	/* (a stable insertion: rows of the same rank keep theirs) */
+	for (index = 0; index < count; index++)
+	{
+		int value = rank[index];
+
+		for (place = index; place > 0 && rank[place - 1] > value; place--)
+		{
+			rank[place] = rank[place - 1];
+			sorted[place] = sorted[place - 1];
+			if (moved == place - 1)
+				moved = place;
+		}
+		rank[place] = value;
+		sorted[place] = all[index];
+		if (index == reached)
+			moved = place;
+	}
+	for (index = 0; index < count; index++)
+		all[index] = sorted[index];
+	return reached == NONE ? NONE : moved;
+}
+
 /* the list's rows for the mode (displayed: the advertised games the list shows, count of them, of maximum; available:
 all of them, available_count): SYSTEM LINK PLAY keeps the LAN's games, ONLINE PLAY those of consoles reached through
 internet play, then the games listed online; Xboxes' games first, then PCs' (crossplay). The list shows maximum of them
@@ -911,6 +979,8 @@ int oxbox_online_add_rows(void **displayed, int count, int maximum, void const *
 		kept = listed_rows(count, displayed);
 		for (index = 0; index < kept && all_count < MAXIMUM_ROWS; index++)
 			all[all_count++] = &online_listed->rows[index];
+		if (online_listed)
+			reached = online_order(all, all_count, reached);
 	}
 	/* Xboxes' games first, each in its place (the reached host's row followed) */
 	online.row_count = 0;
