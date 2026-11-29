@@ -58,7 +58,7 @@ into the next program's memory) */
 #define TITLE "Halo 1 Unlimited installer"
 /* the installer's version: a package carrying a higher one can update it (tools/mkpackage.py reads it from the mark) */
 #ifndef INSTALLER_VERSION
-#define INSTALLER_VERSION 78
+#define INSTALLER_VERSION 79
 #endif
 __attribute__((used)) static struct
 {
@@ -6968,14 +6968,16 @@ static char const *logs_url(void)
 	return developer_logs[0] ? developer_logs : LOGS_DEFAULT_URL;
 }
 
-static void send_logs(struct halo *h)
+/* (ask: the player's More... item, which asks first; 0: the game's OPTIONS > SEND LOGS, whose row says what's sent:
+then the pages say A goes back to the game) */
+static void send_logs(struct halo *h, int ask)
 {
 	struct menu_item sure[2] = {{"Send them", NULL, 0}, {"Back", NULL, 0}};
 	struct download_report report = {library_step, library_progress, "Sending"};
 	char code[9], error[256], text[400];
 	unsigned long kilobytes;
 	int files, removed, left;
-	if (menu("Send your logs?", "Sends Halo 1 Unlimited's logs to its developers, so they can see what went wrong: what "
+	if (ask && menu("Send your logs?", "Sends Halo 1 Unlimited's logs to its developers, so they can see what went wrong: what "
 		"the game and this installer did, the maps played, your profile names and your Xbox's network addresses. "
 		"Nothing else on your Xbox is sent, and they're deleted after 30 days.", sure, 2, 0) != 0)
 		return;
@@ -6988,7 +6990,8 @@ static void send_logs(struct halo *h)
 	{
 		text_print(text, sizeof(text), "logs: not sent: %s", error);
 		log_file(text);
-		text_print(text, sizeof(text), "They couldn't be sent: %s. Is the Xbox connected to the internet?", error);
+		text_print(text, sizeof(text), "They couldn't be sent: %s. Is the Xbox connected to the internet?%s", error,
+			ask ? "" : "\n\nPress A to go back to the game.");
 		page("Your logs weren't sent", text);
 		return;
 	}
@@ -7003,7 +7006,25 @@ static void send_logs(struct halo *h)
 		text_print(text + strlen(text), sizeof(text) - strlen(text), left ?
 			"\n\n%d per-map perf logs were sent and deleted. %d more didn't fit: Send logs again for them." :
 			"\n\n%d per-map perf logs were sent and deleted.", removed, left);
+	if (!ask)
+		text_print(text + strlen(text), sizeof(text) - strlen(text), "\n\nPress A to go back to the game.");
 	page("Your logs were sent", text);
+}
+
+/* installer 79: the game's OPTIONS > SEND LOGS (v1.226) starts this installer with "H1U send logs" in its launch
+data (oxbox_sdk.c's oxbox_launch_title; a cold boot clears the page): read once, then cleared */
+#define GAME_SEND_LOGS "H1U send logs"
+
+static int game_asked_for_logs(void)
+{
+	unsigned long type;
+	const unsigned char *data;
+
+	if (XGetLaunchInfo(&type, &data) || type != LDT_TITLE || !data ||
+		memcmp(data, GAME_SEND_LOGS, sizeof(GAME_SEND_LOGS)))
+		return 0;
+	memset((unsigned char *)data, 0, sizeof(GAME_SEND_LOGS));
+	return 1;
 }
 
 static void player_more(struct halo *h)
@@ -7031,7 +7052,7 @@ static void player_more(struct halo *h)
 	while ((k = menu("More", NULL, items, count, 0)) >= 0 && actions[k] != BACK)
 	{
 		if (actions[k] == LOGS)
-			send_logs(h);
+			send_logs(h, 1);
 		else if (actions[k] == REBUILD && h)
 		{
 			struct menu_item sure[2] = {{"Rebuild it", NULL, 0}, {"Back", NULL, 0}};
@@ -7266,6 +7287,7 @@ static void developer_read(void)
 
 int main(void)
 {
+	int game_logs;
 	own_folder();
 	nxMountDrive('E', "\\Device\\Harddisk0\\Partition1\\");
 	nxMountDrive('F', "\\Device\\Harddisk0\\Partition6\\");
@@ -7284,13 +7306,15 @@ int main(void)
 	cache_drives();
 	notices_write();
 	package_read();
+	game_logs = game_asked_for_logs();
 	if (exists(AUTO_PATH))
 		auto_update();
 	{
 		char url[512];
 		update_url(url, sizeof(url)); /* (update_url.txt's allow_unsigned, for the installer the package carries) */
 	}
-	offer_installer_update();
+	if (!game_logs)
+		offer_installer_update();   /* (asked for the logs, nothing is asked: the next start offers it) */
 	last_install_read();
 	if (last_install[0])
 	{
@@ -7299,6 +7323,18 @@ int main(void)
 		log_file(line);
 	}
 	scan_cache_load(SCAN_CACHE_PATH);
+	if (game_logs && logs_url()[0])
+	{
+		/* (the game's OPTIONS > SEND LOGS: sent at once, their code shown, then A starts the game again; no install
+		found, or the game not started: the menus as always) */
+		struct halo *h;
+		log_file("the game's OPTIONS > SEND LOGS asked for the logs");
+		find_install();
+		h = player_install();
+		send_logs(h, 0);
+		if (h)
+			launch_halo(h);
+	}
 	if (exists(CONTINUE_PATH))
 	{
 		/* (started by the update it came with: Halo 1 Unlimited updated from the new package) */
