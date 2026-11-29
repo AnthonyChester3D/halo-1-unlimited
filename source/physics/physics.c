@@ -773,6 +773,50 @@ static void friction_evaluate(
 	return;
 }
 
+#if defined(HALO_XBOX_TARGET)
+/* oxbox (v1.225): the mass points' tests in one physics step walk only the objects near them (collisions.c's
+collision_neighbours_begin): the sphere around the points at these places, each with its radius and the gathers'
+own 1/16, and around their places to come when given (a sweep's vectors run between the two). The same objects
+come in the same order, so the same answers. */
+static void physics_neighbours_begin(
+	struct collision_neighbours *neighbours,
+	struct physics_definition const *physics,
+	short count,
+	real_point3d const *places,
+	real_point3d const *later)
+{
+	real_point3d low;
+	real_point3d high;
+	real_point3d center;
+	real radius = 0.0f;
+	short k;
+
+	if (count <= 0)
+	{
+		collision_neighbours_begin(neighbours, global_origin3d, 0.0f);
+		return;
+	}
+	low = high = places[0];
+	for (k = 0; k < count * (later ? 2 : 1); k++)
+	{
+		real_point3d const *p = k < count ? &places[k] : &later[k - count];
+
+		low.x = MIN(low.x, p->x); low.y = MIN(low.y, p->y); low.z = MIN(low.z, p->z);
+		high.x = MAX(high.x, p->x); high.y = MAX(high.y, p->y); high.z = MAX(high.z, p->z);
+	}
+	set_real_point3d(&center, (low.x + high.x) * 0.5f, (low.y + high.y) * 0.5f, (low.z + high.z) * 0.5f);
+	for (k = 0; k < count * (later ? 2 : 1); k++)
+	{
+		real_point3d const *p = k < count ? &places[k] : &later[k - count];
+		real reach = distance3d(&center, p) + TAG_BLOCK_GET_ELEMENT(&physics->mass_points, k % count,
+			struct mass_point_definition)->radius + 0.0625f;
+
+		radius = MAX(radius, reach);
+	}
+	collision_neighbours_begin(neighbours, &center, radius);
+}
+#endif
+
 void physics_compute_new(
 	struct physics_instance const *instance,
 	struct powered_mass_point_datum const *powered_mass_points,
@@ -793,6 +837,25 @@ void physics_compute_new(
 	set_real_vector3d(total_torque, 0.0f, 0.0f, 0.0f);
 
 	memset(mass_points, 0, sizeof(struct mass_point_datum)*mass_point_count);
+
+#if defined(HALO_XBOX_TARGET)
+	/* oxbox (v1.225): each mass point's ground is gathered among the objects near them all (physics_neighbours_begin) */
+	struct collision_neighbours neighbours;
+	{
+		real_point3d places[MAXIMUM_MASS_POINTS_PER_PHYSICS];
+
+		for (mass_point_index = 0;
+			mass_point_index < mass_point_count;
+			mass_point_index++)
+		{
+			matrix4x3_transform_point(
+				&instance->world_matrix,
+				&TAG_BLOCK_GET_ELEMENT(&physics->mass_points, mass_point_index, struct mass_point_definition)->position,
+				&places[mass_point_index]);
+		}
+		physics_neighbours_begin(&neighbours, physics, mass_point_count, places, NULL);
+	}
+#endif
 
 	for (mass_point_index = 0;
 		mass_point_index < mass_point_count;
@@ -1065,6 +1128,9 @@ void physics_compute_new(
 		add_vectors3d(total_force, &mass_point->force, total_force);
 		add_vectors3d(total_torque, &mass_point->torque, total_torque);
 	}
+#if defined(HALO_XBOX_TARGET)
+	collision_neighbours_end(&neighbours);
+#endif
 
 	return;
 }
@@ -1557,23 +1623,50 @@ void physics_update_new(
 			matrix4x3_transform_point(&world_matrix, &center_of_mass, &center_of_mass);
 			world_matrix.position = center_of_mass;
 
+#if defined(HALO_XBOX_TARGET)
+			/* oxbox (v1.225): the mass points' sweeps are tested among the objects near them all (physics_neighbours_begin) */
+			struct collision_neighbours neighbours;
+			real_point3d places[MAXIMUM_MASS_POINTS_PER_PHYSICS];
+			real_point3d swept_positions[MAXIMUM_MASS_POINTS_PER_PHYSICS];
+
 			for (mass_point_index = 0;
 				mass_point_index < mass_point_count;
 				mass_point_index++)
 			{
+				places[mass_point_index] = mass_points[mass_point_index].position;
+				matrix4x3_transform_point(
+					&world_matrix,
+					&TAG_BLOCK_GET_ELEMENT(
+						&instance->physics->mass_points,
+						mass_point_index,
+						struct mass_point_definition)->position,
+					&swept_positions[mass_point_index]);
+			}
+			physics_neighbours_begin(&neighbours, instance->physics, mass_point_count, places, swept_positions);
+#endif
+			for (mass_point_index = 0;
+				mass_point_index < mass_point_count;
+				mass_point_index++)
+			{
+#if !defined(HALO_XBOX_TARGET)
 				struct mass_point_definition const *mass_point_definition = TAG_BLOCK_GET_ELEMENT(
 					&instance->physics->mass_points,
 					mass_point_index,
 					struct mass_point_definition);
+#endif
 				struct mass_point_datum const *mass_point = mass_points + mass_point_index;
 				real_point3d swept_position;
 				real_vector3d delta;
 				struct collision_result collision;
 
+#if defined(HALO_XBOX_TARGET)
+				swept_position = swept_positions[mass_point_index];
+#else
 				matrix4x3_transform_point(
 					&world_matrix,
 					&mass_point_definition->position,
 					&swept_position);
+#endif
 				vector_from_points3d(&mass_point->position, &swept_position, &delta);
 
 				if (collision_test_vector(
@@ -1594,6 +1687,10 @@ void physics_update_new(
 					}
 				}
 			}
+
+#if defined(HALO_XBOX_TARGET)
+			collision_neighbours_end(&neighbours);
+#endif
 
 			if (!found_collision)
 			{
