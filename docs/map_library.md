@@ -46,6 +46,57 @@ The same folder in two groups is two versions of one map: an Xbox has one or the
 already), the rest deflated, every time byte for byte the same for the same files: an unchanged map keeps its file
 name and isn't uploaded again.
 
+## Catalog format 2 (installer 78 and the game, v1.224)
+
+`catalog2.oxlb`, beside `catalog.oxlb` in the same release (`releases/latest/download/catalog2.oxlb`): the same
+container (`"OXLB"`, u32 **2**, u32 the text's size, the text, the `OXSG` signatures over the same prefix), the same
+`key: value` lines. Installer 78 and the game read it; older installers read `catalog.oxlb`, which a format 2 build
+still writes, format 1, with the standalone maps only (a pack's maps need its shared file: they're format 2's).
+
+The library's lines add:
+
+    pictures: pictures-1a2b3c4d.bin 819216 1a2b3c4d...   every item's picture: the file, its bytes, its SHA-256
+
+The pictures file: `"OXLP"`, u32 1, u32 count, then count pictures of 16384 bytes each: a map's `preview.bin` as Halo
+Map Porter makes it (256 x 128 DXT1, Halo's own level-select picture); an item's `picture:` is its index. The catalog's
+signature covers it through its SHA-256.
+
+**A map** (no `kind:`). Besides format 1's fields (`name`, `group`, `about`, `version`, `file`, `size`, `unpacked`,
+`files`, `sha256`; `group` only tells two versions of a standalone map apart):
+
+    pack: Boxfight            a pack's map (the pack's item below): it goes in maps\<pack>\<item>\ beside the pack's
+                              shared files; without it, a standalone map in maps\Library\<item>\ as format 1's
+    play: multiplayer         or campaign (the .map's header: its scenario type)
+    players: 4-16             info.txt's Players:
+    gametypes: CTF, Slayer    info.txt's Gametypes:
+    genres: Custom vehicles   info.txt's Genres:
+    added: 2026-11-29         when it first went in the library (kept from the published catalog)
+    pick: 1                   one of H1U's Picks (library.json's "pick")
+    popular: 412.5            player-hours on CE/OpenCE servers (Halo Map Tracker, the newest halo-popular-*.csv),
+                              matched by the .map's base name; none: not seen
+    picture: 7                its picture in the pictures file
+    identity: 61710336 3a2b1c0d 99887766   its .map: size, CRC-32 of its first 64 KiB and of its last 64 KiB: a copy
+                              that came another way (map sharing, by hand) is known by it
+    link: ce custom_maps\Ambry_CE 95333756 bf3530...   its .h1ulink's ce / mcc lines (as in the file, after "link:"),
+                              one each: the PC game's map it plays as; the game finds a PC server's map by it
+
+The item key is (`pack` or the Library, `item`, `group`): the same folder name can be in two packs.
+
+**A pack** (`kind: pack`): its maps are the items whose `pack:` names it, each downloadable alone. Its own download is
+its shared part:
+
+    shared: Boxfight-shared-1a2b3c4d.zip 3844096 3844210 1a2b3c4d...   the zip of the pack folder's own files (its
+                              .shared file, series.bin, ...): file, size, unpacked, SHA-256
+    sharedfile: Boxfight-738aa19c.shared   its .shared file's name (one line each): the shared part is on the Xbox
+                              when that file is in maps\<pack>\, however it came (map sharing brings it too)
+    play:, players:, ..., pick:, added:, popular:, picture:   as a map's (play: campaign when every map is a campaign
+                              level; picture: its first map's; popular: its maps' together)
+
+A pack map is installed with its pack's shared part: the first of the pack's maps to come in brings it (into
+`maps\<pack>\` as `<pack>.hmp_sh\` then swapped, as a map's folder), and a newer shared part replaces it. The whole
+pack is its shared part and all its maps; "the rest of the pack" is the maps not there yet. A pack's shared part
+changes name with its contents (its checksum), so an updated pack updates all its maps.
+
 ## On the Xbox (port/oxbox/installer/library.c)
 
 The catalog is downloaded and its signature checked against `library_keys.txt` (a test library's catalog may be
@@ -61,36 +112,53 @@ install's drive.
 ## Managing it: library_manager.pyw (on the owner's PC)
 
 `port/oxbox/tools/library_manager.pyw`, double-clicked (Python from python.org; library.py and oxsign.py beside it): a
-window with the library's maps and their state (New, Changed, Published, To remove), and buttons:
+window with the library's items (maps, packs and their maps as `<pack>/<map>`), their state (New, Changed, Published,
+To remove), Pick and Play, and buttons:
 
 - **Add maps...**: a map's folder, or a folder of them (HMP's `Copy to Xbox maps\Crossplay`), and their group.
 - **Add a pack...**: a whole map pack's folder, made small (its maps' folders and its `.shared` file); its name and
-  each map's with it at most 30 characters ("<pack>/<map>"). It's one item, `kind: pack`.
-- **Remove** / **Restore**: a map off the library at the next publish (or not).
-- **Check for changes**: every map made again from its source folder; one HMP made again shows Changed.
-- **Refresh from GitHub**: what's published now (the latest release's catalog).
-- **Publish**: the catalog signed with the library key (its passphrase asked; Windows can remember it for your login),
-  the new zips uploaded to the release (made the first time; the repository needs a commit first, a README), the
-  catalog swapped in, then zips nothing lists deleted. It reads the catalog back from the release's download address
-  to check.
+  each map's with it at most 30 characters ("<pack>/<map>"). It makes the pack's item (`kind: pack`, its download the
+  shared part: the folder's own files) and an item for each of its maps, each zipped alone. Adding it again makes it
+  what its folder has now (a map gone from the folder goes from the library).
+- **Pick / Unpick**: the chosen rows H1U's Picks or not (`"pick": true` in library.json).
+- **Remove** / **Restore**: off the library at the next publish (or not). A pack takes its maps with it; one of its maps
+  can go alone (a map that failed its sweep); a map restored brings its pack back.
+- **Check for changes**: every item made again from its source folder; one HMP made again shows Changed. It also says
+  when a pack's folder has a map the library hasn't (Add a pack again to take it).
+- **Refresh from GitHub**: what's published now (the latest release's catalogs and pictures file).
+- **Publish**: both catalogs made (format 2 with everything, format 1 with the standalone maps; each map's `popular:`
+  from the newest `halo-popular-*.csv` in the popularity folder, else as published; `added:` kept from the published
+  catalog) and signed with the library key (its passphrase asked; Windows can remember it for your login), the new
+  zips and the pictures file uploaded to the release (made the first time; the repository needs a commit first, a
+  README), the catalogs swapped in (catalog2.oxlb first), then zips and pictures files nothing lists deleted. It reads
+  both catalogs back from the release's download address to check. A pack's map whose pack isn't published, or a pack
+  with none of its maps, is left out (the confirmation says which).
 
 Settings (this PC's, `%LOCALAPPDATA%\Halo1Unlimited\library_manager.json`): the library's folder, the key file, the
-repository and release tag, and a GitHub token: a fine-grained personal access token of the library's account, for
-the library repository only, "Contents: Read and write", kept encrypted to your Windows login (DPAPI). The library's
-folder holds `library.json` (each map's catalog fields and its source, relative to the folder, so the same folder
-works from another PC's drive letter), `published.oxlb` and `zips\`. Lab test: `H1U_LIBRARY_TEST_API` points it at a
-stand-in for GitHub (~/h1u-lab/library/fake_github.py).
+repository and release tag, the popularity CSVs' folder (empty: `..\Logs\HMT_Maps` beside the library's folder, Halo
+Map Tracker's: H:\HaloMapPorter\Logs\HMT_Maps), and a GitHub token: a fine-grained personal access token of the
+library's account, for the library repository only, "Contents: Read and write", kept encrypted to your Windows login
+(DPAPI). The library's folder holds `library.json` (each item's catalog fields, its pick and its source, relative to
+the folder, so the same folder works from another PC's drive letter), `published2.oxlb` (and `published.oxlb`,
+`published_pictures.bin`), `zips\` and `pictures\` (each preview.bin by its SHA-256). Lab test: `H1U_LIBRARY_TEST_API`
+points it at a stand-in for GitHub (~/h1u-lab/library/fake_github.py).
 
 ## By hand (library.py)
 
-    python3 port/oxbox/tools/library.py build OUT "...\output\Copy to Xbox maps\Crossplay" "...\Copy to Xbox maps\Xbox" --previous CURRENT\catalog.oxlb
-    python3 port/oxbox/tools/oxsign.py sign library.oxkey OUT\catalog.oxlb
-    python3 port/oxbox/tools/oxsign.py verify OUT\catalog.oxlb --keys port/oxbox/installer/library_keys.txt
+    python3 port/oxbox/tools/library.py build OUT "...\output\Copy to Xbox maps\Crossplay" "...\Copy to Xbox maps\Xbox" --previous CURRENT\catalog2.oxlb --picks picks.txt --popular "...\Logs\HMT_Maps"
+    python3 port/oxbox/tools/library.py build OUT "...\Copy to Xbox maps\Boxfight" --pack --group Packs --previous OUT\catalog2.oxlb --picks picks.txt --popular "...\Logs\HMT_Maps"
+    python3 port/oxbox/tools/oxsign.py sign library.oxkey OUT\catalog.oxlb OUT\catalog2.oxlb
+    python3 port/oxbox/tools/oxsign.py verify OUT\catalog.oxlb OUT\catalog2.oxlb --keys port/oxbox/installer/library_keys.txt
+    python3 port/oxbox/tools/library.py show OUT\catalog2.oxlb
 
-`build` prints the zips that are new; upload those and the signed `catalog.oxlb` to the library repository's release
-(the installer reads `releases/latest/download/catalog.oxlb`). `--previous` keeps the items of the catalog now
-published that this build doesn't make again, and numbers the new one after it. `--pack`: each folder given is a
-whole pack's (`build OUT ...\CEX --pack --group Classic --previous ...`), one `kind: pack` item each.
+`build` writes the zips, the pictures file and both catalogs, and prints the files that are new (upload those and the
+signed catalogs to the library repository's release) and the files in OUT nothing lists any more. `--previous` (the
+published catalog2.oxlb with its pictures file beside it; a format 1 catalog.oxlb has no packs, pictures or dates)
+keeps the items of the catalog now published that this build doesn't make again, with their pictures, picks, `added:`
+and popularity, and numbers the new one after it. `--pack`: each folder given is a whole pack's: its item and its
+maps' (a pack made again is what its folder has now). `--picks FILE`: H1U's Picks, a line each, `<item>` (a map or a
+pack) or `<pack>/<item>`; without it each item keeps its published pick. `--popular`: a `halo-popular-*.csv`, or the
+folder of them (the newest); without it each item keeps its published `popular:`.
 
 The key: `python3 oxsign.py keygen library` once (library.oxkey stays on the owner's PC, with a backup offline); its
 public line (library.pub) goes in `library_keys.txt`. It's not the package key: a leaked library key can't sign an
