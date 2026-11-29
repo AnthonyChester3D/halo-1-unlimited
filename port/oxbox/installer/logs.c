@@ -103,6 +103,88 @@ static void blank_passwords(unsigned char *p, unsigned long size)
 	}
 }
 
+/* installer 80 (Llama: send what's needed): a text log's internet addresses and network card addresses masked before
+it's sent, in place (each the same length): a public IPv4 address keeps its first two numbers, its last two become
+letters made from the whole address (the same address, the same letters: one machine can still be followed through
+a log); a MAC address keeps its maker's half, the rest hex from a hash of it. Addresses that name nothing beyond the
+home (10., 172.16-31., 192.168., 169.254., 127., 0., 100.64-127., multicast and broadcast) stay. */
+static int is_digit(unsigned char c) { return c >= '0' && c <= '9'; }
+static int is_hex(unsigned char c) { return is_digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
+
+static unsigned long mask_hash(unsigned char const *p, unsigned long n)
+{
+	unsigned long h = 2166136261u, k;
+	for (k = 0; k < n; k++)
+		h = (h ^ p[k]) * 16777619u;
+	return h;
+}
+
+static int address_public(int const *o)
+{
+	return !(o[0] == 0 || o[0] == 10 || o[0] == 127 || o[0] >= 224 || (o[0] == 172 && o[1] >= 16 && o[1] <= 31) ||
+		(o[0] == 192 && o[1] == 168) || (o[0] == 169 && o[1] == 254) || (o[0] == 100 && o[1] >= 64 && o[1] <= 127));
+}
+
+static void mask_addresses(unsigned char *p, unsigned long size)
+{
+	unsigned long i = 0;
+	while (i < size)
+	{
+		int boundary = i == 0 || (!is_digit(p[i - 1]) && p[i - 1] != '.' && p[i - 1] != ':');
+		/* (a MAC address: six hex pairs between colons or dashes) */
+		if (boundary && i + 17 <= size && is_hex(p[i]))
+		{
+			unsigned long k;
+			int mac = (i + 17 == size || (!is_hex(p[i + 17]) && p[i + 17] != ':' && p[i + 17] != '-'));
+			for (k = 0; mac && k < 17; k++)
+				mac = k % 3 == 2 ? (p[i + k] == ':' || p[i + k] == '-') && p[i + k] == p[i + 2] : is_hex(p[i + k]);
+			if (mac)
+			{
+				unsigned long h = mask_hash(p + i, 17);
+				for (k = 9; k < 17; k++)
+					if (k % 3 != 2)
+						p[i + k] = "0123456789abcdef"[(h >> ((k * 4) % 28)) & 15];
+				i += 17;
+				continue;
+			}
+		}
+		/* (an IPv4 address: four numbers up to 255 between dots, not part of a longer run of them) */
+		if (boundary && is_digit(p[i]))
+		{
+			unsigned long k = i, start[4], stop[4];
+			int o[4], n;
+			for (n = 0; n < 4; n++)
+			{
+				int digits = 0;
+				o[n] = 0;
+				start[n] = k;
+				while (k < size && is_digit(p[k]) && digits < 4)
+					o[n] = o[n] * 10 + (p[k++] - '0'), digits++;
+				stop[n] = k;
+				if (!digits || digits > 3 || o[n] > 255)
+					break;
+				if (n < 3)
+				{
+					if (k >= size || p[k] != '.')
+						break;
+					k++;
+				}
+			}
+			if (n == 4 && (k >= size || (!is_digit(p[k]) && !(p[k] == '.' && k + 1 < size && is_digit(p[k + 1])))) &&
+				address_public(o))
+			{
+				unsigned long h = mask_hash(p + i, k - i), j, letter = 0;
+				for (j = start[2]; j < stop[3]; j++)
+					if (p[j] != '.')
+						p[j] = (unsigned char)('a' + (h >> (5 * (letter++ % 6))) % 26);
+			}
+			i = k > i ? k : i + 1;
+			continue;
+		}
+		i++;
+	}
+}
+
 /* one file's last part (most bytes) into the bundle at *size: 1 when it's in, 0 when it isn't there or there's no
 room for it */
 static int add(struct pick const *p, unsigned char *bundle, unsigned long *size, unsigned char *scratch)
@@ -128,6 +210,9 @@ static int add(struct pick const *p, unsigned char *bundle, unsigned long *size,
 	n = (unsigned long)strlen(p->name);
 	if (n > 4 && !_stricmp(p->name + n - 4, ".ini"))
 		blank_passwords(scratch, kept);
+	if (n > 4 && (!_stricmp(p->name + n - 4, ".txt") || !_stricmp(p->name + n - 4, ".ini") ||
+		!_stricmp(p->name + n - 4, ".log")))
+		mask_addresses(scratch, kept);
 	memset(entry, 0, ENTRY);
 	memcpy(entry, p->name, n < 63 ? n : 63);
 	put32(entry + 64, whole);

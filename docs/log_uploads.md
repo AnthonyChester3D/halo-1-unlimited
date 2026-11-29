@@ -12,7 +12,12 @@ after a crash that's the one that tells; their last 3 MB), `opence.ini` (any `pa
 `opence_release.txt`, `opence_showcase.txt`, `stabbed.txt`, `debug.txt` (its last 1 MB), and `perf\`'s files (the
 sweep's, up to 16, and the newest 8 others, `perf\logs\`'s per-map logs among them; 1 MB each). From the installer's own
 folder: `installer_log.txt`. All of it at most 7 MB packed. No saves, profiles or maps. The logs do hold the maps
-played, profile names and network addresses, and the player is told so.
+played and profile names, and the installer's question says so. Installer 80 masks addresses in every text file before
+it's packed, in place (the same length): a public IPv4 address keeps its first two numbers and its last two become
+letters made from the whole address (the same address, the same letters, so one machine can still be followed through
+a log), a MAC address keeps its maker's half and the rest becomes hex from a hash of it; home and local addresses
+(10., 172.16-31., 192.168., 169.254., 127., 0., 100.64-127.) stay. The game's OPTIONS > SEND LOGS (v1.226) only says
+"Press A to send your logs to the developers."
 
 Developer mode (installer 77, developer.ini `developer = 1`): all of `perf\logs\` (the game's per-map logs, `perf_log =
 1`, v1.218 on; older games' `perf\<map>_<YYYYMMDD-HHMMSS>.csv` count too) goes, newest first, as one more file,
