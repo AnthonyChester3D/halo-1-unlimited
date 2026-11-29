@@ -500,6 +500,12 @@ static struct
 } bots_route;
 
 static void bots_learned_fact(void);   /* (something learned: below) */
+#if defined(HALO_XBOX_TARGET) && defined(OXBOX_SHOWCASE)
+extern int oxbox_setting_showcase_train;   /* (showcase.c: the bot trainer, whose learning is saved every minute) */
+#define BOTS_LEARNED_SAVE_SECONDS (oxbox_setting_showcase_train ? 60 : 180)
+#else
+#define BOTS_LEARNED_SAVE_SECONDS 180
+#endif
 
 struct bots_brain
 {
@@ -2161,7 +2167,7 @@ static void bots_route_update(
 	if (now < bots_route.learned_save_time)
 		bots_route.learned_save_time = now;
 	if ((bots_route.learned_dirty || bots_route.trained_ticks - bots_route.trained_saved >= 60 * BOTS_TICKS_PER_SECOND) &&
-		now - bots_route.learned_save_time >= 180 * BOTS_TICKS_PER_SECOND)
+		now - bots_route.learned_save_time >= BOTS_LEARNED_SAVE_SECONDS * BOTS_TICKS_PER_SECOND)
 	{
 		bots_learned_save();
 		bots_route.learned_save_time = now;

@@ -58,7 +58,7 @@ into the next program's memory) */
 #define TITLE "Halo 1 Unlimited installer"
 /* the installer's version: a package carrying a higher one can update it (tools/mkpackage.py reads it from the mark) */
 #ifndef INSTALLER_VERSION
-#define INSTALLER_VERSION 79
+#define INSTALLER_VERSION 80
 #endif
 __attribute__((used)) static struct
 {
@@ -94,6 +94,8 @@ static char developer_url[512];    /* (its update_url: a test update location, a
 static int developer_unsigned;     /* (its allow_unsigned = 1) */
 static char developer_library[512]; /* (its library_url: a test map library's catalog; allow_unsigned counts for it too) */
 static char developer_logs[512];    /* (its logs_url: where Send logs sends them, for testing) */
+static int developer_autoplay;      /* (installer 80, its autoplay = 1: the game started at once, asking nothing: the bot
+	trainer's consoles, which nobody presses) */
 static int quiet;                  /* (a player's screen runs an operation: its details only in the log: say_in) */
 static char task_title[80];        /* (what that screen says it's doing: heading) */
 static int stepping;               /* (step: a line for the player, shown under the title) */
@@ -6978,7 +6980,7 @@ static void send_logs(struct halo *h, int ask)
 	unsigned long kilobytes;
 	int files, removed, left;
 	if (ask && menu("Send your logs?", "Sends Halo 1 Unlimited's logs to its developers, so they can see what went wrong: what "
-		"the game and this installer did, the maps played, your profile names and your Xbox's network addresses. "
+		"the game and this installer did, the maps played and the profile names in them (internet addresses are hidden). "
 		"Nothing else on your Xbox is sent, and they're deleted after 30 days.", sure, 2, 0) != 0)
 		return;
 	check_wait();                      /* (one connection at a time: the update check's is done) */
@@ -7280,6 +7282,8 @@ static void developer_read(void)
 			text_print(developer_library, sizeof(developer_library), "%s", value);
 		else if (!_stricmp(key, "logs_url"))
 			text_print(developer_logs, sizeof(developer_logs), "%s", value);
+		else if (!_stricmp(key, "autoplay"))
+			developer_autoplay = atoi(value) != 0;
 	}
 	fclose(file);
 	log_file(developer ? "developer.ini: developer = 1" : "developer.ini: no developer = 1");
@@ -7313,8 +7317,8 @@ int main(void)
 		char url[512];
 		update_url(url, sizeof(url)); /* (update_url.txt's allow_unsigned, for the installer the package carries) */
 	}
-	if (!game_logs)
-		offer_installer_update();   /* (asked for the logs, nothing is asked: the next start offers it) */
+	if (!game_logs && !developer_autoplay)
+		offer_installer_update();   /* (asked for the logs, or autoplay: nothing is asked; the next start offers it) */
 	last_install_read();
 	if (last_install[0])
 	{
@@ -7333,6 +7337,15 @@ int main(void)
 		h = player_install();
 		send_logs(h, 0);
 		if (h)
+			launch_halo(h);
+	}
+	if (developer_autoplay && !exists(CONTINUE_PATH))
+	{
+		/* (developer.ini's autoplay: the install started at once, no update check: the bot trainer's consoles) */
+		struct halo *h;
+		log_file("developer.ini: autoplay");
+		find_install();
+		if ((h = player_install()) != NULL)
 			launch_halo(h);
 	}
 	if (exists(CONTINUE_PATH))

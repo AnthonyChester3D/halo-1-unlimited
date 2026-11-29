@@ -1051,10 +1051,9 @@ static char const *const options_updates_help[1] = {
 static char const *const options_installer_values[1] = { "OPEN" };
 static char const *const options_installer_help[1] = {
 	"Press A for the installer: new maps and map\r\npacks, Send logs. Its Play brings you back." };
-/* (what's sent, as the installer's own Send logs says it before it asks: here the row is the asking) */
+/* (Llama: just this; the installer masks internet and network card addresses before it sends, installer 80) */
 static char const *const options_logs_values[1] = { "NOW" };
-static char const *const options_logs_help[1] = {
-	"Press A to send your logs to the developers:\r\nmaps played, profile names, network addresses." };
+static char const *const options_logs_help[1] = { "Press A to send your logs to the developers." };
 
 static void options_rows(struct menu_row *rows)
 {
