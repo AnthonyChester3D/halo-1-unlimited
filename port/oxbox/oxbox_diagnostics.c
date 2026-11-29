@@ -19,6 +19,9 @@
 #include "scenario/scenario.h"
 #include "input/input.h"
 #include "interface/hud_messaging.h"
+#if defined(OXBOX_SHOWCASE)
+#include "oxbox_showcase.h"
+#endif
 
 #include <string.h>
 #include <xtl.h>
@@ -138,7 +141,7 @@ void oxbox_diagnostics_frame(void)
 {
 	static unsigned long second_start, frames;
 	unsigned long now = GetTickCount();
-	struct gamepad_state const *pad = input_has_gamepad(0) ? input_get_gamepad_state(0) : NULL;
+	short pad_index;
 
 	frames++;
 	if (now - second_start >= 1000)
@@ -147,11 +150,22 @@ void oxbox_diagnostics_frame(void)
 		second_start = now;
 		frames = 0;
 	}
-	/* (both sticks in: when the second of them goes down) */
-	if (pad && pad->buttons[_gamepad_binary_button_left_thumb] && pad->buttons[_gamepad_binary_button_right_thumb] &&
-		(pad->buttons[_gamepad_binary_button_left_thumb] == 1 || pad->buttons[_gamepad_binary_button_right_thumb] == 1))
+	/* (both sticks in on any controller (v1.221; was the first only): when the second of them goes down) */
+	for (pad_index = 0; pad_index < MAXIMUM_GAMEPADS; pad_index++)
 	{
-		oxbox_bookmark();
+		struct gamepad_state const *pad = input_has_gamepad(pad_index) ? input_get_gamepad_state(pad_index) : NULL;
+
+		if (pad && pad->buttons[_gamepad_binary_button_left_thumb] && pad->buttons[_gamepad_binary_button_right_thumb] &&
+			(pad->buttons[_gamepad_binary_button_left_thumb] == 1 || pad->buttons[_gamepad_binary_button_right_thumb] == 1))
+		{
+			oxbox_bookmark();
+			break;
+		}
+#if defined(OXBOX_SHOWCASE)
+		/* (v1.221: White, in a perf sweep's run: the map marked for later, its name shown; else nothing) */
+		if (pad && pad->buttons[_gamepad_analog_button_white] == 1 && showcase_mark())
+			break;
+#endif
 	}
 	if (oxbox_setting_log_pools)
 	{

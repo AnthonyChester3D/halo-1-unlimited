@@ -2449,6 +2449,11 @@ goes on once the main menu has had no press for 2 minutes (showcase_idle_millise
 a run, not the night. Back held 3 seconds on any controller (sweep_menu_frame) stops it until the next boot (at the
 main menu: a hold begun in a run is broken by the menu's loading, which a moment up of a second doesn't count).
 
+v1.221: White pressed during a run isn't a press: the run goes on (and is counted), "Marked: <the map's name>" shows
+for 6 seconds, and a line goes in perf\sweep_marks.txt (utc, key, identity, run, bots, name: sweep_mark) for a look
+at the map later (Send logs carries it; the map tracker lists the marked maps). Llama, 2026-11-28: maps that look
+interesting go by in a sweep with no name on screen, and a press to find out cost the run.
+
 v1.134, the scaling runs (perf_sweep_scaling, on by default; never in a res_scale pass): once a map's normal runs all
 have rows, one whose slowest run averaged under SWEEP_SCALE_BELOW_FPS with the graphics chip busy SWEEP_SCALE_GPU% of
 it or more (not one the CPU holds back) plays that run again with the 3D view drawn at 85% (run 4), and when that's
@@ -3477,7 +3482,7 @@ static void sweep_at_menu(
 	if (sweep.halted)
 		return;
 	sweep.at_menu = TRUE;
-	sweep.menu_input = event_manager_time_of_last_event();
+	sweep.menu_input = event_manager_time_of_last_press();
 	sweep_watch_on(SWEEP_MENU_SECONDS);
 }
 
@@ -3528,7 +3533,8 @@ static void sweep_menu_frame(
 	if (error_code != NONE)
 		platform_log("perf sweep: Halo's error %d for the main menu dropped, not shown (%s run %ld): an unattended sweep "
 			"doesn't wait at its dialog", (int)error_code, sweep.key, sweep.run);
-	if (sweep.at_menu && event_manager_time_of_last_event() != sweep.menu_input)
+	/* (v1.221: White isn't a press here: in a run it's the sweep's mark) */
+	if (sweep.at_menu && event_manager_time_of_last_press() != sweep.menu_input)
 	{
 		sweep.at_menu = FALSE;
 		sweep_watch_off();
@@ -3598,6 +3604,57 @@ static unsigned long sweep_identity(
 		identity = (GetFileSize(file, NULL) * 2654435761ul ^ *(unsigned long const *)(header + 0x64)) | 1;
 	CloseHandle(file);
 	return identity;
+}
+
+/* v1.221: White pressed in a sweep's run (showcase.c showcase_mark, "Marked: <name>" on screen): the map
+marked for a look later. A line in perf\sweep_marks.txt (Send logs carries it; the map tracker lists the maps marked):
+the time (UTC), the key, its version (as sweep.csv's identity), the run and its bots (-1 when the mark came after
+the run had ended), the map's name. The run goes on and is counted */
+static void sweep_mark(
+	char const *key,
+	wchar_t const *name)
+{
+	char path[64], text[80];
+	boolean run = sweep.active && !_stricmp(key, sweep.map_key);
+	struct perf_line line;
+	unsigned long put;
+	SYSTEMTIME time;
+	HANDLE file;
+	long k;
+
+	for (k = 0; name && name[k] && k < (long)sizeof(text) - 1; k++)
+		text[k] = name[k] < 32 ? ' ' : name[k] > 255 ? '?' : (char)name[k];
+	text[k] = 0;
+	line.length = 0;
+	GetSystemTime(&time);
+	_snprintf(path, sizeof(path), "%04d-%02d-%02d %02d:%02d:%02d", time.wYear, time.wMonth, time.wDay, time.wHour,
+		time.wMinute, time.wSecond);
+	path[sizeof(path) - 1] = 0;
+	put_text(&line, path); put_comma(&line);
+	sweep_put_text(&line, key); put_comma(&line);
+	sweep_put_hex(&line, run ? sweep.identity : key[0] == '+' ? sweep_identity(key) : 1ul); put_comma(&line);
+	put_signed(&line, run ? sweep.run : -1L); put_comma(&line);
+	put_signed(&line, run ? (long)sweep.bots : -1L); put_comma(&line);
+	sweep_put_text(&line, text);
+	put_char(&line, '\r');
+	put_char(&line, '\n');
+	platform_log("perf sweep: marked %s (%s) for a look later", key, text);
+	sweep_path(path, sizeof(path), "sweep_marks.txt");
+	file = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+	if (file == INVALID_HANDLE_VALUE)
+	{
+		platform_log("perf sweep: %s couldn't be written (error %lu)", path, (unsigned long)GetLastError());
+		return;
+	}
+	if (!GetFileSize(file, NULL))
+	{
+		static char const head[] = "# maps marked in perf sweep runs (White pressed)\r\nutc,key,identity,run,bots,name\r\n";
+
+		WriteFile(file, head, sizeof(head) - 1, &put, NULL);
+	}
+	SetFilePointer(file, 0, NULL, FILE_END);
+	WriteFile(file, line.text, (unsigned long)line.length, &put, NULL);
+	CloseHandle(file);
 }
 
 /* the map at the cursor: its runs, and which have rows */
@@ -5854,6 +5911,7 @@ struct oxbox_perf_hooks *oxbox_perf_start(
 		perf_hooks.sweep_ended = sweep_ended;
 		perf_hooks.sweep_spawn_shots = sweep_spawn_shots;
 		perf_hooks.sweep_fatal = sweep_fatal;
+		perf_hooks.sweep_mark = sweep_mark;
 		perf.quiet = !sweep.detail;
 		platform_log("perf sweep: on: %ld s a run%s", sweep.seconds, perf.quiet ? ", no per-second files" : "");
 	}

@@ -7,7 +7,8 @@ and oxbox_entry.c:
 |---|---|---|
 | `limit: <pool> is full (<max>): first at <map>, BSP n, (x y z), t s` | the first time in a map a game state pool (actors, objects, particles, script threads...) or the sound or texture cache is full | none: runs only when a pool is already full |
 | `limit: <pool> was full N times in that map` | as the next map starts | none |
-| `bookmark N: <map>, BSP n, (x y z), t s, fps, KB free` | both thumbsticks clicked together ("Bookmark N" on the HUD) | a look at two buttons a frame |
+| `bookmark N: <map>, BSP n, (x y z), t s, fps, KB free` | both thumbsticks clicked together on any controller ("Bookmark N" on the HUD) | a look at two buttons a frame |
+| `perf sweep: marked <key> (<name>) for a look later` | White pressed on any controller during a perf sweep's run (v1.221): "Marked: <name>" on screen for 6 s, the run not interrupted, a line in `perf\sweep_marks.txt` (utc, key, identity, run, bots, name) | a look at one button a frame |
 | `checkpoint: ...` | each checkpoint saved, each revert, and maps that save none (they lend that memory to the textures) | none |
 | `crash: exception <code> at <address>`, registers, `crash: stack ...` | a crash (the exception handler around main) | none |
 | `halt: stack ...` | the game halting on an error | none |

@@ -143,6 +143,7 @@ extern int oxbox_setting_perf_sweep;     /* perf_sweep = 1: the perf sweep (oxbo
 #define SHOWCASE_LOBBY_PLAYER_SECONDS 0.2f     /* ... and the watching player added (0.5) */
 #define SHOWCASE_LOBBY_START_SECONDS 0.4f      /* the start: once the bots are in, and no sooner than this (1.0) */
 #define SHOWCASE_LOBBY_LONGEST_SECONDS 5.0f    /* ... or this, bots or not */
+#define SHOWCASE_MARK_SECONDS 6.0f             /* (v1.221) the perf sweep's "Marked: <name>" after White */
 #define SHOWCASE_TITLE_SECONDS 10.0f           /* the title card: the bars and the map's name, from the first shot */
 #define SHOWCASE_TITLE_SLIDE_SECONDS 1.0f      /* the bars sliding in and out (the campaign's letterbox: a second) */
 #define SHOWCASE_TITLE_FADE_SECONDS 1.0f       /* the name fading in and out */
@@ -257,6 +258,8 @@ static struct
 	boolean sweep_stopped;
 	boolean sweep_left_menu;
 	boolean sweep_paused;               /* (a press interrupted it: it goes on after 2 minutes idle) */
+	unsigned long press_time;           /* (v1.221: the last press but White's, event_manager.c) */
+	unsigned long mark_time;            /* (v1.221: White pressed in a run (showcase_mark), 0 none) */
 } showcase;
 
 /* the perf sweep's own code here is in the perf log's XBE section (OXPERF: link.ld's .oxperf_code), loaded only
@@ -1538,6 +1541,8 @@ static SHOWCASE_SWEEP_CODE void showcase_host_solo(
 {
 	showcase.camera_valid = FALSE;
 	showcase.sweep_left_menu = FALSE;
+	showcase.mark_time = 0;
+	showcase_title_read();
 	main_set_difficulty(1);
 	main_set_map_name(showcase.key);
 	game_connection_set(_game_connection_local);
@@ -1580,6 +1585,7 @@ static void showcase_host(
 		players = (short)(showcase.sweep_bots + 1);
 	showcase.bots = (short)(players - 1);
 	bots_showcase(showcase.bots);
+	showcase.mark_time = 0;
 	showcase_title_read();
 #if defined(OXBOX_NET_P2P)
 	/* (not in internet play's server browser) */
@@ -1683,7 +1689,26 @@ static SHOWCASE_SWEEP_CODE void showcase_sweep_leave_solo(
 	cheat.deathless_player = FALSE;
 }
 
+/* v1.221: White pressed in a sweep's run: the map marked (perf\sweep_marks.txt: oxbox_perf.c) and its name shown */
+static SHOWCASE_SWEEP_CODE void showcase_sweep_mark(
+	struct oxbox_perf_hooks *sweep)
+{
+	sweep->sweep_mark(showcase.key, showcase.title);
+	showcase.mark_time = system_milliseconds() | 1;
+}
+
 /* ---------- public code */
+
+boolean showcase_mark(
+	void)
+{
+	struct oxbox_perf_hooks *sweep = showcase_sweep();
+
+	if (!sweep || !sweep->sweep_mark || !showcase.sweep_kind || showcase.state == _showcase_off || !showcase.key[0])
+		return FALSE;
+	showcase_sweep_mark(sweep);
+	return TRUE;
+}
 
 unsigned long showcase_idle_milliseconds(
 	void)
@@ -1738,6 +1763,7 @@ boolean showcase_start(
 	showcase.user_ended = FALSE;
 	showcase.chain = FALSE;
 	showcase.input_time = event_manager_time_of_last_event();
+	showcase.press_time = event_manager_time_of_last_press();
 	showcase.last_time = system_milliseconds();
 	showcase.alpha = 0.0f;
 	ui_stop_main_menu_music();
@@ -1790,6 +1816,7 @@ static void showcase_preview_start(
 	showcase.user_ended = FALSE;
 	showcase.chain = FALSE;
 	showcase.input_time = event_manager_time_of_last_event();
+	showcase.press_time = event_manager_time_of_last_press();
 	showcase.last_time = system_milliseconds();
 	showcase.alpha = 0.0f;
 	ui_stop_main_menu_music();
@@ -1828,8 +1855,12 @@ void showcase_update(
 	{
 		if (event_manager_time_of_last_event() != showcase.input_time)
 		{
+			/* (v1.221: in the perf sweep White isn't a press: it marks the map, showcase_mark) */
+			boolean white = showcase.sweep_kind && event_manager_time_of_last_press() == showcase.press_time;
+
 			showcase.input_time = event_manager_time_of_last_event();
-			if (!showcase.user_ended)
+			showcase.press_time = event_manager_time_of_last_press();
+			if (!showcase.user_ended && !white)
 			{
 				/* (the perf sweep: stopped until the next boot, this run not counted) */
 				if (showcase_sweep())
@@ -2144,6 +2175,78 @@ struct observer_result const *showcase_camera(
 	return &showcase.camera;
 }
 
+/* a line of text where the campaign's chapter titles go (cinematics.c: the HUD's single player font in its default
+title bounds, bottom right), faded by fade */
+static void showcase_text_draw(
+	wchar_t const *text,
+	real fade)
+{
+	short width = (short)halo_screen_width();
+	long font;
+
+	if (fade <= 0.0f || !text[0] || !hud_globals)
+		return;
+	font = hud_globals->messaging.single_player_font.index;
+	if (font == NONE)
+		font = hud_globals->messaging.multi_player_font.index;
+	if (font == NONE)
+		return;
+	{
+		/* (the campaign's light grey, a little shadow) */
+		real_argb_color color = { 1.0f, 0.8f, 0.8f, 0.8f };
+		rectangle2d bounds = hud_globals->defaults.default_title_bounds;
+		short shift;
+
+		if (bounds.x1 <= bounds.x0 || bounds.y1 <= bounds.y0 || bounds.y0 < 240)
+		{
+			bounds.y0 = 425;
+			bounds.x0 = 0;
+			bounds.y1 = 444;
+			bounds.x1 = 597;
+		}
+		/* (kept in its place relative to the screen's sides on a wider screen, as cinematics.c does) */
+		shift = (short)(((bounds.x0 + bounds.x1) / 2) * (width - 640) / 640);
+		bounds.x0 += shift;
+		bounds.x1 += shift;
+		color.alpha = fade > 1.0f ? 1.0f : fade;
+		draw_string_set_draw_mode(font, NONE, 1, 0, &color);
+		draw_string_set_tab_stops(NULL, 0);
+		rasterizer_text_set_shadow_color(((pixel32)(long)(color.alpha * 255.0f) << 24));
+		rasterizer_draw_unicode_string(&bounds, NULL, NULL, 0, text);
+		rasterizer_text_set_shadow_color(0);
+	}
+}
+
+/* v1.221: the perf sweep's run, White pressed (showcase_mark): "Marked: <the map's name>" for
+SHOWCASE_MARK_SECONDS (the run goes on; its few seconds of text cost the drawing well under a millisecond) */
+static SHOWCASE_SWEEP_CODE void showcase_mark_render(
+	void)
+{
+	static wchar_t const marked[] = L"Marked: ";
+	wchar_t text[NUMBEROF(marked) + NUMBEROF(showcase.title)];
+	real seconds;
+	long length;
+
+	if (!showcase.mark_time)
+		return;
+	seconds = (real)(system_milliseconds() - showcase.mark_time) * 0.001f;
+	if (seconds >= SHOWCASE_MARK_SECONDS)
+	{
+		showcase.mark_time = 0;
+		return;
+	}
+	for (length = 0; marked[length]; length++)
+		text[length] = marked[length];
+	{
+		long k;
+
+		for (k = 0; showcase.title[k]; k++)
+			text[length++] = showcase.title[k];
+	}
+	text[length] = 0;
+	showcase_text_draw(text, (SHOWCASE_MARK_SECONDS - seconds) / SHOWCASE_TITLE_FADE_SECONDS);
+}
+
 /* the title card over the map's first seconds: the bars, and the name bottom right (cinematics.c's chapter titles:
 the HUD's single player font in its default title bounds) */
 static void showcase_title_render(
@@ -2153,9 +2256,13 @@ static void showcase_title_render(
 	short width = (short)halo_screen_width();
 	short left = (short)(-(width - 640) / 2), right = (short)(640 + (width - 640) / 2);
 	rectangle2d bar;
-	long font;
 
-	if ((showcase.state != _showcase_playing && showcase.state != _showcase_leaving) || showcase.sweep_kind)
+	if (showcase.sweep_kind)
+	{
+		showcase_mark_render();
+		return;
+	}
+	if (showcase.state != _showcase_playing && showcase.state != _showcase_leaving)
 		return;
 	t = showcase.map_seconds - SHOWCASE_SETTLE_SECONDS;
 	if (t <= 0.0f || t >= SHOWCASE_TITLE_SECONDS + SHOWCASE_TITLE_SLIDE_SECONDS)
@@ -2182,37 +2289,7 @@ static void showcase_title_render(
 		t > SHOWCASE_TITLE_SECONDS - SHOWCASE_TITLE_FADE_SECONDS ?
 			(SHOWCASE_TITLE_SECONDS - t) / SHOWCASE_TITLE_FADE_SECONDS : 1.0f;
 	fade = fade < 0.0f ? 0.0f : fade > 1.0f ? 1.0f : fade;
-	if (fade <= 0.0f || !showcase.title[0] || !hud_globals)
-		return;
-	font = hud_globals->messaging.single_player_font.index;
-	if (font == NONE)
-		font = hud_globals->messaging.multi_player_font.index;
-	if (font == NONE)
-		return;
-	{
-		/* (the campaign's light grey, a little shadow) */
-		real_argb_color color = { 1.0f, 0.8f, 0.8f, 0.8f };
-		rectangle2d bounds = hud_globals->defaults.default_title_bounds;
-		short shift;
-
-		if (bounds.x1 <= bounds.x0 || bounds.y1 <= bounds.y0 || bounds.y0 < 240)
-		{
-			bounds.y0 = 425;
-			bounds.x0 = 0;
-			bounds.y1 = 444;
-			bounds.x1 = 597;
-		}
-		/* (kept in its place relative to the screen's sides on a wider screen, as cinematics.c does) */
-		shift = (short)(((bounds.x0 + bounds.x1) / 2) * (width - 640) / 640);
-		bounds.x0 += shift;
-		bounds.x1 += shift;
-		color.alpha = fade;
-		draw_string_set_draw_mode(font, NONE, 1, 0, &color);
-		draw_string_set_tab_stops(NULL, 0);
-		rasterizer_text_set_shadow_color(((pixel32)(long)(fade * 255.0f) << 24));
-		rasterizer_draw_unicode_string(&bounds, NULL, NULL, 0, showcase.title);
-		rasterizer_text_set_shadow_color(0);
-	}
+	showcase_text_draw(showcase.title, fade);
 }
 
 void showcase_render(
