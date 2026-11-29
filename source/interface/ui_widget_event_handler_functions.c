@@ -2574,6 +2574,16 @@ static boolean netgame_unjoin_player(
 	boolean result = TRUE;
 	void *client = global_network_game_client_get();
 
+#if defined(HALO_XBOX_TARGET)
+	/* oxbox: which press left a lobby (v1.222: Llama's console left PC servers' lobbies a second after joining) */
+	{
+		void platform_log(char const *format, ...);
+
+		if (event)
+			platform_log("lobby: leave by controller %d (event %d, button %d)", (int)event->controller_index,
+				(int)event->type, (int)((unsigned char const *)event)[4] /* (event_manager.h: the button's index) */);
+	}
+#endif
 	if (client)
 	{
 		short state;

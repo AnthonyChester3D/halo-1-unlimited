@@ -3529,7 +3529,14 @@ static void sweep_menu_frame(
 	}
 	if (!sweep.initialized || sweep.halted)
 		return;
-	error_code = ui_widget_oxbox_take_main_menu_error();
+	/* (v1.222: only while nobody's at the controls: a press in the last 2 minutes, the wait after a press interrupted a
+	run (showcase.c), and the error is theirs, shown: a join's refusal had been dropped unseen, Llama's console) */
+	{
+		unsigned long system_milliseconds(void);
+
+		error_code = system_milliseconds() - event_manager_time_of_last_press() < 120000ul ? NONE :
+			ui_widget_oxbox_take_main_menu_error();
+	}
 	if (error_code != NONE)
 		platform_log("perf sweep: Halo's error %d for the main menu dropped, not shown (%s run %ld): an unattended sweep "
 			"doesn't wait at its dialog", (int)error_code, sweep.key, sweep.run);
