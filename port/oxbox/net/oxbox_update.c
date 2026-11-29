@@ -792,11 +792,21 @@ static void masters_ask(int index)
 	free(body);
 }
 
+static void library_fetch(volatile long *stop);
+static int library_fetched_already(void);
+static int library_downloading(void);
+static void library_stop(void);
+static void library_on(void);
+static void library_off(void);
+
 static DWORD NTAPI masters_thread(PVOID parameter)
 {
 	int index;
 
 	(void)parameter;
+	/* (v1.224: the map library's list first, once a load: the masters' PC games on its maps are listed then) */
+	if (!library_fetched_already())
+		library_fetch(&masters.stop);
 	for (index = 0; index < (int)(sizeof(master_servers) / sizeof(master_servers[0])) && !masters.stop; index++)
 		masters_ask(index);
 	masters.running = 0;
@@ -818,6 +828,7 @@ int oxbox_masters_start(int network_version)
 		CloseHandle(masters.thread);
 		masters.thread = NULL;
 	}
+	library_on();
 	masters.network_version = network_version;
 	masters.stop = 0;
 	masters.running = 1;
@@ -830,19 +841,22 @@ int oxbox_masters_start(int network_version)
 	return 1;
 }
 
+/* (a library map's download counts: it holds the one TLS connection, and OXUPD is kept for it) */
 int oxbox_masters_running(void)
 {
-	return masters.running != 0;
+	return masters.running != 0 || library_downloading();
 }
 
 void oxbox_masters_stop(void)
 {
 	masters.stop = 1;
+	library_stop();
 }
 
 /* the thread's handle let go and Mbed TLS's randomness freed (the update check not running), before an unload */
 void oxbox_masters_done(void)
 {
+	library_off();
 	if (masters.thread)
 		CloseHandle(masters.thread);
 	masters.thread = NULL;
@@ -905,3 +919,7 @@ void oxbox_update_check_done(void)
 	if (!masters.running)
 		update.psa_ready = 0;
 }
+
+/* ---------- the map library in ONLINE PLAY (v1.224) */
+
+#include "oxbox_library.inc"
