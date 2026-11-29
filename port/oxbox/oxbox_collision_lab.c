@@ -13,6 +13,7 @@ with the ticks run, the cycles spent in all, and the most costly keys.
 
 int snprintf(char *, unsigned int, char const *, ...);
 void platform_log(char const *, ...);
+void *memset(void *, int, unsigned int);
 long game_time_get(void);
 
 enum { CP_SLOTS = 4096, CP_KINDS = 13, CP_SHOWN = 40 };
@@ -34,6 +35,14 @@ features found in the level; the move through them (cycles, moves); gathers, lea
 in all) */
 unsigned long long oxbox_cp_parts[2][12];
 unsigned long long oxbox_cp_bsp[12];   /* (collision_bsp.c: inside the BSP sphere tests) */
+/* (collisions.c: the objects gathered by type, [0] biped moves [1] the rest: gathered, cycles, those that added a
+feature; collision_fix_pill's parts: calls, cycles, the gather's cycles, features, candidates, their point tests'
+cycles, the nudges' point tests, the nudges' cycles, -, the largest call) */
+unsigned long long oxbox_cp_types[2][16][3];
+unsigned long long oxbox_cp_fix[10];
+#if defined(OXBOX_NEIGHBOUR_CHECK)
+extern unsigned long long oxbox_neighbour_check[4];
+#endif
 int oxbox_cp_in_move;
 static unsigned long long cp_kind_cycles[CP_KINDS], cp_window_start;
 static unsigned long cp_kind_calls[CP_KINDS], cp_lost;
@@ -121,6 +130,40 @@ void oxbox_cp_dump(void)
 				(unsigned long)(b[10] >> 32), (unsigned long)((b[10] >> 16) & 0xFFFF));
 #endif
 		}
+		{
+			static char const *type_names[16] = { "biped", "vehicle", "weapon", "equipment", "garbage", "projectile",
+				"scenery", "machine", "control", "light fixture", "placeholder", "sound scenery", "?", "?", "?", "?" };
+
+			for (k = 0; k < 2; k++)
+			{
+				int at = snprintf(line, sizeof(line), "collision gathered (%s):", k ? "the rest" : "biped moves");
+
+				for (n = 0; n < 16; n++)
+				{
+					unsigned long long *t = oxbox_cp_types[k][n];
+
+					if (t[0] && at < (int)sizeof(line) - 80)
+						at += snprintf(line + at, sizeof(line) - at, " %s %lu (%lu Kc, %lu with features)", type_names[n],
+							(unsigned long)t[0], (unsigned long)(t[1] / 1000), (unsigned long)t[2]);
+				}
+				if (at > 30)
+					platform_log("%s", line);
+			}
+			if (oxbox_cp_fix[0])
+				platform_log("collision fix pill: %lu calls, %lu Kc (largest %lu Kc): the gather %lu Kc (%lu features a call), "
+					"%lu candidates (%lu Kc in their point tests), %lu nudge point tests (%lu Kc)",
+					(unsigned long)oxbox_cp_fix[0], (unsigned long)(oxbox_cp_fix[1] / 1000),
+					(unsigned long)(oxbox_cp_fix[9] / 1000), (unsigned long)(oxbox_cp_fix[2] / 1000),
+					(unsigned long)(oxbox_cp_fix[3] / oxbox_cp_fix[0]), (unsigned long)oxbox_cp_fix[4],
+					(unsigned long)(oxbox_cp_fix[5] / 1000), (unsigned long)oxbox_cp_fix[6],
+					(unsigned long)(oxbox_cp_fix[7] / 1000));
+#if defined(OXBOX_NEIGHBOUR_CHECK)
+			platform_log("collision neighbours check: %lu lists used, %lu objects passed over, %lu of them the test would "
+				"have looked at, %lu lists out of order", (unsigned long)oxbox_neighbour_check[0],
+				(unsigned long)oxbox_neighbour_check[1], (unsigned long)oxbox_neighbour_check[2],
+				(unsigned long)oxbox_neighbour_check[3]);
+#endif
+		}
 		for (n = 0; n < CP_SHOWN; n++)
 		{
 			long best = -1;
@@ -150,6 +193,8 @@ void oxbox_cp_dump(void)
 			oxbox_cp_parts[k][n] = 0;
 	for (n = 0; n < 12; n++)
 		oxbox_cp_bsp[n] = 0;
+	memset(oxbox_cp_types, 0, sizeof(oxbox_cp_types));
+	memset(oxbox_cp_fix, 0, sizeof(oxbox_cp_fix));
 	cp_window_start = __builtin_ia32_rdtsc();
 	cp_ticks_start = ticks;
 }

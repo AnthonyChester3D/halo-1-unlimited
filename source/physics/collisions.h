@@ -152,6 +152,34 @@ short collision_objects_in_sphere(
 	long ignore_object_index,
 	long *object_indices,
 	short maximum_count);
+
+/* oxbox (v1.225): a physics object's neighbours, kept for the tests of its mass points in one physics step
+(physics.c): each cluster's collideable objects in their order, less the ones out of a sphere's reach around them
+all. See collisions.c's collision_neighbours_in_cluster. */
+enum
+{
+	COLLISION_NEIGHBOUR_CLUSTERS = 16,
+	COLLISION_NEIGHBOUR_OBJECTS = 128
+};
+
+struct collision_neighbours
+{
+	real_point3d center;
+	real radius;
+	real reach;
+	short cluster_count;
+	short object_count;
+	short clusters[COLLISION_NEIGHBOUR_CLUSTERS];
+	short first[COLLISION_NEIGHBOUR_CLUSTERS + 1];
+	long objects[COLLISION_NEIGHBOUR_OBJECTS];
+};
+
+void collision_neighbours_begin(
+	struct collision_neighbours *neighbours,
+	real_point3d const *center,
+	real radius);
+void collision_neighbours_end(
+	struct collision_neighbours *neighbours);
 #endif
 boolean collision_fix_pill(
 	unsigned long flags,
