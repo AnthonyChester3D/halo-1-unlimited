@@ -4536,9 +4536,15 @@ static void sweep_fatal(
 	/* (v1.199: so the next boot writes it "crashed": a run cut short without this was the console switched off) */
 	if (sweep.active)
 		sweep_marker(3);
-	platform_log("perf sweep: the game stopped (%s) in %s run %ld: restarting H1U", why, sweep.key, sweep.run);
+	/* (v1.224: a crash while someone played between runs isn't the last run's: Llama's Crash Site crash was logged as
+	the interrupted Dogs of War run's) */
+	if (sweep.active)
+		platform_log("perf sweep: the game stopped (%s) in %s run %ld: restarting H1U", why, sweep.key, sweep.run);
+	else
+		platform_log("perf sweep: the game stopped (%s), not in a sweep run: restarting H1U", why);
 	oxbox_log_flush();
-	sweep_save_log(!strcmp(why, "crash") ? ", crashed" : ", halted");
+	sweep_save_log(sweep.active ? !strcmp(why, "crash") ? ", crashed" : ", halted" :
+		!strcmp(why, "crash") ? " (the last run), then a crash outside the sweep" : " (the last run), then a halt outside the sweep");
 	sweep_restart();
 	platform_log("perf sweep: couldn't restart H1U after the %s", why);
 	oxbox_log_flush();

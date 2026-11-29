@@ -743,6 +743,29 @@ static boolean recorded_animation_play_internal(
 						&thread->event_stream,
 						animation->unit_control_data_version,
 						(byte const *)animation->event_stream.address + animation->event_stream.size);
+#if defined(OXBOX_WEAPON_SLOT_CHECK)
+					{
+						void platform_log(char const *format, ...);
+						byte const *bytes = (byte const *)animation->event_stream.address;
+
+						platform_log("recorded animation %s: version %d, unit control version %d, %ld bytes, %ld ticks: "
+							"weapon %d grenade %d zoom %d; stream starts %02x %02x %02x %02x %02x %02x %02x %02x",
+							animation->name, animation->version, animation->unit_control_data_version,
+							animation->event_stream.size, (long)animation->length_in_ticks,
+							(int)thread->controller.weapon_index, (int)thread->controller.grenade_index,
+							(int)thread->controller.zoom_level, bytes[0], bytes[1], bytes[2], bytes[3], bytes[4],
+							bytes[5], bytes[6], bytes[7]);
+						{
+							char hex[3 * 80 + 1];
+							long at;
+
+							for (at = 0; at < 80 && at < animation->event_stream.size; at++)
+								_snprintf(hex + 3 * at, 4, "%02x ", bytes[at]);
+							hex[3 * at] = 0;
+							platform_log("recorded animation %s bytes: %s", animation->name, hex);
+						}
+					}
+#endif
 
 					unit_set_actively_controlled(unit_index, TRUE);
 					SET_FLAG(

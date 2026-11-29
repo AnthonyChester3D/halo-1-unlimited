@@ -5496,10 +5496,51 @@ void scripting_set_magic_base_seat(
 	return;
 }
 
+#if defined(OXBOX_WEAPON_SLOT_CHECK)
+/* lab: a unit's weapon slots out of their range, or holding something that isn't an object (Llama's console,
+v1.221: +Crash Site/CRASH SITE crashed in unit_update reading weapon 0x41a54b2d, a float) */
+static void weapon_slot_check(
+	long unit_index,
+	char const *where,
+	void *caller)
+{
+	void platform_log(char const *format, ...);
+	static long said;
+	struct unit_datum *unit = unit_get(unit_index);
+	short desired = unit->unit.desired_weapon_index;
+	short current = unit->unit.current_weapon_index;
+	unsigned long bad = 0;
+	long index;
+
+	if (desired != NONE && (desired < 0 || desired >= MAXIMUM_WEAPONS_PER_UNIT))
+		bad |= 1;
+	if (current != NONE && (current < 0 || current >= MAXIMUM_WEAPONS_PER_UNIT))
+		bad |= 2;
+	for (index = 0; index < MAXIMUM_WEAPONS_PER_UNIT; index++)
+	{
+		long weapon = unit->unit.weapon_object_indices[index];
+
+		if (weapon != NONE && !datum_try_and_get(object_header_data, weapon))
+			bad |= 4 << index;
+	}
+	if (!bad || said >= 40)
+		return;
+	said++;
+	platform_log("weapon slots: %s (from %p): unit %08lx %s player %ld: desired %d current %d weapons %08lx %08lx %08lx "
+		"%08lx bad %lx", where, caller, unit_index, tag_get_name(unit->definition_index),
+		unit->unit.player_index, (int)desired, (int)current, unit->unit.weapon_object_indices[0],
+		unit->unit.weapon_object_indices[1], unit->unit.weapon_object_indices[2], unit->unit.weapon_object_indices[3],
+		bad);
+}
+#endif
+
 boolean unit_update(
 	long unit_index)
 {
 	struct unit_datum *unit = unit_get(unit_index);
+#if defined(OXBOX_WEAPON_SLOT_CHECK)
+	weapon_slot_check(unit_index, "update", __builtin_return_address(0));
+#endif
 	struct unit_definition *unit_definition = unit_definition_get(unit->definition_index);
 	boolean used_time = FALSE;
 	boolean jetpack_cheat_active = FALSE;
@@ -11849,6 +11890,19 @@ void unit_control(
 	unit->unit.aiming_speed = control_data->aiming_speed;
 	if (control_data->weapon_index!=NONE)
 	{
+#if defined(OXBOX_WEAPON_SLOT_CHECK)
+		static long control_said;
+
+		if ((control_data->weapon_index < 0 || control_data->weapon_index >= MAXIMUM_WEAPONS_PER_UNIT) &&
+			control_said++ < 20)
+		{
+			void platform_log(char const *format, ...);
+
+			platform_log("weapon slots: control (from %p): unit %08lx %s gets weapon %d",
+				__builtin_return_address(0), unit_index, tag_get_name(unit->definition_index),
+				(int)control_data->weapon_index);
+		}
+#endif
 		unit->unit.desired_weapon_index = control_data->weapon_index;
 	}
 	if (control_data->grenade_index!=NONE)
