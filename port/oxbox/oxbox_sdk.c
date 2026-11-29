@@ -1193,6 +1193,8 @@ unload:
 #endif
 }
 
+char const *oxbox_launch_data;   /* (v1.226: a request for the title started, in its launch data: oxbox_menus.c's SEND LOGS) */
+
 /* starts the updater, this folder's updater\\default.xbe, with its own folder as its D:, the way a dashboard starts a
 title ("\\Device\\...\\Halo\\updater;default.xbe" in the launch data page, then a quick reboot). XLaunchNewImage
 ("D:\\updater\\default.xbe") gave it this game's D:, the Halo folder, so it worked on the game's files as its own. Returns
@@ -1231,6 +1233,8 @@ void oxbox_launch_title(char const *launch)
 	*(unsigned long *)(page + 4) = *(const unsigned long *)(certificate + 8);   /* (the title id: LDT_TITLE, 0) */
 	if (halo_linux_snprintf((char *)page + 8, 520, launch ? "%s" : "%s\\updater;default.xbe", launch ? launch : folder) >= 520)
 		return;
+	if (oxbox_launch_data)
+		halo_linux_snprintf((char *)page + 0x400, 64, "%s", oxbox_launch_data);   /* (LaunchData: after the 1 KB header) */
 	platform_log("starting %s", (char *)page + 8);
 	{
 		void oxbox_quiesce_devices(void);   /* (oxbox_entry.c: the network card and USB stopped writing, v1.171) */
