@@ -24,6 +24,11 @@ void screen_clear(void);
 int screen_text(int row, int column, unsigned long colour, char const *format, ...);
 /* a row's background (the selection bar), and its text cleared */
 void screen_row(int row, unsigned long background);
+/* a picture (width x height pixels, 0x00RRGGBB) over the text from (row, column)'s top left, up from the next
+screen_show until screen_clear or screen_picture(..., NULL) */
+void screen_picture(int row, int column, int width, int height, unsigned long const *pixels);
+/* a span of a row's cells given a background (a selection bar on part of a row), their text kept */
+void screen_shade(int row, int column, int width, unsigned long background);
 /* draws what changed */
 void screen_show(void);
 /* the spinner in the bottom right corner, which moves on its own (a thread) while the installer works: on, or off

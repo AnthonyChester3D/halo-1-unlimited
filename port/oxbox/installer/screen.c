@@ -44,6 +44,35 @@ static int in_spinner(int row, int column)
 	return spinner_running && row >= SPIN_TOP && column >= SPIN_LEFT;
 }
 
+/* a picture over the text (screen_picture): the cells it covers aren't drawn while it's up; wanted: what the screen
+should show at the next screen_show, shown: what it shows now */
+#define PICTURE_MOST (320 * 240)
+static unsigned long picture_pixels[PICTURE_MOST];
+static int picture_wanted, picture_shown, picture_dirty;
+static int picture_x, picture_y, picture_w, picture_h;              /* (in pixels, from the text's top left) */
+static int shown_x, shown_y, shown_w, shown_h;
+
+static int covers(int x, int y, int w, int h, int row, int column)
+{
+	int cx = column * cell_width, cy = row * 16;
+	return cx < x + w && cx + cell_width > x && cy < y + h && cy + 16 > y;
+}
+
+void screen_picture(int row, int column, int width, int height, unsigned long const *pixels)
+{
+	if (!pixels || width <= 0 || height <= 0 || (long)width * height > PICTURE_MOST)
+	{
+		picture_wanted = 0;
+		return;
+	}
+	memcpy(picture_pixels, pixels, (size_t)width * height * 4);
+	picture_x = column * cell_width;
+	picture_y = row * 16;
+	picture_w = width;
+	picture_h = height;
+	picture_wanted = picture_dirty = 1;
+}
+
 void screen_init(void)
 {
 	XVideoSetMode(640, 480, 32, REFRESH_DEFAULT);
@@ -56,6 +85,7 @@ void screen_init(void)
 void screen_clear(void)
 {
 	int r, c;
+	picture_wanted = 0;                /* (a screen that wants one puts it up again: screen_picture) */
 	for (r = 0; r < SCREEN_ROWS; r++)
 	{
 		row_background[r] = COLOUR_BLACK;
@@ -102,6 +132,16 @@ int screen_text(int row, int column, unsigned long colour, char const *format, .
 	return column;
 }
 
+void screen_shade(int row, int column, int width, unsigned long background)
+{
+	int c;
+	if (row < 0 || row >= SCREEN_ROWS)
+		return;
+	for (c = column; c < column + width && c < SCREEN_COLUMNS; c++)
+		if (c >= 0)
+			wanted[row][c].background = background;
+}
+
 static void draw_cell(unsigned char *fb, int row, int column, struct cell const *cell)
 {
 	unsigned char const *glyph = font + cell->c * 16;
@@ -125,12 +165,24 @@ void screen_show(void)
 {
 	unsigned char *fb = XVideoGetFB();
 	int r, c;
+	/* (the cells an old picture covered drawn again; a moved one counts as gone and back) */
+	if (picture_shown && (!picture_wanted || shown_x != picture_x || shown_y != picture_y || shown_w != picture_w ||
+		shown_h != picture_h))
+	{
+		for (r = 0; r < SCREEN_ROWS; r++)
+			for (c = 0; c < SCREEN_COLUMNS; c++)
+				if (covers(shown_x, shown_y, shown_w, shown_h, r, c))
+					memset(&shown[r][c], 0, sizeof(shown[r][c]));
+		picture_shown = 0;
+	}
 	for (r = 0; r < SCREEN_ROWS; r++)
 	{
 		for (c = 0; c < SCREEN_COLUMNS; c++)
 		{
 			struct cell *w = &wanted[r][c], *s = &shown[r][c];
 			if (in_spinner(r, c))
+				continue;
+			if (picture_wanted && covers(picture_x, picture_y, picture_w, picture_h, r, c))
 				continue;
 			if (w->c != s->c || w->colour != s->colour || w->background != s->background ||
 				(!s->c && !s->colour && !s->background))
@@ -139,6 +191,21 @@ void screen_show(void)
 				*s = *w;
 			}
 		}
+	}
+	if (picture_wanted && (picture_dirty || !picture_shown))
+	{
+		int y;
+		for (y = 0; y < picture_h; y++)
+		{
+			int sy = TOP + picture_y + y;
+			if (sy < 0 || sy >= 480)
+				continue;
+			memcpy((unsigned long *)fb + sy * 640 + left + picture_x, picture_pixels + y * picture_w,
+				(size_t)picture_w * 4);
+		}
+		picture_shown = 1;
+		picture_dirty = 0;
+		shown_x = picture_x, shown_y = picture_y, shown_w = picture_w, shown_h = picture_h;
 	}
 	XVideoFlushFB();
 }

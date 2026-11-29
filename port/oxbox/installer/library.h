@@ -24,8 +24,26 @@ enum
 	LIBRARY_INSTALLED, /* this one, from the library */
 	LIBRARY_UPDATE,    /* an older one of it, from the library */
 	LIBRARY_OTHER,     /* a copy of it put in maps\<item>\ by hand (or a pack's folder not from the library) */
-	LIBRARY_SWAP       /* its folder holds the library's other version of it (another group's) */
+	LIBRARY_SWAP,      /* its folder holds the library's other version of it (another group's) */
+	LIBRARY_PARTIAL    /* (format 2) a pack some of whose maps are on this Xbox, not all */
 };
+
+/* (format 2) what an item plays as: its "play:" line */
+enum
+{
+	LIBRARY_PLAY_UNKNOWN,
+	LIBRARY_PLAY_MULTIPLAYER,
+	LIBRARY_PLAY_CAMPAIGN
+};
+
+/* (format 2) the library's catalog for installer 78 and the game: catalog2.oxlb beside catalog.oxlb */
+#define LIBRARY_CATALOG2 "catalog2.oxlb"
+
+/* (format 2) a pack's own mark in maps\<pack>\: its shared part from the library ("sha256: <its zip's>") */
+#define LIBRARY_PACK_MARK "library_pack.oxl"
+
+/* (format 2) the pictures file: "OXLP", u32 1, u32 count, then each item's picture (a map's preview.bin, 256x128 DXT1) */
+#define LIBRARY_PICTURE_SIZE 16384
 
 struct library_item
 {
@@ -37,6 +55,21 @@ struct library_item
 	int pack;                /* ("kind: pack": a whole pack, in maps\<item>\; else a map, in maps\Library\<item>\) */
 	unsigned char sha256[32];
 	int state;               /* (library_states) */
+	/* (format 2; a pack's file, size, unpacked and sha256 are its shared part's: its "shared:" line) */
+	char pack_of[32];        /* "pack:": the pack this map is one of: it goes in maps\<pack_of>\<item>\ */
+	int play;                /* LIBRARY_PLAY_* */
+	char players[16], gametypes[64], genres[64], added[12];
+	int pick;                /* one of H1U's Picks */
+	unsigned long popular;   /* player-hours online, in tenths (0: not seen) */
+	long picture;            /* its picture in the pictures file, -1 none */
+	int has_identity;
+	unsigned long identity[3];   /* its .map's size, CRC-32 of its first 64 KiB and of its last 64 KiB */
+	char shared_file[2][48];     /* a pack's .shared files' names */
+	int shared_files;
+	int pack_index;          /* (a pack's map: its pack's item, -1 none) */
+	int members, members_in; /* (a pack: its maps, and how many of them are on this Xbox: library_states) */
+	int shared_in;           /* (a pack: its shared part on this Xbox: library_states) */
+	int marked;              /* (the player's mark: main.c) */
 };
 
 struct library
@@ -46,6 +79,10 @@ struct library
 	struct library_item *items;
 	char base[512];          /* the catalog's address up to its last '/' */
 	char signer[32];         /* the key that signed it ("" : not signed, used because allow_unsigned) */
+	int format;              /* 1 or 2 */
+	char pictures_file[200]; /* (format 2) the pictures file, its size and SHA-256 ("" none) */
+	unsigned long pictures_size;
+	unsigned char pictures_sha256[32];
 };
 
 /* whether the installer has the library's key (library_keys.txt): the Map Library is on the main menu then (else only
@@ -58,7 +95,8 @@ isn't a list this can use (not signed by the library's key, damaged, a newer kin
 int library_fetch(char const *url, int allow_unsigned, struct library *library, char *error);
 void library_free(struct library *library);
 
-/* where an item goes: maps\Library\<item> (a map), maps\<item> (a pack) */
+/* where an item goes: maps\Library\<item> (a map), maps\<pack_of>\<item> (a pack's map, format 2), maps\<item> (a
+pack: format 1's whole pack, format 2's shared part) */
 void library_folder(struct library_item const *item, char const *maps, char *folder, int size);
 
 /* the library's maps put where they go now: ones downloaded before (installer 62, in maps\<item>\ with the mark) moved
@@ -73,6 +111,17 @@ maps\<item>\ by hand is deleted once it's in), checked as it comes; 0 when it's 
 else why not in error (256 bytes). A power cut leaves only .hmp_ names, which the game skips (library_tidy) */
 int library_get(struct library const *library, struct library_item const *item, char const *maps,
 	struct download_report const *report, char *error);
+
+/* (format 2) the pictures file at cache (the install's updater\library_pictures.bin): downloaded when it isn't the
+catalog's; 0 when it's there */
+int library_pictures(struct library const *library, char const *cache, struct download_report const *report,
+	char *error);
+
+/* (format 2) an item's picture (LIBRARY_PICTURE_SIZE bytes) from the pictures file at cache; 0 when read */
+int library_picture(char const *cache, struct library_item const *item, unsigned char *out);
+
+/* a .map's identity (size, CRC-32 of its first and last 64 KiB) for the first .map in folder; 0 when there's none */
+int library_map_identity(char const *folder, unsigned long *identity);
 
 /* an item's folder deleted (the map off this Xbox) */
 int library_remove(struct library_item const *item, char const *maps, char *error);
