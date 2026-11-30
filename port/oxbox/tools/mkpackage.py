@@ -3,6 +3,7 @@ player's own retail Halo XBE, with none of Microsoft's code or Halo's art in it.
 
 Usage: python3 port/oxbox/tools/mkpackage.py out.oxpk "name" RETAIL.xbe BUILD.xbe [RETAIL2.xbe BUILD2.xbe ...]
            [--release N] [--network N] [--build N] [--notes "text"] [--installer INSTALLER.xbe] [--showcase DIR]
+           [--bots DIR]
 
 (--release: the release's number, which goes up by one each release (0, the default: a test); --network: the
 network version its online play speaks; --notes: a line about it; --installer: the installer's XBE
@@ -31,7 +32,8 @@ The format (little-endian), read by port/oxbox/installer/package.c:
             in older packages; a test update location's packages are newer when their build is, at the same release)
     the manifest: "key: value" lines (ASCII): name, release, network, date, notes, makes (the retail XBEs), and with
         an installer: "installer" (its version), "installer size", "installer sha256" (hex); with showcase files:
-        "showcase files" (how many), "showcase size" (their section's bytes)
+        "showcase files" (how many), "showcase size" (their section's bytes); with bot files (--bots, installer 82):
+        "bots files", "bots size"
     the body (zlib)
     then, if it's signed: "OXSG", u32 count, and for each signature: the key's id (the first 8 bytes of the SHA-256 of
         its public key), and an Ed25519 signature of "Halo 1 Unlimited package, signed\n" + the header + the manifest
@@ -44,6 +46,9 @@ The format (little-endian), read by port/oxbox/installer/package.c:
             u32 offset of its steps in the body, u32 their size
             its name (32 bytes, ASCII, NUL-padded)
         the steps, then the pool
+        then the stock maps' bot files, if it carries them ("bots size" bytes, just before the showcase files: the same
+        form as theirs; the installer writes them as maps\\bots\\<name>.txt by the showcase files' rules; older
+        installers find the showcase files from the body's end and never see these)
         then the showcase files, if it carries them ("showcase size" bytes, just before the installer, or the body's
         last): u32 how many, and for each: its name (32 bytes, ASCII, NUL-padded: letters, digits, _ - and one .txt),
         u32 its size, its bytes
@@ -272,7 +277,7 @@ def retail_name(retail):
 
 
 def showcase_section(folder):
-    """the stock maps' showcase files (folder/*.txt): the body's section for them, and how many"""
+    """the stock maps' showcase (or bot) files (folder/*.txt): the body's section for them, and how many"""
     import os
     names = sorted(n for n in os.listdir(folder) if n.lower().endswith('.txt'))
     section = bytearray(struct.pack('<I', len(names)))
@@ -307,6 +312,7 @@ def main():
     parser.add_argument('--notes', default='')
     parser.add_argument('--installer')
     parser.add_argument('--showcase')
+    parser.add_argument('--bots')
     args = parser.parse_args()
     if len(args.xbes) % 2:
         sys.exit(__doc__)
@@ -337,6 +343,9 @@ def main():
         body += e
     assert len(body) == pool_at
     body += pool
+    bots = showcase_section(args.bots) if args.bots else None
+    if bots:
+        body += bots[1]
     showcase = showcase_section(args.showcase) if args.showcase else None
     if showcase:
         body += showcase[1]
@@ -355,6 +364,8 @@ def main():
         ', '.join(retail_name(r) for r, _, _ in made))
     if showcase:
         manifest += 'showcase files: %d\nshowcase size: %d\n' % (showcase[0], len(showcase[1]))
+    if bots:
+        manifest += 'bots files: %d\nbots size: %d\n' % (bots[0], len(bots[1]))
     if installer:
         manifest += 'installer: %d\ninstaller size: %d\ninstaller sha256: %s\n' % (
             installer_version(installer), len(installer), hashlib.sha256(installer).hexdigest())
@@ -377,6 +388,8 @@ def main():
             '%s %d bytes (%d runs)' % (names[k], v[1], v[0]) for k, v in sorted(counts.items()))))
     if showcase:
         print('showcase files: %d, %d bytes' % (showcase[0], len(showcase[1])))
+    if bots:
+        print('bot files: %d, %d bytes' % (bots[0], len(bots[1])))
     if installer:
         print('the installer, version %d: %d bytes' % (installer_version(installer), len(installer)))
     print('%s: %d bytes (body %d, its pool %d), release %d, not signed' % (

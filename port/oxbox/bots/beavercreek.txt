@@ -1,0 +1,116 @@
+# Halo 1 Unlimited bot waypoints for beavercreek, made by Halo Map Porter.
+# The game reads it from maps\bots\beavercreek.txt (a stock map) or bots.txt in a folder map's folder.
+# 20 waypoints the porter adds, 79 placed by hand, 2 ladders.
+
+# Waypoints the porter adds (ramps, narrow ways, open floor, where the search needs them)
+node -2.56 19.25 -0.22
+node 14.44 9.75 -0.83
+node 5.44 13.75 1.50
+node 14.44 22.25 -0.97
+node -3.06 13.75 1.50
+node 14.94 4.25 -1.01
+node 29.94 12.75 2.49
+node -0.06 13.75 2.49
+node 2.44 13.75 1.40
+node 13.44 20.75 -0.79
+node -4.56 8.75 -0.22
+node -1.06 11.75 2.49
+node 26.44 13.75 1.40
+node -2.56 17.25 1.78
+node 6.94 18.25 -0.22
+node 27.94 15.25 2.49
+node 27.94 12.75 2.49
+node 18.94 18.25 -0.22
+node 29.94 15.25 2.49
+node 13.94 17.75 -0.89
+
+# Waypoints placed by hand in the Level window
+node 31.65 19.12 -0.22
+node 30.32 20.41 -0.22
+node 26.98 20.28 -0.22
+node 25.62 17.73 0.68
+node 26.60 17.28 1.40
+node 25.69 16.68 1.40
+node 24.96 16.92 2.06
+node 27.24 16.91 2.49
+node 30.17 17.07 2.49
+node 27.36 10.53 2.49
+node 26.26 10.54 1.40
+node 25.21 10.66 2.06
+node 22.54 10.60 2.06
+node 24.55 11.85 2.06
+node 24.63 13.95 2.06
+node 24.45 16.02 2.06
+node 22.79 15.83 2.06
+node 22.40 17.24 2.06
+node 17.97 5.24 3.55
+node 2.68 9.33 0.79
+node 1.81 10.45 1.40
+node 1.90 17.14 1.40
+node -0.93 17.01 2.49
+node -0.71 10.03 2.49
+node 5.60 10.24 1.80
+node 6.22 12.38 1.80
+node 6.21 15.19 1.80
+node 6.27 16.49 1.80
+node 5.21 17.15 1.80
+node 3.03 15.60 -0.71
+node 3.09 12.57 -1.05
+node 3.12 11.67 -0.54
+node -1.01 10.55 -0.15
+node -0.96 11.70 0.36
+node -0.93 12.79 0.84
+node -1.00 17.15 -0.15
+node -1.03 16.00 0.20
+node -0.94 14.94 0.84
+node 5.86 11.20 -1.36
+node 9.63 11.25 -0.35
+node 9.77 9.47 -0.22
+node 5.82 16.44 -1.36
+node 3.57 18.95 -0.68
+node 3.55 20.22 -0.22
+node -4.50 19.69 -0.22
+node -2.20 21.87 -0.22
+node 11.62 9.59 -0.22
+node 12.66 10.34 0.92
+node 12.96 11.14 1.58
+node 13.50 12.12 2.50
+node 14.02 13.23 3.37
+node 14.49 14.22 4.20
+node 15.03 15.64 4.94
+node 15.90 17.25 5.05
+node 15.16 19.99 3.93
+node 16.03 19.78 4.60
+node 10.91 22.22 2.93
+node 11.05 20.43 -0.22
+node 6.14 21.23 -0.22
+node 7.99 16.94 -0.22
+node 8.89 19.87 -0.22
+node 9.35 14.43 -0.22
+node 9.45 16.59 -0.22
+node 29.10 15.03 0.84
+node 29.04 16.36 -0.15
+node 29.04 12.69 0.84
+node 28.99 11.70 0.21
+node 24.80 15.66 -0.68
+node 24.78 11.73 -0.58
+node 22.03 16.48 -1.36
+node 23.21 13.84 -1.36
+node 22.18 11.07 -1.36
+node 24.59 9.13 -0.97
+node 24.55 7.41 -0.22
+node 21.78 4.50 -0.22
+node 30.59 7.19 -0.22
+node 32.74 9.86 -0.22
+node 30.35 10.27 2.49
+node 9.72 12.81 -0.22
+
+# Ladders: foot and top nodes, then the climb (and the way down)
+node 17.91 6.97 -0.22
+node 17.91 5.47 3.55
+node 10.95 20.35 -0.22
+node 10.95 21.85 2.93
+ladder 17.91 6.97 -0.22 17.91 5.47 3.55 0.00 -1.00
+link 17.91 5.47 3.55 17.91 6.97 -0.22 c
+ladder 10.95 20.35 -0.22 10.95 21.85 2.93 0.00 1.00
+link 10.95 21.85 2.93 10.95 20.35 -0.22 c
