@@ -1819,6 +1819,17 @@ static void network_game_server_list(
 	/* (oxbox: whether it's told for an Xbox's: the listing's stamp) */
 	oxbox_server_xbox_joinable();
 #endif
+#if !defined(HALO_XBOX_TARGET)
+	/* (oxbox: an MCC linked game is listed as its MCC map, for PCs: port/linux/game/linked_maps.c) */
+	{
+		extern char const *linked_map_listed_name(char const *map_name);
+
+		p2p_set_game_listing(name, tag_name_strip_path(linked_map_listed_name(game->map.name)), gametype,
+			game->variant.game_engine_index, game_modes_kind(&game->variant, &game->variant_options), open,
+			in_progress, game->variant.universal_variant.teams);
+		return;
+	}
+#endif
 	p2p_set_game_listing(name, tag_name_strip_path(game->map.name), gametype, game->variant.game_engine_index,
 		game_modes_kind(&game->variant, &game->variant_options), open, in_progress,
 		game->variant.universal_variant.teams);

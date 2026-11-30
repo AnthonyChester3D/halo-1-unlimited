@@ -764,9 +764,17 @@ boolean linked_map_active(void)
 	return linked_maps.active;
 }
 
+/* (a Custom Edition link's alone: an MCC link's game is on the Xbox map itself, which its settings and advertisement
+name in full; the advertisement's linked key has 18 bytes) */
 char const *linked_map_key(void)
 {
-	return linked_maps.active ? linked_maps.key : NULL;
+	return linked_maps.active && linked_maps.kind != _link_kind_mcc ? linked_maps.key : NULL;
+}
+
+/* the map a game's listing names for PCs: an MCC link's MCC map, else the game's own */
+char const *linked_map_listed_name(char const *map_name)
+{
+	return linked_maps.active && linked_maps.kind == _link_kind_mcc ? linked_maps.mcc_name : map_name;
 }
 
 unsigned long linked_map_version(void)
