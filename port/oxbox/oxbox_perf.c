@@ -2656,6 +2656,7 @@ static struct
 	__int64 back_since, back_seen;              /* (Back held since then, last seen down: 3 seconds stop it till the next boot) */
 	long scale;                                 /* (opence.ini res_scale, 1-99: a scaled pass; 0 the normal one) */
 	long pass;                                  /* (opence.ini perf_sweep_pass, 1-99: a pass of its own; 0 the normal one) */
+	boolean ffa;                                /* (opence.ini perf_sweep_ffa: a pass of its own plays free-for-all Slayer) */
 	long lod_rounds;                            /* (v1.201 perf_sweep_lod: the pass played again at each SWEEP_LOD_VALUES) */
 	long base_pass;                             /* (... the first round's pass; each round the next number) */
 	long base_lod;                              /* (... opence.ini's lod_widescreen, put back after) */
@@ -6021,6 +6022,8 @@ static void read_settings(
 			sweep.scaling = value != 0;
 		else if (!strcmp(name, "perf_sweep_pass"))
 			sweep.pass = value >= 1 && value <= 99 ? value : 0;
+		else if (!strcmp(name, "perf_sweep_ffa"))
+			sweep.ffa = value != 0;
 		else if (!strcmp(name, "perf_sweep_lod"))
 			sweep.lod_rounds = value != 0;
 		else if (!strcmp(name, "perf_sweep_redo"))
@@ -6091,6 +6094,12 @@ struct oxbox_perf_hooks *oxbox_perf_start(
 		perf_hooks.sweep_fatal = sweep_fatal;
 		perf_hooks.sweep_mark = sweep_mark;
 		perf_hooks.screenshot = sweep_screenshot;
+		/* (v1.237: only a pass of its own: the master table's rows stay the showcase's game types) */
+		if (sweep.ffa && sweep.pass)
+		{
+			perf_hooks.sweep_variant = "slayer";
+			platform_log("perf sweep: pass %ld plays free-for-all Slayer (perf_sweep_ffa)", sweep.pass);
+		}
 		perf.quiet = !sweep.detail;
 		platform_log("perf sweep: on: %ld s a run%s", sweep.seconds, perf.quiet ? ", no per-second files" : "");
 	}

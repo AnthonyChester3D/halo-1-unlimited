@@ -77,6 +77,10 @@ struct oxbox_perf_hooks
 	/* (v1.230) Black pressed in a sweep's run: the frame about to be shown saved as perf\shots\<map>_<time>.bmp, from
 	main_present_frame before it's presented (FALSE: not saved) */
 	boolean (*screenshot)(char const *key);
+	/* (v1.237) the game type a multiplayer run plays, as game_engine_get_variant_by_name names it (opence.ini
+	perf_sweep_ffa = 1 in a pass of its own: "slayer", free for all, Llama's way to about double the fighting);
+	NULL: the showcase's own choice */
+	char const *sweep_variant;
 };
 
 /* a map load's steps, each the end of one (game.c, cache_files.c, scenario.c): the copies into the cache (a map, its
