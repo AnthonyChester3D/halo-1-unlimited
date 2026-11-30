@@ -421,7 +421,7 @@ static void camera_track_splut(
 		if (!short_track_reported)
 		{
 			error(_error_silent,
-				"following camera: a camera track has %ld control points, and the curve wants four, so the camera uses the points it has",
+				"following camera: a track of %ld control points (the curve wants 4): it uses those",
 				control_point_count);
 			short_track_reported = TRUE;
 		}

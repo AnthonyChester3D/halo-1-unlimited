@@ -286,6 +286,7 @@ static struct
 	__int64 last_frame_end;
 	struct perf_counters frame_start;
 	boolean started;
+	__int64 shot;                    /* (v1.239: a sweep screenshot's save this frame, taken out of its time) */
 
 	/* the map session */
 	boolean active;
@@ -3742,9 +3743,11 @@ static boolean sweep_mark(
 }
 
 /* (v1.230) Black in a sweep's run (showcase.c showcase_screenshot; main_present_frame calls this before the frame is
-presented): the frame drawn saved as perf\shots\<the key's last part>_<day>-<hhmmss>.bmp, 24 bits a pixel, bottom row
-first. A widescreen frame (drawn squeezed into 640 by 480) is stretched to 854 wide, as a TV shows it. Its writes
-(about 1.2 MB) hold up that frame a tenth of a second or so */
+presented): the frame drawn saved as screenshots\<the key's last part>_<day>-<hhmmss>.bmp beside the XBE (v1.239: was
+perf\shots\), 24 bits a pixel, bottom row first. A widescreen frame (drawn squeezed into 640 by 480) is stretched to
+854 wide, as a TV shows it. Its writes (about 1.2 MB) hold up that frame half a second or so on a console: v1.239 takes
+that time out of the frame's (perf_frame: perf.shot) and out of the game's clock (main.c main_update_time), so a
+screenshot changes neither the run's numbers nor its ticks */
 static boolean sweep_screenshot(
 	char const *key)
 {
@@ -3759,6 +3762,7 @@ static boolean sweep_screenshot(
 	HANDLE file;
 	long k, y, used = 0, width, height, row;
 	unsigned long put;
+	LARGE_INTEGER start, end;
 
 	for (k = 0; key[k]; k++)
 		if (key[k] == '/' || key[k] == '\\')
@@ -3766,10 +3770,12 @@ static boolean sweep_screenshot(
 	for (k = 0; from[k] && k < (long)sizeof(leaf) - 4; k++)
 		leaf[k] = strchr("<>:\"|?*+, ", from[k]) ? '_' : from[k];
 	leaf[k] = 0;
-	sweep_path(path, sizeof(path), "shots");
+	QueryPerformanceCounter(&start);
+	_snprintf(path, sizeof(path), "%c:\\screenshots", sweep.drive ? sweep.drive : 'D');
+	path[sizeof(path) - 1] = 0;
 	CreateDirectoryA(path, NULL);
 	GetSystemTime(&time);
-	_snprintf(path, sizeof(path), "%c:\\perf\\shots\\%s_%02d-%02d%02d%02d.bmp", sweep.drive ? sweep.drive : 'D', leaf,
+	_snprintf(path, sizeof(path), "%c:\\screenshots\\%s_%02d-%02d%02d%02d.bmp", sweep.drive ? sweep.drive : 'D', leaf,
 		time.wDay, time.wHour, time.wMinute, time.wSecond);
 	path[sizeof(path) - 1] = 0;
 	if (!global_d3d_device || IDirect3DDevice8_GetBackBuffer(global_d3d_device, 0, D3DBACKBUFFER_TYPE_MONO, &surface) < 0 ||
@@ -3831,7 +3837,10 @@ static boolean sweep_screenshot(
 		IDirect3DSurface8_UnlockRect(surface);
 	}
 	IDirect3DSurface8_Release(surface);
-	platform_log("perf sweep: %s %s", saved ? "screenshot saved as" : "the screenshot wasn't saved:", path);
+	QueryPerformanceCounter(&end);
+	perf.shot += end.QuadPart - start.QuadPart;
+	platform_log("perf sweep: %s %s (%.0f ms, not counted)", saved ? "screenshot saved as" : "the screenshot wasn't saved:",
+		path, ticks_to_ms(end.QuadPart - start.QuadPart));
 	return saved;
 }
 
@@ -5814,7 +5823,7 @@ static void perf_frame(
 	long mark_count)
 {
 	LARGE_INTEGER now_counter;
-	__int64 marks[NUMBER_OF_MARKS], now, frame;
+	__int64 marks[NUMBER_OF_MARKS], now, frame, shot;
 	struct perf_counters counters;
 	struct perf_sample sample;
 	long index;
@@ -5842,6 +5851,13 @@ static void perf_frame(
 	frame = now - perf.last_frame_end;
 	previous_frame_end = perf.last_frame_end;
 	perf.last_frame_end = now;
+	/* (v1.239: a sweep screenshot saved in this frame's present step: its time isn't the frame's, nor its second's) */
+	shot = perf.shot < frame ? perf.shot : frame;
+	perf.shot = 0;
+	frame -= shot;
+	perf.second_start += shot;
+	if (sweep.second_start)
+		sweep.second_start += shot;
 
 	if (writer_failures)
 	{
@@ -5878,6 +5894,7 @@ static void perf_frame(
 	sample.drawing = marks[_mark_drawing] - marks[_mark_camera];
 	sample.vsync = marks[_mark_gpu_wait] - marks[_mark_drawing];
 	sample.present = marks[_mark_present] - marks[_mark_gpu_wait];
+	sample.present = sample.present > shot ? sample.present - shot : 0;
 	sample.other = frame - sample.ticks - sample.drawing - sample.vsync - sample.present;
 	if (sample.other < 0)
 		sample.other = 0;
