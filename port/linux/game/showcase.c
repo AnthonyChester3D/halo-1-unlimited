@@ -1725,11 +1725,11 @@ boolean showcase_mark(
 {
 	struct oxbox_perf_hooks *sweep = showcase_sweep();
 
-	if (showcase.state == _showcase_off || showcase.preview || !showcase.key[0])
+	if (showcase.state == _showcase_off || !showcase.key[0])
 		return FALSE;
 	if (!sweep || !sweep->sweep_mark || !showcase.sweep_kind)
 	{
-		/* (v1.240: the screensaver: White, held or not, shows the map's name) */
+		/* (v1.240: the screensaver: White, held or not, shows the map's name; v1.243: a map list preview too) */
 		showcase.mark_kind = _showcase_mark_name;
 		showcase.mark_time = system_milliseconds() | 1;
 		return TRUE;
@@ -1745,7 +1745,8 @@ boolean showcase_screenshot(
 {
 	extern short global_screenshot_count;   /* (main.c's screenshot globals' first field: render.c reads it so too) */
 
-	if (showcase.state == _showcase_off || showcase.preview || !showcase.key[0])
+	/* (v1.243: a map list preview too) */
+	if (showcase.state == _showcase_off || !showcase.key[0])
 		return FALSE;
 	global_screenshot_count = 1;
 	return TRUE;
@@ -1916,6 +1917,19 @@ void showcase_update(
 	}
 	if (showcase.state == _showcase_off)
 	{
+#if defined(OXBOX_TEST_PREVIEW)
+		/* (lab, -DOXBOX_TEST_PREVIEW: a map list preview of Chaosanctuary Beta, once, as White in the map list asks) */
+		{
+			static boolean asked;
+
+			if (!asked && main_menu_loaded && main_menu_is_active() && !network_game_is_active() &&
+				showcase.state == _showcase_off)
+			{
+				asked = TRUE;
+				showcase_preview_request("+Crossplay/Chaosanctuary Beta");
+			}
+		}
+#endif
 		if (showcase.preview_key[0] && main_menu_loaded && main_menu_is_active() && !network_game_is_active())
 			showcase_preview_start();
 		return;
@@ -1934,8 +1948,8 @@ void showcase_update(
 		if (event_manager_time_of_last_event() != showcase.input_time)
 		{
 			/* (v1.221: in the perf sweep White isn't a press: it marks the map, showcase_mark. v1.240: nor in the
-			screensaver, White (the map's name) and Black (a screenshot); in a map list preview they still end it) */
-			boolean white = !showcase.preview && event_manager_time_of_last_press() == showcase.press_time;
+			screensaver, White (the map's name) and Black (a screenshot); v1.243: nor in a map list preview) */
+			boolean white = event_manager_time_of_last_press() == showcase.press_time;
 
 			showcase.input_time = event_manager_time_of_last_event();
 			showcase.press_time = event_manager_time_of_last_press();
