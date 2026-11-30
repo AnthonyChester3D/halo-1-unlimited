@@ -875,6 +875,28 @@ allows every box. A pair that can't be played (the map gone, the gametype
 file gone) is refused when saved, and left out with a warning at the start.
 `config.toml` edited by hand: `sv_reload` reads the pool again.
 
+## The map library's maps
+
+`tools/server_bundle.py LIBRARY OUT --stocktags FILE` makes the map
+library's maps (its `library.json`, each item's Halo Map Porter output
+folder) into a data root's maps: `maps/Library/<map>/` and
+`maps/<pack>/<map>/` with each pack's `.shared` file, where the installer
+puts a library download, so a server's map and an Xbox's copy have the same
+key; `custom_maps/<name>.map` for each port linked to a Custom Edition map
+(from Halo Map Porter's `PC side/Custom Edition`, checked against the link's
+size and hash), which the server hosts in its place and sends PCs that lack
+it; `maps/stocktags.shared`, which format 4 maps are rebuilt from (an Xbox
+install's, or one made from Halo's maps: it isn't in the library); `pool.txt`,
+a `server.pool` with every multiplayer map and the gametypes its info file
+names; and `report.txt`, each map's kind (Crossplay, Xbox only, campaign
+level: not in the pool, `key:coop` in a rotation plays it). Copy `maps` and
+`custom_maps` into the data root; run it again after the library changes (it
+copies only what changed).
+
+A format 4 map (the library's) needs `stocktags.shared` in the maps folder
+and its pack's `.shared` file beside its folder or in the folder above, as on
+an Xbox; without them it isn't loaded and the log names what's missing.
+
 ## Gametype files
 
 A gametype file, `gametypes/<name>.toml` (the name `a`–`z`, `0`–`9`, `_`
