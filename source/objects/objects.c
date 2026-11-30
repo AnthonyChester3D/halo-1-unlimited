@@ -5123,11 +5123,13 @@ void objects_update(
 		extern int oxbox_setting_resting_weapons;
 
 		far_players_skipped = network_distributed_far_players_skipped();
-		/* oxbox (v1.195): corpses at rest, below; in multiplayer (the campaign's are reanimated by the Flood, and feign
-		death gets back up) */
-		resting_corpses = oxbox_setting_resting_corpses && game_engine_running() && !network_coop_active();
-		/* (v1.196: idle weapons lying still, below; in multiplayer as well) */
-		resting_weapons = oxbox_setting_resting_weapons && game_engine_running() && !network_coop_active();
+		/* oxbox (v1.195): corpses at rest, below; (v1.236) the campaign's too, co-op's too. A body that plays dead
+		(feign_death_timer), gets back up (unit_port_resurrect) or burns (unit_start_flaming_to_death) changes what
+		unit_corpse_still reads, so it's updated again the tick it does. v1.195-235 left the campaign out: Bungie's
+		b30 had few bodies, but a custom level's big fight left ~100 (Operation 4C12 on the console: 11-17 ms a tick) */
+		resting_corpses = oxbox_setting_resting_corpses;
+		/* (v1.196: idle weapons lying still, below; (v1.236) the campaign's too: each dead actor drops one) */
+		resting_weapons = oxbox_setting_resting_weapons;
 		/* (v1.200: parked vehicles, equipment lying still, still scenery, below; the campaign's too) */
 		resting_objects = oxbox_setting_resting_objects;
 #if defined(OXBOX_REST_CHECK)

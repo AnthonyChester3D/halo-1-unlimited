@@ -476,6 +476,7 @@ unsigned long long oxbox_light_check[2];   /* (lab: searches whose order was che
 /* lab: the structure's triangle builds and surface searches by caller (0 the main view, 1 specular lights, 2 diffuse
 lights, 3 shadows): calls, cycles, surfaces; the searches' cycles; logged every 300 frames by structure_render_preprocess */
 static unsigned long long light_count_lab[4][4];
+static unsigned long long light_draw_lab[4][2];   /* (each caller's draw passes: cycles, passes) */
 #define LIGHT_COUNT_BEGIN() unsigned long long light_count_t0 = __builtin_ia32_rdtsc()
 #define LIGHT_COUNT_END(caller, slot) (light_count_lab[caller][slot] += __builtin_ia32_rdtsc() - light_count_t0)
 #endif
@@ -734,10 +735,12 @@ void structure_render_preprocess(
 			int k;
 
 			for (k = 0; k < 4; k++)
-				platform_log("light count: %s: %lu builds a frame, %lu Kc a frame building, %lu Kc searching, %lu surfaces a build",
+				platform_log("light count: %s: %lu builds a frame, %lu Kc a frame building, %lu Kc searching, %lu surfaces a build; "
+					"%lu Kc drawing (%lu passes a frame)",
 					names[k], (unsigned long)(light_count_lab[k][0] / frames), (unsigned long)(light_count_lab[k][1] / frames / 1000),
 					(unsigned long)(light_count_lab[k][3] / frames / 1000),
-					(unsigned long)(light_count_lab[k][0] ? light_count_lab[k][2] / light_count_lab[k][0] : 0));
+					(unsigned long)(light_count_lab[k][0] ? light_count_lab[k][2] / light_count_lab[k][0] : 0),
+					(unsigned long)(light_draw_lab[k][0] / frames / 1000), (unsigned long)(light_draw_lab[k][1] / frames));
 #if defined(OXBOX_LIGHT_CHECK)
 			{
 				extern unsigned long long oxbox_light_check[2];
@@ -749,6 +752,8 @@ void structure_render_preprocess(
 			frames = 0;
 			for (k = 0; k < 16; k++)
 				light_count_lab[k / 4][k % 4] = 0;
+			for (k = 0; k < 8; k++)
+				light_draw_lab[k / 2][k % 2] = 0;
 		}
 	}
 #else
@@ -1103,6 +1108,10 @@ void structure_render_specular_light(
 	if (environment_triangles_index != NONE)
 	{
 		profile_enter(render_structure_specular_lights_draw_section);
+#if defined(OXBOX_LIGHT_COUNT)
+		{
+		LIGHT_COUNT_BEGIN();
+#endif
 
 		rasterizer_environment_specular_light_begin(rasterizer_light_index);
 
@@ -1116,6 +1125,11 @@ void structure_render_specular_light(
 			NULL);
 
 		rasterizer_environment_specular_light_end();
+#if defined(OXBOX_LIGHT_COUNT)
+		light_draw_lab[1][0] += __builtin_ia32_rdtsc() - light_count_t0;
+		light_draw_lab[1][1]++;
+		}
+#endif
 
 		if (cluster_indices)
 		{
@@ -1185,6 +1199,10 @@ void structure_render_diffuse_light(
 	if (environment_triangles_index != NONE)
 	{
 		profile_enter(render_structure_diffuse_lights_draw_section);
+#if defined(OXBOX_LIGHT_COUNT)
+		{
+		LIGHT_COUNT_BEGIN();
+#endif
 
 		rasterizer_environment_diffuse_light_begin(rasterizer_light_index);
 
@@ -1203,6 +1221,11 @@ void structure_render_diffuse_light(
 		}
 
 		rasterizer_environment_diffuse_light_end();
+#if defined(OXBOX_LIGHT_COUNT)
+		light_draw_lab[2][0] += __builtin_ia32_rdtsc() - light_count_t0;
+		light_draw_lab[2][1]++;
+		}
+#endif
 
 		profile_exit(render_structure_diffuse_lights_draw_section);
 	}
