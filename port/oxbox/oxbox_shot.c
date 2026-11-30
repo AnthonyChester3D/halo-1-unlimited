@@ -28,7 +28,8 @@ the shot and unloaded after it (oxbox_sdk.c oxbox_big_screenshot): no game carri
 #include <string.h>
 
 #define SHOT_TILES 3                 /* (tiles each way: render.c's tile_count, global_screenshot_size) */
-#define SHOT_LEVEL 4                 /* (deflate's: 1 fastest, 9 smallest) */
+#define SHOT_LEVEL 1                 /* (deflate's, with Z_RLE: v1.241, was 4: a console's shot took ~10 s; on a
+                                        filtered 2560x1440 shot RLE took half level 4's time, the file 0.5% bigger) */
 #define SHOT_WINDOW_BITS 14
 #define SHOT_MEMORY_LEVEL 7
 #define SHOT_BUFFER (16 * 1024)      /* (a reader's or the scratch file's writer's) */
@@ -223,7 +224,7 @@ static boolean shot_png(
 	filtered = above + row_bytes;
 	memset(above, 0, (size_t)row_bytes);
 	memset(&z, 0, sizeof(z));
-	if (deflateInit2(&z, SHOT_LEVEL, Z_DEFLATED, SHOT_WINDOW_BITS, SHOT_MEMORY_LEVEL, Z_DEFAULT_STRATEGY) != Z_OK)
+	if (deflateInit2(&z, SHOT_LEVEL, Z_DEFLATED, SHOT_WINDOW_BITS, SHOT_MEMORY_LEVEL, Z_RLE) != Z_OK)
 	{
 		free(rows);
 		return FALSE;
@@ -376,6 +377,10 @@ int oxbox_shot_take(
 	global_screenshot_count = 0;
 	render_frame(windows, 1, NULL, NULL, NULL, 0.0f);
 	drawn = GetTickCount() - started;
+#if defined(OXBOX_SHOT_TEST_SLEEP)
+	/* (lab: a console's longer shot, OXBOX_SHOT_TEST_SLEEP milliseconds more, for the connections' keep-alive) */
+	Sleep(OXBOX_SHOT_TEST_SLEEP);
+#endif
 
 	/* the PNG */
 	if (saved)
