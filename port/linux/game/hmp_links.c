@@ -628,9 +628,14 @@ boolean hmp_links_join(struct network_game *game, byte const *mcc)
 		hmp_log("links: no link here for %s (version %08lx): not joined", game->map.name,
 			(unsigned long)game->map.version);
 		links.active = FALSE;
+		/* ((v1.234) the kind said: a games list row shows a port by the listing's short name, which a port of the other
+		kind's map, or another map of that name, can share. An MCC server's Delta Ruins (CE Digsite's) showed the picture
+		of a port of Custom Edition's Delta Ruins, a different map, then this said "no port" with no why) */
 		links_refuse(links_find(game->map.name, 0, NULL) ?
 			L"The host's copy of this map is another version than the one your Xbox port is linked to." :
-			L"Your Xbox has no port of this game's map.");
+			link_kind_of(game->map.name) == _link_kind_mcc ?
+			L"No port on your Xbox is linked to this game's MCC map (one made from its Custom Edition version doesn't count)." :
+			L"No port on your Xbox is linked to this game's Custom Edition map.");
 		return FALSE;
 	}
 	/* (its file there; that it's the map the link is for is checked as it loads, tag by tag: hmp_links_memory) */
