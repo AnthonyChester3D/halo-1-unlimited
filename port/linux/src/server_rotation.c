@@ -120,8 +120,11 @@ const struct server_rule_definition server_rule_definitions[] =
 		"A team's own flag must be home to score"),
 	RULE_INTEGER("single_flag_time", NULL, "ctf", _server_engine_ctf, 0, 600,
 		"Seconds of each side's turn in a single flag game"),
-	RULE_BOOLEAN("no_death_bonus", NULL, "slayer", _server_engine_slayer, "No point for a kill after a death"),
-	RULE_BOOLEAN("no_kill_penalty", NULL, "slayer", _server_engine_slayer, "No point taken for a suicide"),
+	RULE_BOOLEAN("no_death_bonus", NULL, "slayer", _server_engine_slayer,
+		"Death bonus: each death makes that player faster, up to 1.5x speed (Halo's catch-up for whoever is losing); "
+		"no_death_bonus = true turns it off"),
+	RULE_BOOLEAN("no_kill_penalty", NULL, "slayer", _server_engine_slayer,
+		"Kill penalty: each kill makes the killer slower, down to 0.9x speed; no_kill_penalty = true turns it off"),
 	RULE_BOOLEAN("kill_in_order", NULL, "slayer", _server_engine_slayer, "Players must be killed in order"),
 	RULE_BOOLEAN("moving_hill", NULL, "king", _server_engine_king, "The hill moves"),
 	RULE_BOOLEAN("random_start", NULL, "oddball", _server_engine_oddball, "The ball starts at a random place"),

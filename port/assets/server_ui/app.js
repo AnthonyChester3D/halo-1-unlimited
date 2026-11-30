@@ -995,10 +995,15 @@ function startPage(root) {
       const values = parsed.values[table] || {};
       groups.push(h('fieldset', {}, [h('legend', { text: `[${table}]` }), ...fields.filter((field) => field.table === table).map((field) => {
         const value = values[field.key];
-        const label = field.key.replace(/_/g, ' ') + (field.alias && field.alias !== field.key ? ` (${field.alias})` : '') +
+        // (H1U: a boolean named no_... is shown the right way round, "death bonus" On/Off for no_death_bonus false/true,
+        // not a double negative; the file keeps its key. The rule's description shows on hover)
+        const negative = field.type === 'boolean' && field.key.startsWith('no_');
+        const label = (negative ? field.key.slice(3) : field.key).replace(/_/g, ' ') +
+          (field.alias && field.alias !== field.key ? ` (${field.alias})` : '') +
           (field.type === 'integer' && field.min != null ? ` ${field.min}–${field.max}` : '');
-        const choices = field.type === 'boolean' ? [['true', 'On'], ['false', 'Off']] : (field.choices || []).map((choice) => [choice, choice]);
-        return h('label', {}, [h('span', { text: label }), field.type === 'integer' ?
+        const choices = field.type === 'boolean' ? (negative ? [['false', 'On'], ['true', 'Off']] : [['true', 'On'], ['false', 'Off']]) :
+          (field.choices || []).map((choice) => [choice, choice]);
+        return h('label', { attrs: field.description ? { title: field.description } : {} }, [h('span', { text: label }), field.type === 'integer' ?
           control('input', { type: 'number', step: '1', min: field.min, max: field.max, placeholder: "base's",
             value: value === undefined ? '' : String(value) }, [], table, field.key, field) :
           control('select', {}, [option('', "Base's", value === undefined),
