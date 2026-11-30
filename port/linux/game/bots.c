@@ -383,9 +383,6 @@ enum
 #define BOTS_MEMORY_RESERVE (256UL * 1024UL)
 #define BOTS_MERGE_DISTANCE 1.f
 #define BOTS_PATHFINDING_RADIUS 0.25f
-/* (v1.229) the room a search keeps from walls, past the biped's own radius: Halo's path smoothing puts each corner a
-radius from the wall's corner, so with the biped's radius alone bots shaved every corner and scraped along walls */
-#define BOTS_PATH_CLEARANCE 0.3f
 #define BOTS_ARRIVAL_DISTANCE 0.9f
 /* ladders (a bot file's ladder lines): the most a map has, and how far above the top end a climbing bot's feet go
 before it steps off to it */
@@ -2896,7 +2893,7 @@ static void bots_search(
 
 		if (!(radius >= BOTS_PATHFINDING_RADIUS && radius < 1.f))
 			radius = BOTS_PATHFINDING_RADIUS;
-		path_input_new(&input, radius + BOTS_PATH_CLEARANCE, FALSE, unit_index);
+		path_input_new(&input, radius, FALSE, unit_index);
 	}
 	/* (no further than twice the way, and 60 world units: a waypoint it can't reach doesn't search the whole map) */
 	{
