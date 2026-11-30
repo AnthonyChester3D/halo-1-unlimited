@@ -2846,6 +2846,77 @@ void cache_files_map_file_path(
 	cache_file_get_map_path(map_name, path);
 }
 
+#endif /* (the Xbox's shared files: from here on, every build's) */
+
+#if !defined(HALO_XBOX_TARGET)
+/* (v1.235) a dedicated server rebuilds a format 4 map's tags as well (the library's folder maps it hosts and serves to
+Xboxes): its pack's tag part read from the pack's shared file itself (an Xbox reads it through its shared files' read,
+above), stocktags.shared found as an Xbox finds it */
+#include "../../port/third_party/zlib/zlib_prefixed.h"
+#ifndef FILE_SHARE_READ
+#define FILE_SHARE_READ 0x00000001
+#endif
+enum
+{
+	SHARED_REFERENCE_SIGNATURE = 'shrd',
+};
+
+static void shared_find(
+	char const *map_path,
+	char const *name,
+	boolean stock,
+	char *found_path)
+{
+	char folder[256];
+	char *slash;
+	short k;
+
+	found_path[0] = 0;
+	csstrncpy(folder, map_path, sizeof(folder) - 1);
+	folder[sizeof(folder) - 1] = 0;
+	for (k = 0; k < 3; k++)
+	{
+		HANDLE found;
+
+		if (k < 2)
+		{
+			/* (a server's paths may be its host's, with /) */
+			char *forward = strrchr(folder, '/');
+
+			slash = strrchr(folder, '\\');
+			if (!slash || (forward && forward > slash))
+				slash = forward;
+			if (!slash)
+				continue;
+			*slash = 0;
+		}
+		else if (stock)
+		{
+			char const *maps = cache_files_map_directory();
+			long length = (long)strlen(maps);
+
+			if (length < 2 || length >= (long)sizeof(folder))
+				break;
+			strcpy(folder, maps);
+			if (folder[length - 1] == '\\')
+				folder[length - 1] = 0;
+		}
+		else
+			break;
+		if ((int)strlen(folder) + 1 + (int)strlen(name) + 8 >= 256)
+			continue;
+		sprintf(found_path, strchr(folder, '/') && !strchr(folder, '\\') ? "%s/%s.shared" : "%s\\%s.shared", folder, name);
+		found = CreateFileA(found_path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+		if (found != INVALID_HANDLE_VALUE)
+		{
+			CloseHandle(found);
+			return;
+		}
+		found_path[0] = 0;
+	}
+}
+#endif
+
 /* ---------- oxbox: shared tag data, format 4 (docs/shared_maps.md): a map's tag data rebuilt as it loads
 
 A map with a recipe (its shared reference version 3, a recipe size) keeps only its own words of its tag data; the rest are
@@ -2871,6 +2942,16 @@ struct tags_rebuild
 	long recipe_at, recipe_end, held, used, skip;
 	unsigned long consumed;             /* (the recipe's bytes taken so far: a section's size checked) */
 	unsigned long part_at, part_size;   /* (the pack's tag part, in its shared file) */
+	HANDLE pack;                        /* (a server's: the pack's shared file, read itself) */
+	unsigned long pack_length;          /* (its length, unpacked) */
+#if !defined(HALO_XBOX_TARGET)
+	/* (a server's pack file stored packed, as an Xbox keeps it (its 2 KB header, then one zlib stream of the rest):
+	inflated as it's read, from its start again only for a read before where it has got to) */
+	boolean pack_packed, pack_stream_on;
+	z_stream pack_stream;
+	byte *pack_in;
+	unsigned long pack_out;
+#endif
 	HANDLE file;                        /* stocktags.shared */
 	unsigned long frames, pool_size;
 	byte *table;                        /* (the frame table's piece in hand: table_count entries from table_first) */
@@ -3006,6 +3087,86 @@ static boolean tags_read_at(
 	return SetFilePointer(file, (LONG)at, NULL, FILE_BEGIN) == at && ReadFile(file, buffer, size, &got, NULL) && got == size;
 }
 
+#if !defined(HALO_XBOX_TARGET)
+/* a server's read of a packed pack file past its header: inflated up to it */
+static boolean tags_pack_inflate(
+	struct tags_rebuild *r,
+	unsigned long at,
+	unsigned long size,
+	byte *buffer)
+{
+	static byte discard[0x4000];
+
+	if (at < 0x800)
+		return FALSE;
+	if (!r->pack_stream_on || at < r->pack_out)
+	{
+		if (r->pack_stream_on)
+			inflateEnd(&r->pack_stream);
+		csmemset(&r->pack_stream, 0, sizeof(r->pack_stream));
+		r->pack_stream_on = inflateInit(&r->pack_stream) == Z_OK;
+		if (!r->pack_stream_on || SetFilePointer(r->pack, 0x800, NULL, FILE_BEGIN) != 0x800)
+			return FALSE;
+		r->pack_out = 0x800;
+	}
+	while (r->pack_out < at + size)
+	{
+		unsigned long want, produced;
+		byte *out;
+		int status;
+
+		if (r->pack_out < at)
+		{
+			out = discard;
+			want = at - r->pack_out < sizeof(discard) ? at - r->pack_out : sizeof(discard);
+		}
+		else
+		{
+			out = buffer + (r->pack_out - at);
+			want = at + size - r->pack_out;
+		}
+		if (!r->pack_stream.avail_in)
+		{
+			unsigned long got = 0;
+
+			if (!ReadFile(r->pack, r->pack_in, 0x10000, &got, NULL) || !got)
+				return FALSE;
+			r->pack_stream.next_in = r->pack_in;
+			r->pack_stream.avail_in = got;
+		}
+		r->pack_stream.next_out = out;
+		r->pack_stream.avail_out = want;
+		status = inflate(&r->pack_stream, Z_NO_FLUSH);
+		produced = want - r->pack_stream.avail_out;
+		r->pack_out += produced;
+		if ((status != Z_OK && status != Z_BUF_ERROR && status != Z_STREAM_END) ||
+			(status == Z_STREAM_END && r->pack_out < at + size))
+		{
+			return FALSE;
+		}
+	}
+	return TRUE;
+}
+#endif
+
+/* a read of the pack's shared file (its tag part): an Xbox's through its shared files' read, a server's of the file */
+static boolean tags_pack_read(
+	struct tags_rebuild *r,
+	unsigned long at,
+	unsigned long size,
+	void *buffer)
+{
+#if defined(HALO_XBOX_TARGET)
+	return tags_cache_read((long)(0x80000000 | at), (long)size, buffer);
+#else
+	if (r->pack == INVALID_HANDLE_VALUE)
+		return FALSE;
+	if (!r->pack_packed || at + size <= 0x800)
+		return tags_read_at(r->pack, at, buffer, size);
+	return tags_pack_inflate(r, at, size, (byte *)buffer);
+#endif
+}
+
 /* a frame of the pool unpacked into r->unpacked (its size in *size): NULL, else what's wrong */
 static char const *tags_frame(
 	struct tags_rebuild *r,
@@ -3074,12 +3235,12 @@ static char const *tags_groups(
 	if (pack && groups)
 	{
 		/* (the pack's shared file's header: its tag part's offset and size at 0x068, 0x06C) */
-		if (!tags_cache_read((long)0x80000000, 0x800, r->packed))
+		if (!tags_pack_read(r, 0, 0x800, r->packed))
 			return "pack tag part: unread";
 		r->part_at = tags_u32(r->packed + 0x68);
 		r->part_size = tags_u32(r->packed + 0x6C);
 		if (!r->part_size || (r->part_at & 0x7FF) || (r->part_size & 3) || r->part_at < 0x800 ||
-			r->part_at > (unsigned long)shared_open_length[0] || r->part_size > (unsigned long)shared_open_length[0] - r->part_at)
+			r->part_at > r->pack_length || r->part_size > r->pack_length - r->part_at)
 			return "pack tag part: unread";
 	}
 	for (g = 0; g < groups; g++)
@@ -3100,7 +3261,7 @@ static char const *tags_groups(
 		{
 			/* (a 16 KB slice of the pack's tag part, as it's stored) */
 			size = r->part_size - frame * TAGS_FRAME < TAGS_FRAME ? r->part_size - frame * TAGS_FRAME : TAGS_FRAME;
-			why = tags_cache_read((long)(0x80000000 | (r->part_at + frame * TAGS_FRAME)), (long)size, r->unpacked) ? NULL :
+			why = tags_pack_read(r, r->part_at + frame * TAGS_FRAME, size, r->unpacked) ? NULL :
 				"pack tag part: unread";
 			r->slices++;
 		}
@@ -3215,6 +3376,10 @@ boolean cache_file_tags_rebuild(
 	r.skip = (long)(recipe_offset & (CACHE_FILE_SECTOR_SIZE - 1ul));
 	r.recipe_end = (long)(recipe_offset + recipe_size);
 	r.file = INVALID_HANDLE_VALUE;
+	r.pack = INVALID_HANDLE_VALUE;
+#if defined(HALO_XBOX_TARGET)
+	r.pack_length = (unsigned long)shared_open_length[0];
+#endif
 	map_path[0] = path[0] = 0;
 	if (tag_size < 0 || tag_size > TAG_CACHE_SIZE - TAGS_SCRATCH || (tag_size & 3))
 		why = "tag data + 64 KB > 22 MiB";
@@ -3236,6 +3401,31 @@ boolean cache_file_tags_rebuild(
 		shared_find(map_path, "stocktags", TRUE, path);
 		if (!path[0])
 			why = "no stocktags.shared";
+#if !defined(HALO_XBOX_TARGET)
+		else if (reference[8] && memchr(reference + 8, 0, 32))
+		{
+			/* (a server: the pack's shared file (its name in the reference), beside the map or in the folder above) */
+			char pack_path[256];
+
+			shared_find(map_path, (char const *)reference + 8, FALSE, pack_path);
+			if (pack_path[0])
+				r.pack = CreateFileA(pack_path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+			if (r.pack != INVALID_HANDLE_VALUE)
+			{
+				/* (its length unpacked: its header's file_length; stored shorter, it's packed) */
+				byte pack_header[0x10];
+				unsigned long stored = (unsigned long)GetFileSize(r.pack, NULL);
+
+				r.pack_length = tags_read_at(r.pack, 0, pack_header, sizeof(pack_header)) ? tags_u32(pack_header + 8) : 0;
+				r.pack_packed = stored < r.pack_length;
+				if (r.pack_packed && (r.pack_in = (byte *)malloc(0x10000)) == NULL)
+					r.pack_length = 0;
+			}
+			else
+				platform_log("tags: %s: its pack's %s.shared is neither beside %s nor in the folder above", scenario_name,
+					(char const *)reference + 8, map_path);
+		}
+#endif
 	}
 	if (!why)
 	{
@@ -3280,6 +3470,14 @@ boolean cache_file_tags_rebuild(
 	}
 	if (r.file != INVALID_HANDLE_VALUE)
 		CloseHandle(r.file);
+	if (r.pack != INVALID_HANDLE_VALUE)
+		CloseHandle(r.pack);
+#if !defined(HALO_XBOX_TARGET)
+	if (r.pack_stream_on)
+		inflateEnd(&r.pack_stream);
+	if (r.pack_in)
+		free(r.pack_in);
+#endif
 	if (why)
 	{
 		platform_log("tags: %s can't load: %s", scenario_name, why);
@@ -3289,8 +3487,8 @@ boolean cache_file_tags_rebuild(
 		"%lu KB recipe, %lu ms", scenario_name, r.frames_read + r.frames_ram, r.frames_ram, r.read_bytes / 1024,
 		r.inflated / 1024, r.slices, r.runs,
 		recipe_size / 1024, system_milliseconds() - started);
-#if defined(OXBOX_TAG_RECIPE_CHECK)
-	/* (a lab build: the rebuilt tag data's CRC32 against the reference's) */
+#if defined(OXBOX_TAG_RECIPE_CHECK) || !defined(HALO_XBOX_TARGET)
+	/* (a lab build, and (v1.235) a server: the rebuilt tag data's CRC32 against the reference's) */
 	{
 		unsigned long crc = crc32(0, tags, (uInt)tag_size);
 
@@ -3300,4 +3498,3 @@ boolean cache_file_tags_rebuild(
 #endif
 	return TRUE;
 }
-#endif
