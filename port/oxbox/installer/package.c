@@ -93,6 +93,54 @@ static unsigned long steps_check(struct package const *package, struct package_x
 	}
 }
 
+/* a section of named text files (the stock maps' showcase or bot files, mkpackage.py): "<kind> size" bytes ending
+"before" bytes from the body's end, "<kind> files" of them, each named safely ("bloodgulch.txt"). 0: fine (or none) */
+static int files_section(struct package *package, char const *kind, unsigned long before, unsigned long *offset,
+	unsigned long *count, unsigned long *section_size)
+{
+	char key[32], value[80];
+	unsigned long size, at, n, k, end, room;
+
+	*offset = *count = *section_size = 0;
+	text_print(key, sizeof(key), "%s size", kind);
+	package_manifest_value(package, key, value, sizeof(value));
+	if (!value[0])
+		return 0;
+	size = strtoul(value, NULL, 10);
+	room = package->body_size - (4 + 112ul * package->count);
+	text_print(key, sizeof(key), "%s files", kind);
+	package_manifest_value(package, key, value, sizeof(value));
+	n = strtoul(value, NULL, 10);
+	if (before > room || size < 4 || size > room - before || n < 1 || n > 64 ||
+		u32(package->body + package->body_size - before - size) != n)
+	{
+		return 1;
+	}
+	at = package->body_size - before - size;
+	end = at + size;
+	*offset = at;
+	for (at += 4, k = 0; k < n; k++)
+	{
+		char const *name = (char const *)package->body + at;
+		int c, length = 0, ok = 1;
+		if (end - at < 36 || u32(package->body + at + 32) > 64 * 1024 || u32(package->body + at + 32) > end - at - 36)
+			ok = 0;
+		while (ok && length < 32 && name[length])
+		{
+			c = name[length++];
+			ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.';
+		}
+		if (!ok || length < 5 || length > 31 || strcmp(name + length - 4, ".txt") || strchr(name, '.') != name + length - 4)
+			return 1;
+		at += 36 + u32(package->body + at + 32);
+	}
+	if (at != end)
+		return 1;
+	*count = n;
+	*section_size = size;
+	return 0;
+}
+
 int package_load(char const *path, struct package *package, char *error)
 {
 	FILE *file = fopen(path, "rb");
@@ -263,51 +311,15 @@ int package_load(char const *path, struct package *package, char *error)
 			}
 		}
 	}
-	/* the showcase files: just before the installer (or the body's last bytes), each named safely */
+	/* the showcase files: just before the installer (or the body's last bytes), each named safely; (installer 82) the
+	bot files just before them, the same way */
+	if (files_section(package, "showcase", package->installer_size, &package->showcase_offset, &package->showcase_count,
+		&package->showcase_size) ||
+		files_section(package, "bots", package->installer_size + package->showcase_size, &package->bots_offset,
+		&package->bots_count, &package->bots_size))
 	{
-		char value[80];
-		package_manifest_value(package, "showcase size", value, sizeof(value));
-		if (value[0])
-		{
-			unsigned long size = strtoul(value, NULL, 10), at, n, k, end, room;
-			room = package->body_size - (4 + 112ul * package->count) - package->installer_size;
-			package_manifest_value(package, "showcase files", value, sizeof(value));
-			n = strtoul(value, NULL, 10);
-			if (size < 4 || size > room || n < 1 || n > 64 || u32(package->body + package->body_size -
-				package->installer_size - size) != n)
-			{
-				text_print(error, 256, "%s's showcase files don't read", path);
-				goto done;
-			}
-			package->showcase_offset = at = package->body_size - package->installer_size - size;
-			end = at + size;
-			for (at += 4, k = 0; k < n; k++)
-			{
-				char const *name = (char const *)package->body + at;
-				int c, length = 0, ok = 1;
-				if (end - at < 36 || u32(package->body + at + 32) > 64 * 1024 || u32(package->body + at + 32) >
-					end - at - 36)
-					ok = 0;
-				while (ok && length < 32 && name[length])
-				{
-					c = name[length++];
-					ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.';
-				}
-				if (!ok || length < 5 || length > 31 || strcmp(name + length - 4, ".txt") || strchr(name, '.') != name + length - 4)
-				{
-					text_print(error, 256, "%s's showcase files don't read", path);
-					goto done;
-				}
-				at += 36 + u32(package->body + at + 32);
-			}
-			if (at != end)
-			{
-				text_print(error, 256, "%s's showcase files don't read", path);
-				goto done;
-			}
-			package->showcase_count = n;
-			package->showcase_size = size;
-		}
+		text_print(error, 256, "%s's stock map files don't read", path);
+		goto done;
 	}
 	result = 0;
 done:
@@ -330,6 +342,24 @@ void package_free(struct package *package)
 int package_same(struct package const *a, struct package const *b)
 {
 	return a->signed_size == b->signed_size && !memcmp(a->signed_part, b->signed_part, a->signed_size);
+}
+
+static void section_file(unsigned char const *body, unsigned long offset, unsigned long n, char *name,
+	unsigned char const **data, unsigned long *size)
+{
+	unsigned long at = offset + 4;
+	while (n--)
+		at += 36 + u32(body + at + 32);
+	memcpy(name, body + at, 32);
+	name[31] = 0;
+	*size = u32(body + at + 32);
+	*data = body + at + 36;
+}
+
+void package_bots_file(struct package const *package, unsigned long n, char *name, unsigned char const **data,
+	unsigned long *size)
+{
+	section_file(package->body, package->bots_offset, n, name, data, size);
 }
 
 void package_showcase_file(struct package const *package, unsigned long n, char *name, unsigned char const **data,

@@ -1,0 +1,64 @@
+# Halo 1 Unlimited bot waypoints for ratrace, made by Halo Map Porter.
+# The game reads it from maps\bots\ratrace.txt (a stock map) or bots.txt in a folder map's folder.
+# 21 waypoints the porter adds, 36 placed by hand, 0 ladders.
+
+# Waypoints the porter adds (ramps, narrow ways, open floor, where the search needs them)
+node 8.81 -18.55 -3.57
+node 13.81 -15.05 -0.37
+node 14.81 -17.55 -1.04
+node 12.81 -13.05 0.16
+node 18.81 -11.05 -2.96
+node 0.81 -12.05 0.22
+node 8.81 -25.55 -3.61
+node 7.31 -27.05 -3.61
+node 7.81 -20.55 -3.61
+node 2.31 -23.05 -3.61
+node 10.31 -20.55 -3.61
+node 19.31 -20.55 -1.20
+node -4.69 -15.05 -2.12
+node -6.69 -14.55 -2.13
+node 2.81 -11.55 0.22
+node -1.19 -12.55 0.22
+node 8.31 -11.55 -2.90
+node 16.81 -5.05 -2.13
+node -0.19 -3.55 -0.59
+node 22.81 -7.55 -2.11
+node 22.81 -4.05 -2.12
+
+# Waypoints placed by hand in the Level window
+node 8.28 -10.03 0.22
+node 11.27 -11.61 0.22
+node 12.73 -9.12 0.13
+node 2.98 -12.45 -2.45
+node 0.01 -14.78 -2.13
+node -0.86 -12.40 -2.43
+node 10.42 -18.93 -3.61
+node 10.30 -14.91 -2.90
+node 7.04 -19.01 -3.61
+node 7.24 -15.30 -2.90
+node 7.60 -17.10 -3.24
+node 10.14 -16.88 -3.19
+node 5.50 -22.53 -3.61
+node 18.60 -21.54 -3.61
+node 15.30 -1.45 -2.10
+node 13.33 -1.42 -1.73
+node 10.77 -1.45 -1.24
+node 8.90 -1.49 -0.88
+node 2.91 -1.12 -0.40
+node -0.76 -1.12 -0.40
+node -2.04 -0.79 -0.40
+node -2.95 -10.91 -1.99
+node -2.40 -7.61 -1.22
+node -1.99 -6.15 -0.88
+node -6.24 -11.32 -2.09
+node -5.73 -9.40 -1.64
+node -5.26 -6.99 -1.08
+node -3.75 -6.31 -0.92
+node 9.25 -4.04 -0.56
+node 11.22 -4.68 -0.34
+node 4.58 -11.42 0.22
+node 20.63 -5.90 -2.12
+node 20.71 -3.54 -2.12
+node 18.74 -1.97 -2.13
+node 18.71 -13.15 -3.61
+node 10.97 -25.36 -3.61

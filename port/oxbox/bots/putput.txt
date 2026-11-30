@@ -1,0 +1,41 @@
+# Halo 1 Unlimited bot waypoints for putput, made by Halo Map Porter.
+# The game reads it from maps\bots\putput.txt (a stock map) or bots.txt in a folder map's folder.
+# 1 waypoints the porter adds, 27 placed by hand, 1 ladder.
+
+# Waypoints the porter adds (ramps, narrow ways, open floor, where the search needs them)
+node -2.45 -34.56 0.90
+
+# Waypoints placed by hand in the Level window
+node -3.12 -17.14 0.90
+node -2.23 -19.88 0.90
+node -2.08 -22.77 0.90
+node -0.91 -18.25 0.90
+node -4.58 -34.57 0.90
+node -4.86 -35.14 2.30
+node -2.56 -34.48 3.40
+node -2.99 -3.79 0.90
+node 34.50 -11.31 1.01
+node 31.90 -8.63 1.02
+node 34.49 -27.42 0.00
+node 32.85 -25.73 0.98
+node 29.15 -29.25 0.00
+node 30.56 -30.72 0.97
+node 31.53 -32.65 1.00
+node 14.74 -33.22 0.90
+node 12.37 -35.47 0.90
+node 17.59 -7.28 0.93
+node 17.36 -5.84 1.56
+node 13.01 -17.39 0.00
+node 15.17 -19.41 0.23
+node 15.23 -21.22 0.25
+node 17.00 -20.57 0.50
+node 13.58 -22.83 0.00
+node 14.60 -17.39 0.00
+node 14.00 -18.64 0.00
+node 16.83 -4.73 1.70
+
+# Ladders: foot and top nodes, then the climb (and the way down)
+node -4.76 -34.58 0.90
+node -4.86 -34.84 2.30
+ladder -4.76 -34.58 0.90 -4.86 -34.84 2.30 -1.00 0.00
+link -4.86 -34.84 2.30 -4.76 -34.58 0.90 c

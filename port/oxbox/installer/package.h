@@ -39,6 +39,9 @@ struct package
 	/* the stock maps' showcase files it carries (mkpackage.py --showcase): how many, and their section in the body
 	(checked by package_load; read with package_showcase_file) */
 	unsigned long showcase_count, showcase_offset, showcase_size;
+	/* (installer 82) the stock maps' bot files (mkpackage.py --bots), as the showcase files: their section is just
+	before the showcase files' (read with package_bots_file) */
+	unsigned long bots_count, bots_offset, bots_size;
 };
 
 /* a public key the installer trusts (keys.txt, made into keys.h by tools/mkkeys.py) */
@@ -65,6 +68,9 @@ int package_same(struct package const *a, struct package const *b);
 
 /* the n-th showcase file (n < showcase_count): its name ("bloodgulch.txt": checked safe), its bytes and size */
 void package_showcase_file(struct package const *package, unsigned long n, char *name, unsigned char const **data,
+	unsigned long *size);
+/* the n-th bot file (n < bots_count), as package_showcase_file */
+void package_bots_file(struct package const *package, unsigned long n, char *name, unsigned char const **data,
 	unsigned long *size);
 
 /* a manifest line's value ("date", "notes"...), up to size bytes; empty when it has none */

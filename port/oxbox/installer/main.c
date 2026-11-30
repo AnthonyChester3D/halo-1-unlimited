@@ -58,7 +58,7 @@ into the next program's memory) */
 #define TITLE "Halo 1 Unlimited installer"
 /* the installer's version: a package carrying a higher one can update it (tools/mkpackage.py reads it from the mark) */
 #ifndef INSTALLER_VERSION
-#define INSTALLER_VERSION 81
+#define INSTALLER_VERSION 82
 #endif
 __attribute__((used)) static struct
 {
@@ -1799,12 +1799,13 @@ static int hex_value(int c)
 	return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
 }
 
-static int showcase_records_read(struct halo *h, struct showcase_record *records)
+/* (installer 82: the bot files' records are kept the same way, in opence_bots.txt: kind is "showcase" or "bots") */
+static int showcase_records_read(struct halo *h, char const *kind, struct showcase_record *records)
 {
 	char path[220], line[160];
 	FILE *file;
 	int count = 0;
-	text_print(path, sizeof(path), "%s\\opence_showcase.txt", h->path);
+	text_print(path, sizeof(path), "%s\\opence_%s.txt", h->path, kind);
 	file = fopen(path, "r");
 	if (!file)
 		return 0;
@@ -1830,16 +1831,16 @@ static int showcase_records_read(struct halo *h, struct showcase_record *records
 	return count;
 }
 
-static void showcase_records_write(struct halo *h, struct showcase_record const *records, int count)
+static void showcase_records_write(struct halo *h, char const *kind, struct showcase_record const *records, int count)
 {
 	char path[220];
 	FILE *file;
 	int i, k;
-	text_print(path, sizeof(path), "%s\\opence_showcase.txt", h->path);
+	text_print(path, sizeof(path), "%s\\opence_%s.txt", h->path, kind);
 	file = fopen(path, "w");
 	if (!file)
 	{
-		say_in(COLOUR_YELLOW, "  couldn't write opence_showcase.txt: the showcase files won't be updated");
+		say_in(COLOUR_YELLOW, "  couldn't write opence_%s.txt: those files won't be updated", kind);
 		return;
 	}
 	for (i = 0; i < count; i++)
@@ -1852,7 +1853,10 @@ static void showcase_records_write(struct halo *h, struct showcase_record const 
 	fclose(file);
 }
 
-static void install_showcase(struct halo *h)
+/* the stock maps' files of a kind the package carries ("showcase": maps\showcase\<name>.txt; (installer 82) "bots":
+maps\bots\<name>.txt, the bots' waypoints), by the rules above */
+static void install_stock_files(struct halo *h, char const *kind, unsigned long files,
+	void (*file_of)(struct package const *, unsigned long, char *, unsigned char const **, unsigned long *))
 {
 	static struct showcase_record records[SHOWCASE_RECORD_MAX];
 	char path[220], name[32];
@@ -1860,21 +1864,21 @@ static void install_showcase(struct halo *h)
 	unsigned char want[32], got[32];
 	unsigned long n, size, got_size, wrote = 0, updated = 0;
 	int count, i, changed = 0;
-	if (!package.showcase_count)
+	if (!files)
 		return;
-	count = showcase_records_read(h, records);
-	text_print(path, sizeof(path), "%s\\maps\\showcase", h->path);
+	count = showcase_records_read(h, kind, records);
+	text_print(path, sizeof(path), "%s\\maps\\%s", h->path, kind);
 	CreateDirectoryA(path, NULL);
-	for (n = 0; n < package.showcase_count; n++)
+	for (n = 0; n < files; n++)
 	{
 		struct showcase_record *record = NULL;
 		int there, same_as_package;
-		package_showcase_file(&package, n, name, &data, &size);
+		file_of(&package, n, name, &data, &size);
 		sha256(data, size, want);
 		for (i = 0; i < count; i++)
 			if (!_stricmp(records[i].name, name))
 				record = &records[i];
-		text_print(path, sizeof(path), "%s\\maps\\showcase\\%s", h->path, name);
+		text_print(path, sizeof(path), "%s\\maps\\%s\\%s", h->path, kind, name);
 		there = exists(path) && !file_sha256(path, NULL, NULL, 0, got, &got_size);
 		same_as_package = there && got_size == size && !memcmp(got, want, 32);
 		if (record)
@@ -1883,7 +1887,7 @@ static void install_showcase(struct halo *h)
 			if (!there || memcmp(got, record->sha, 32) || same_as_package)
 				continue;
 			if (write_checked(path, data, size))
-				say_in(COLOUR_YELLOW, "  couldn't update maps\\showcase\\%s", name);
+				say_in(COLOUR_YELLOW, "  couldn't update maps\\%s\\%s", kind, name);
 			else
 			{
 				memcpy(record->sha, want, 32);
@@ -1898,7 +1902,7 @@ static void install_showcase(struct halo *h)
 			continue;                  /* (the player's own) */
 		if (!there && write_checked(path, data, size))
 		{
-			say_in(COLOUR_YELLOW, "  couldn't write maps\\showcase\\%s", name);
+			say_in(COLOUR_YELLOW, "  couldn't write maps\\%s\\%s", kind, name);
 			continue;
 		}
 		if (!there)
@@ -1909,10 +1913,10 @@ static void install_showcase(struct halo *h)
 		changed = 1;
 	}
 	if (changed)
-		showcase_records_write(h, records, count);
+		showcase_records_write(h, kind, records, count);
 	if (wrote || updated)
-		say("Stock maps' showcase files (maps\\showcase): %lu added, %lu updated (ones you changed or deleted are kept as "
-			"you left them)", wrote, updated);
+		say("Stock maps' %s files (maps\\%s): %lu added, %lu updated (ones you changed or deleted are kept as you left them)",
+			kind, kind, wrote, updated);
 }
 
 /* what the game reads of what's installed (<Halo>\opence_release.txt: the package's release and network version, for
@@ -2254,7 +2258,8 @@ static int install(struct halo *h)
 		say("(The retail XBE is safe in default_retail.xbe.)");
 		return 1;
 	}
-	install_showcase(h);
+	install_stock_files(h, "showcase", package.showcase_count, package_showcase_file);
+	install_stock_files(h, "bots", package.bots_count, package_bots_file);
 	install_updater(h);
 	own_title_folders();
 	downloads_default(h);

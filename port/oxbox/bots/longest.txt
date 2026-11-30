@@ -1,0 +1,56 @@
+# Halo 1 Unlimited bot waypoints for longest, made by Halo Map Porter.
+# The game reads it from maps\bots\longest.txt (a stock map) or bots.txt in a folder map's folder.
+# 4 waypoints the porter adds, 35 placed by hand, 2 ladders.
+
+# Waypoints the porter adds (ramps, narrow ways, open floor, where the search needs them)
+node 9.60 -19.36 1.03
+node -10.90 -10.36 1.19
+node 3.60 -19.36 2.06
+node 11.10 -15.86 0.00
+
+# Waypoints placed by hand in the Level window
+node -13.15 -12.77 0.00
+node -10.90 -13.22 0.00
+node -8.14 -13.15 0.00
+node -6.81 -11.98 0.00
+node -6.56 -14.51 0.31
+node -6.63 -15.49 0.00
+node -9.21 -15.68 0.00
+node -11.46 -15.74 0.00
+node -3.81 -16.94 0.00
+node -5.72 -17.84 2.06
+node -3.78 -18.22 2.06
+node -3.22 -17.09 2.06
+node -3.41 -15.46 2.10
+node 1.30 -15.47 2.10
+node 1.88 -13.56 2.10
+node 2.13 -10.84 2.06
+node 2.15 -12.26 0.00
+node 3.63 -11.10 2.06
+node 4.59 -14.54 0.31
+node 5.77 -13.27 0.00
+node 3.69 -13.46 0.00
+node 8.65 -13.32 0.00
+node 5.07 -17.01 0.00
+node 6.21 -15.87 0.00
+node 6.18 -17.27 2.06
+node 3.12 -16.88 2.06
+node -11.92 -13.01 0.00
+node -4.64 -13.10 0.00
+node -2.87 -13.05 0.00
+node 0.38 -14.66 0.00
+node -2.96 -14.38 0.00
+node 2.95 -15.87 0.00
+node 1.22 -16.01 0.00
+node -1.48 -16.32 0.00
+node 0.18 -12.67 0.00
+
+# Ladders: foot and top nodes, then the climb (and the way down)
+node -3.85 -16.43 0.00
+node -3.85 -17.93 2.06
+node 2.12 -12.63 0.00
+node 2.12 -11.13 2.06
+ladder -3.85 -16.43 0.00 -3.85 -17.93 2.06 0.00 -1.00
+link -3.85 -17.93 2.06 -3.85 -16.43 0.00 c
+ladder 2.12 -12.63 0.00 2.12 -11.13 2.06 0.00 1.00
+link 2.12 -11.13 2.06 2.12 -12.63 0.00 c
