@@ -99,6 +99,7 @@ void hmp_maps_scan(void);
 /* the folder maps found: how many, and map i's key ("+folder"), NULL past them */
 long hmp_maps_count(void);
 char const *hmp_maps_key(long map_index);
+boolean hmp_maps_shots(long map_index);
 /* a level name's folder map (a "+key"), or NONE */
 long hmp_maps_find(char const *level_name);
 /* a list entry (a stock level's name or a key) -> 0-12 for a stock level, HMP_STOCK_LEVELS + folder map, NONE */

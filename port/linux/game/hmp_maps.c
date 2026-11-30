@@ -97,6 +97,7 @@ struct hmp_map
 	char problem;                                /* the map checks': 0 not checked, 1 fine, else a reason's + 2 */
 	char linked;                                 /* map_file is a map.link's path (a pack's .map, played in place) */
 	char solo;                                   /* a campaign map (its header's scenario type): CUSTOM SINGLEPLAYER's */
+	char shots;                                  /* (v1.233) a showcase.txt in its folder (the showcase: hmp_maps_shots) */
 };
 
 struct hmp_info
@@ -506,6 +507,98 @@ static boolean link_read(char const *path, char *target)
 		ends_with(target, ".map") && !strstr(target, "..");
 }
 
+/* (v1.233) the scan's memory of each .map's scenario type, kept between boots in d:\maps_scan.bin (T:\ when the game's
+folder can't be written): by its key and its .map's last write. A map whose .map changed is read again. Each map's
+header read was a seek: 881 maps took 11 seconds to scan, behind the boot's loading screen */
+#define SCAN_MEMORY_MAGIC 0x534D584Ful           /* "OXMS" */
+struct scan_memory_entry { unsigned long key_hash, time_low, time_high, solo; };
+static struct scan_memory_entry *scan_memory;
+static long scan_memory_count, scan_memory_misses;
+static char const *const scan_memory_paths[] = { "d:\\maps_scan.bin", "T:\\maps_scan.bin" };
+
+static unsigned long scan_key_hash(char const *key)
+{
+	unsigned long h = 2166136261ul;
+	while (*key) h = (h ^ (unsigned long)lower((unsigned char)*key++)) * 16777619ul;
+	return h;
+}
+
+static void scan_memory_load(void)
+{
+	unsigned long head[2], got = 0;
+	long k;
+	scan_memory = NULL;
+	scan_memory_count = scan_memory_misses = 0;
+	for (k = 0; k < 2 && !scan_memory; k++)
+	{
+		HANDLE file = CreateFileA(scan_memory_paths[k], GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+		if (file == INVALID_FILE) continue;
+		if (ReadFile(file, head, sizeof(head), &got, NULL) && got == sizeof(head) && head[0] == SCAN_MEMORY_MAGIC &&
+			head[1] > 0 && head[1] <= MAXIMUM_FOLDER_MAPS &&
+			(scan_memory = (struct scan_memory_entry *)LocalAlloc(0, head[1] * sizeof(*scan_memory))) != NULL)
+		{
+			if (ReadFile(file, scan_memory, head[1] * sizeof(*scan_memory), &got, NULL) && got == head[1] * sizeof(*scan_memory))
+				scan_memory_count = (long)head[1];
+			else
+			{
+				LocalFree(scan_memory);
+				scan_memory = NULL;
+			}
+		}
+		CloseHandle(file);
+	}
+}
+
+/* the memory's answer for a map (FALSE: none, or its .map is newer) */
+static boolean scan_memory_solo(struct hmp_map const *map, char *solo)
+{
+	unsigned long h = scan_key_hash(map_string(map->key));
+	long k;
+	for (k = 0; k < scan_memory_count; k++)
+	{
+		struct scan_memory_entry const *e = &scan_memory[k];
+		if (e->key_hash == h && e->time_low == map->map_time_low && e->time_high == map->map_time_high)
+		{
+			*solo = (char)e->solo;
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+/* after a scan: the memory written again when it learned something (or lost maps), and let go */
+static void scan_memory_save(void)
+{
+	long k, count = hmp_maps_globals.map_count;
+	struct scan_memory_entry *table;
+	if (scan_memory_misses || count != scan_memory_count)
+	{
+		table = count ? (struct scan_memory_entry *)LocalAlloc(0, (unsigned int)count * sizeof(*table)) : NULL;
+		for (k = 0; table && k < count; k++)
+		{
+			table[k].key_hash = scan_key_hash(MAP_KEY(k));
+			table[k].time_low = hmp_maps_globals.maps[k].map_time_low;
+			table[k].time_high = hmp_maps_globals.maps[k].map_time_high;
+			table[k].solo = (unsigned long)hmp_maps_globals.maps[k].solo;
+		}
+		for (k = 0; table && k < 2; k++)
+		{
+			unsigned long head[2] = { SCAN_MEMORY_MAGIC, (unsigned long)count }, put = 0;
+			HANDLE file = CreateFileA(scan_memory_paths[k], GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+			boolean done;
+			if (file == INVALID_FILE) continue;
+			done = WriteFile(file, head, sizeof(head), &put, NULL) && put == sizeof(head) &&
+				WriteFile(file, table, (unsigned long)count * sizeof(*table), &put, NULL) && put == count * sizeof(*table);
+			CloseHandle(file);
+			if (done) break;
+		}
+		if (table) LocalFree(table);
+	}
+	if (scan_memory) LocalFree(scan_memory);
+	scan_memory = NULL;
+	scan_memory_count = 0;
+}
+
 /* whether a .map is a campaign one: its header's scenario type (0 solo) */
 static char map_is_solo(char const *path)
 {
@@ -530,6 +623,7 @@ static boolean list_folder(struct hmp_map *map)
 	map->picture = 0;
 	map->linked = 0;
 	map->solo = 0;
+	map->shots = 0;
 	map->map_time_low = map->map_time_high = 0;
 	key_path(hmp_maps_globals.path, map->root, map_string(map->key), "*.*");
 	handle = FindFirstFileA(hmp_maps_globals.path, find);
@@ -549,6 +643,7 @@ static boolean list_folder(struct hmp_map *map)
 		{
 			short rank = info_rank(f);
 			if (rank > info_best) { scpy(info_file, f); info_best = rank; }
+			if (!ieq(f, "showcase.txt")) map->shots = 1;
 		}
 		else if (!ieq(f, "preview.bin") && !find->nFileSizeHigh && find->nFileSizeLow == PREVIEW_SIZE) map->picture = 1;
 		else if (!ieq(f, "map.link")) link = TRUE;
@@ -570,12 +665,12 @@ static boolean list_folder(struct hmp_map *map)
 		map->map_file = names_add(target);
 		map->info_file = info_file[0] ? names_add(info_file) : NONE;
 		map->linked = 1;
-		map->solo = map_is_solo(target);
+		if (!scan_memory_solo(map, &map->solo)) { scan_memory_misses++; map->solo = map_is_solo(target); }
 		return map->map_file != NONE;
 	}
 	if (!map_file[0]) return FALSE;
 	key_path(hmp_maps_globals.path, map->root, map_string(map->key), map_file);
-	map->solo = map_is_solo(hmp_maps_globals.path);
+	if (!scan_memory_solo(map, &map->solo)) { scan_memory_misses++; map->solo = map_is_solo(hmp_maps_globals.path); }
 	map->map_file = names_add(map_file);
 	map->info_file = info_file[0] ? names_add(info_file) : NONE;
 	return map->map_file != NONE;
@@ -1248,10 +1343,10 @@ long hmp_maps_generation(void) { return hmp_maps_scans; }
 
 void hmp_maps_scan(void)
 {
-	long i, j, n, old_count = hmp_maps_globals.map_count;
+	long i, j, n, old_count = hmp_maps_globals.map_count, misses = 0;
 	struct hmp_map *old_maps = hmp_maps_globals.maps;
 	char *old_names = hmp_maps_globals.names;
-	unsigned long start = GetTickCount();
+	unsigned long start = GetTickCount(), listed = 0;
 #if defined(HALO_XBOX_TARGET)
 	extern char const *volatile oxbox_boot_step, *volatile oxbox_boot_detail;   /* (the boot's watch: oxbox_sdk.c) */
 	char const *step_before = oxbox_boot_step;
@@ -1277,8 +1372,10 @@ void hmp_maps_scan(void)
 	if (n > MAXIMUM_FOLDER_MAPS) n = MAXIMUM_FOLDER_MAPS;
 	if (n && (hmp_maps_globals.maps = (struct hmp_map *)LocalAlloc(LMEM_ZEROINIT, (unsigned int)n * sizeof(struct hmp_map))) != NULL)
 	{
+		scan_memory_load();
 		scan_root(0, n);
 		scan_root(1, n);
+		listed = GetTickCount() - start;
 		/* each pack's order.txt (the game's folder's first) */
 		for (i = 0; i < hmp_maps_globals.map_count; i++)
 		{
@@ -1332,6 +1429,8 @@ void hmp_maps_scan(void)
 			}
 		}
 	}
+	misses = scan_memory_misses;
+	scan_memory_save();
 	if (old_maps) LocalFree(old_maps);
 	if (old_names) LocalFree(old_names);
 	/* (the list is the menus': during a game it's built when the menus come back) */
@@ -1348,9 +1447,9 @@ void hmp_maps_scan(void)
 	}
 	for (i = 0; i < HMP_STOCK_LEVELS; i++) hmp_stats_seen(hmp_maps_stock_name(i));
 	for (i = 0; i < hmp_maps_globals.map_count; i++) hmp_stats_seen(MAP_KEY(i));
-	hmp_log("maps: %d folder maps (%d in T:\\maps, %d in both), %d KB of names, in %d ms", hmp_maps_globals.map_count,
-		hmp_maps_globals.scan_t, hmp_maps_globals.scan_both, (hmp_maps_globals.names_capacity + 1023) / 1024,
-		GetTickCount() - start);
+	hmp_log("maps: %d folder maps (%d in T:\\maps, %d in both), %d KB of names, in %d ms (folders %d ms, %d headers read)",
+		hmp_maps_globals.map_count, hmp_maps_globals.scan_t, hmp_maps_globals.scan_both,
+		(hmp_maps_globals.names_capacity + 1023) / 1024, GetTickCount() - start, listed, misses);
 #if defined(HALO_XBOX_TARGET)
 	oxbox_boot_step = step_before;
 	oxbox_boot_detail = NULL;
@@ -1365,6 +1464,9 @@ static void scan_if_needed(void)
 
 long hmp_maps_count(void) { return hmp_maps_globals.map_count; }
 char const *hmp_maps_key(long i) { return i >= 0 && i < hmp_maps_globals.map_count ? MAP_KEY(i) : NULL; }
+/* (v1.233) whether map i's folder has a showcase.txt, as the scan listed it (the showcase opened each map's: 881 opens held
+the menu up 4 seconds after the intro) */
+boolean hmp_maps_shots(long i) { return i >= 0 && i < hmp_maps_globals.map_count && hmp_maps_globals.maps[i].shots; }
 char const *hmp_maps_stock_level(long k)
 {
 	return k < 0 || k >= HMP_STOCK_LEVELS ? NULL : hmp_maps_globals.stock_levels[k] ? hmp_maps_globals.stock_levels[k] : default_stock_levels[k];

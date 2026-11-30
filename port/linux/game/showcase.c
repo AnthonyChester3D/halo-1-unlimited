@@ -1047,7 +1047,8 @@ static void showcase_playlist_write(
 				if (!other || (pass == 0) != (other[0] != '+'))
 					continue;
 				showcase_playlist_names(other, folder, name);
-				if (showcase_icmp(folder, group) || !showcase_listed_any(other, &weight))
+				if (showcase_icmp(folder, group) || !(index < count ? (weight = 1, hmp_maps_shots(index)) :
+					showcase_listed_any(other, &weight)))
 					continue;
 				if (!group_started)
 				{
@@ -1109,6 +1110,7 @@ static boolean showcase_listed_any(
 /* whether the map goes in the showcase's list: not hidden in the map browser, and its shots there; weight: its
 chances of being next (more for a favorite, and for an "Artistic" one) */
 static boolean showcase_listed(
+	long index,
 	char const *key,
 	unsigned long *weight)
 {
@@ -1127,6 +1129,9 @@ static boolean showcase_listed(
 	*weight = 1 + (rating.favorite ? SHOWCASE_FAVORITE_WEIGHT : 0) +
 		(hmp_browse_in_genre(key, "artistic") ? SHOWCASE_ARTISTIC_WEIGHT : 0);
 shots:
+	/* ((v1.233) a folder map's, as the map list's scan saw its folder: hmp_maps_shots) */
+	if (index >= 0 && index < hmp_maps_count())
+		return hmp_maps_shots(index);
 	file = showcase_open(key);
 	if (file == INVALID_HANDLE_VALUE)
 		return FALSE;
@@ -1166,7 +1171,7 @@ static void showcase_find_maps(
 	{
 		char const *key = index < count ? hmp_maps_key(index) : hmp_maps_stock_level(index - count);
 
-		if (showcase_listed(key, &weights[showcase.map_count]))
+		if (showcase_listed(index, key, &weights[showcase.map_count]))
 			strcpy(showcase_maps[showcase.map_count++], key);
 	}
 	for (place = 0; place + 1 < showcase.map_count; place++)
