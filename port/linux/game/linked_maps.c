@@ -226,6 +226,41 @@ static char const *next_word(char const *line, char *word, int size)
 	return line;
 }
 
+/* a link's "ce" or "xbox" line after its first word: the name, then the size and the hash, the line's last two words.
+The name may hold spaces (an Xbox port's folder: "xbox Delta Ruins\deltaruins.map 6354944 ..."), which split word by
+word made the link never match */
+static void name_size_hash(char const *rest, char *name, int name_size, char *size_text, int size_size, char *hash,
+	int hash_size)
+{
+	char line[LINK_LINE_SIZE];
+	int length;
+	char *end, *word;
+
+	name[0] = size_text[0] = hash[0] = 0;
+	while (*rest == ' ' || *rest == '\t')
+		rest++;
+	snprintf(line, sizeof(line), "%s", rest);
+	length = (int)strlen(line);
+	while (length && strchr(" \t\r\n", line[length - 1]))
+		line[--length] = 0;
+	/* (the hash: the last word) */
+	end = line + length;
+	for (word = end; word > line && word[-1] != ' ' && word[-1] != '\t'; word--)
+		;
+	snprintf(hash, (size_t)hash_size, "%s", word);
+	for (end = word; end > line && (end[-1] == ' ' || end[-1] == '\t'); end--)
+		;
+	*end = 0;
+	/* (the size: the word before it) */
+	for (word = end; word > line && word[-1] != ' ' && word[-1] != '\t'; word--)
+		;
+	snprintf(size_text, (size_t)size_size, "%s", word);
+	for (end = word; end > line && (end[-1] == ' ' || end[-1] == '\t'); end--)
+		;
+	*end = 0;
+	snprintf(name, (size_t)name_size, "%s", line);
+}
+
 struct link_search
 {
 	char const *level;                       /* custom_maps\<name> */
@@ -257,16 +292,12 @@ static boolean link_header_matches(char const *path, char const *level, unsigned
 		rest = next_word(line, word, sizeof(word));
 		if (!strcmp(word, "ce"))
 		{
-			rest = next_word(rest, name, sizeof(name));
-			rest = next_word(rest, size_text, sizeof(size_text));
-			next_word(rest, hash, sizeof(hash));
+			name_size_hash(rest, name, sizeof(name), size_text, sizeof(size_text), hash, sizeof(hash));
 			ce_matches = !ieq(name, level) && strlen(hash) == 64 && hash_text_version(hash) == version;
 		}
 		else if (!strcmp(word, "xbox"))
 		{
-			rest = next_word(rest, name, sizeof(name));
-			rest = next_word(rest, size_text, sizeof(size_text));
-			next_word(rest, hash, sizeof(hash));
+			name_size_hash(rest, name, sizeof(name), size_text, sizeof(size_text), hash, sizeof(hash));
 			if (strlen(hash) == 64)
 			{
 				strcpy(xbox_hash, hash);
@@ -530,8 +561,11 @@ boolean linked_maps_custom_edition_of(char const *key, char *name, int size, uns
 				break;
 			if (strcmp(word, "ce"))
 				continue;
-			rest = next_word(rest, level, sizeof(level));
-			next_word(rest, size_text, sizeof(size_text));
+			{
+				char hash[80];
+
+				name_size_hash(rest, level, sizeof(level), size_text, sizeof(size_text), hash, sizeof(hash));
+			}
 			if (!custom_edition_level_name(level) || !strchr(level, '\\'))
 				break;
 			snprintf(name, (size_t)size, "%s", strchr(level, '\\') + 1);

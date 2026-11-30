@@ -506,7 +506,8 @@ static boolean map_head_read(char const *path, struct map_head *head)
 	head->checksum = head->file_checksum = header_long(header + 0x64);
 	version = header_long(header + 0x704);
 	/* ('shrd', stored as 'head' is) */
-	if (!memcmp(header + 0x700, "drhs", 4) && (version == 1 || version == 2))
+	/* ((v1.235) and versions 3 and 4, format 4's: the same fields, a recipe after them) */
+	if (!memcmp(header + 0x700, "drhs", 4) && version >= 1 && version <= 4)
 	{
 		head->size = header_long(header + 0x730);
 		head->checksum = header_long(header + 0x734);
@@ -516,7 +517,7 @@ static boolean map_head_read(char const *path, struct map_head *head)
 			head->pack_checksum = header_long(header + 0x728);
 			head->pack_length = header_long(header + 0x72C);
 		}
-		if (version == 2 && shared_name_valid((char const *)header + 0x738))
+		if (version >= 2 && shared_name_valid((char const *)header + 0x738))
 		{
 			memcpy(head->stock, header + 0x738, SHARED_NAME_SIZE);
 			head->stock_checksum = header_long(header + 0x758);
