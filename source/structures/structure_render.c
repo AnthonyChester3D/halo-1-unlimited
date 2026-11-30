@@ -673,6 +673,7 @@ static struct
 	boolean valid;
 	boolean gates_ok;   /* (no chunk's material ends past its lightmap's last material's end: structure_render_pass_by_record) */
 	short chunk_count;
+	long materials_walked;   /* (the materials the kept walk looked at: worth going through the chunks when far more) */
 	struct pass_record_chunk *chunks;   /* (PASS_RECORD_MOST, from the heap at first use) */
 } pass_record;
 
@@ -840,8 +841,12 @@ passed by the main view's walk with a surface no later than it, so they end at o
 them too. The one exception is a lightmap's first test (its last material ends at or before the surface: all of it
 passed), which could pass over a material that ends later than the lightmap's last: the record notes any such
 material (gates_ok), and the pass then walks as before. Done in two steps: the chunks found first (each surface found
-in the main view's list, in order; anything not there, out of order, or a lightmap that should have a chunk and has
-none = walk as before, nothing drawn yet), then drawn: the same calls, in the same order, as the walk's */
+between the first and last surface of one of the main view's chunks, in order: a surface between the main view's
+chunks, out of order, or a lightmap that should have a chunk and has none = walk as before, nothing drawn yet; a surface
+of this list that isn't the main view's but lies inside a chunk's span still belongs to that chunk's material: the
+materials before it end at or before the chunk's first surface, and the chunk's own ends past its last), then drawn:
+the same calls, in the same order, as the walk's. Two reads of the main view's list a chunk (an earlier version matched
+each surface against it and walked the whole list on a map like No Remorse, several times a frame) */
 static boolean structure_render_pass_by_record(
 	long *surface_indices,
 	long surface_count,
@@ -891,24 +896,24 @@ static boolean structure_render_pass_by_record(
 		}
 		if (lightmap_open)
 		{
+			long const lowest = main_surfaces[main_position];
+			long const highest = main_surfaces[main_end - 1];
 			long taken = 0;
 
-			while (cursor < end && main_position < main_end)
+			/* (the chunk's surfaces lie between its first and last; one of this list's that lies between two chunks
+			(none of the main view's) could belong to a material the main view's walk passed over: walked as before) */
+			if (*cursor < lowest)
 			{
-				if (*cursor < main_surfaces[main_position])
+				return FALSE;
+			}
+			while (cursor < end && *cursor <= highest)
+			{
+				if (*cursor <= previous)
 				{
 					return FALSE;
 				}
-				if (*cursor == main_surfaces[main_position])
-				{
-					if (*cursor <= previous)
-					{
-						return FALSE;
-					}
-					previous = *cursor++;
-					taken++;
-				}
-				main_position++;
+				previous = *cursor++;
+				taken++;
 			}
 			if (taken > 0)
 			{
@@ -1028,7 +1033,7 @@ static void structure_render_pass(
 #define PASS_CB_END()
 #endif
 
-#if defined(HALO_XBOX_TARGET)
+#if defined(HALO_XBOX_TARGET) && !defined(OXBOX_PASS_OLD)   /* (lab: OXBOX_PASS_OLD = every pass walks, as before v1.237) */
 	if (surface_indices == render.environment_surface_indices &&
 		dynamic_triangles_index == structure_render_globals.environment_triangles_index)
 	{
@@ -1063,9 +1068,13 @@ static void structure_render_pass(
 		pass_record.valid = FALSE;
 		pass_record.gates_ok = TRUE;
 		pass_record.chunk_count = 0;
+		pass_record.materials_walked = 0;
 		record = pass_record.chunks != NULL;
 	}
+	/* (going through the chunks pays where the walk passes many materials with nothing to draw: Precipice's main view
+	looked at ~850 materials for ~110 chunks; No Remorse's 182 for 155 and a tiny map's 2 for 2 walk as cheaply) */
 	else if (pass_record.valid && pass_record.gates_ok && surface_count > 0 &&
+		pass_record.materials_walked > 2 * (long)pass_record.chunk_count &&
 		dynamic_triangles_index != structure_render_globals.environment_triangles_index)
 	{
 #if defined(OXBOX_LIGHT_CHECK)
@@ -1167,6 +1176,12 @@ static void structure_render_pass(
 			}
 #if defined(OXBOX_LIGHT_COUNT)
 			lab[4]++;
+#endif
+#if defined(HALO_XBOX_TARGET)
+			if (record)
+			{
+				pass_record.materials_walked++;
+			}
 #endif
 
 			material = TAG_BLOCK_GET_ELEMENT(
