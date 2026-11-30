@@ -58,7 +58,7 @@ into the next program's memory) */
 #define TITLE "Halo 1 Unlimited installer"
 /* the installer's version: a package carrying a higher one can update it (tools/mkpackage.py reads it from the mark) */
 #ifndef INSTALLER_VERSION
-#define INSTALLER_VERSION 80
+#define INSTALLER_VERSION 81
 #endif
 __attribute__((used)) static struct
 {
@@ -759,8 +759,9 @@ static int poll_input(void)
 static int library_watch_state(void);
 static int library_watch_seen;
 
-/* (the spinner stops while it waits for a button: nothing is being done; and moves again after it) */
-static int wait_input(void)
+/* (the spinner stops while it waits for a button: nothing is being done; and moves again after it, unless spin is 0:
+wait_input_then) */
+static int wait_input_then(int spin)
 {
 	int b;
 	screen_spinner(0);
@@ -780,8 +781,13 @@ static int wait_input(void)
 		}
 		Sleep(16);
 	}
-	screen_spinner(1);
+	screen_spinner(spin);
 	return b;
+}
+
+static int wait_input(void)
+{
+	return wait_input_then(1);
 }
 
 /* ---- files ---- */
@@ -4964,7 +4970,11 @@ static void player_shelf(struct halo *h, int shelf)
 		text_print(line, sizeof(line), "A mark  Y its pack  X sort  LT/RT jump  START get  B back");
 		screen_text(SCREEN_ROWS - 1, SCREEN_COLUMNS - (int)strlen(line), COLOUR_DIM, "%s", line);
 		screen_show();
-		b = wait_input();
+		/* (installer 81: browsing, map to map, is quick: no spinner after a press, whose corner drew over the picture;
+		START's downloads have it) */
+		b = wait_input_then(0);
+		if (b == START)
+			screen_spinner(1);
 		if (b == UP || b == DOWN)
 		{
 			int step = b == UP ? -1 : 1, k = chosen + step;
@@ -5544,7 +5554,10 @@ static void player_manage(struct halo *h)
 		text_print(line, sizeof(line), "A mark  Y its pack  X sort  LT/RT jump  START delete  B back");
 		screen_text(SCREEN_ROWS - 1, SCREEN_COLUMNS - (int)strlen(line), COLOUR_DIM, "%s", line);
 		screen_show();
-		b = wait_input();
+		/* (installer 81: as the shelves: no spinner while browsing, over the picture; START's deleting has it) */
+		b = wait_input_then(0);
+		if (b == START)
+			screen_spinner(1);
 		if (b == UP || b == DOWN)
 		{
 			int step = b == UP ? -1 : 1, n = chosen + step;
