@@ -16,7 +16,7 @@ SECTIONS {
      oxbox_perf_load); .oxperf_code is other files' code only the perf sweep calls (showcase.c's SHOWCASE_SWEEP_CODE) */
   . = ALIGN(0x1000);
   __oxperf_start = .;
-  .oxperf : { *oxbox_perf.o(.text .text.* .rodata .rodata.* .data .data.*) *(.oxperf_code) }
+  .oxperf : { *oxbox_perf.o(.text .text.* .rodata .rodata.* .data .data.*) *(.oxperf_code) *(.oxperf_data) }
   __oxperf_load_end = .;
   .oxperf.bss (NOLOAD) : { *oxbox_perf.o(.bss .bss.* COMMON) }
   __oxperf_end = .;

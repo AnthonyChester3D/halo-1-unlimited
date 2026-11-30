@@ -1247,6 +1247,14 @@ void main_present_frame(
 	struct file_reference reference;
 	char path[512];
 
+#if defined(OXBOX_SHOWCASE)
+	{
+		/* oxbox (v1.230): Black in a perf sweep's run: this frame saved before it's shown (port/linux/game/showcase.c) */
+		void showcase_screenshot_frame(void);
+
+		showcase_screenshot_frame();
+	}
+#endif
 	render_frame_present(NULL, main_globals.movie);
 	if (global_screenshot_count.count <= 0 && main_globals.movie)
 	{

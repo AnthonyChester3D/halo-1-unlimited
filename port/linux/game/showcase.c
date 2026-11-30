@@ -260,6 +260,9 @@ static struct
 	boolean sweep_paused;               /* (a press interrupted it: it goes on after 2 minutes idle) */
 	unsigned long press_time;           /* (v1.221: the last press but White's, event_manager.c) */
 	unsigned long mark_time;            /* (v1.221: White pressed in a run (showcase_mark), 0 none) */
+	short mark_kind;                    /* (v1.230: what's shown then: the name (White tapped), marked, unmarked (held),
+	                                       a screenshot saved, or not (Black)) */
+	boolean screenshot_wanted;          /* (v1.230: Black pressed in a run: the next frame saved) */
 } showcase;
 
 /* the perf sweep's own code here is in the perf log's XBE section (OXPERF: link.ld's .oxperf_code), loaded only
@@ -274,6 +277,16 @@ static __attribute__((noinline)) struct oxbox_perf_hooks *showcase_sweep(
 		return NULL;
 	return oxbox_perf;
 }
+
+/* (v1.230) what White's or Black's text in a sweep's run says (showcase.mark_kind) */
+enum
+{
+	_showcase_mark_name,
+	_showcase_mark_marked,
+	_showcase_mark_unmarked,
+	_showcase_mark_shot,
+	_showcase_mark_no_shot
+};
 
 /* ---------- private code: the file */
 
@@ -1689,25 +1702,56 @@ static SHOWCASE_SWEEP_CODE void showcase_sweep_leave_solo(
 	cheat.deathless_player = FALSE;
 }
 
-/* v1.221: White pressed in a sweep's run: the map marked (perf\sweep_marks.txt: oxbox_perf.c) and its name shown */
+/* v1.221: White pressed in a sweep's run: its name shown. (v1.230) Held a second: the map marked, or its mark taken
+back (perf\sweep_marks.txt: oxbox_perf.c); a tap had marked it, and a name was often all that was wanted */
 static SHOWCASE_SWEEP_CODE void showcase_sweep_mark(
-	struct oxbox_perf_hooks *sweep)
+	struct oxbox_perf_hooks *sweep,
+	boolean held)
 {
-	sweep->sweep_mark(showcase.key, showcase.title);
+	showcase.mark_kind = !held ? _showcase_mark_name : sweep->sweep_mark(showcase.key, showcase.title) ?
+		_showcase_mark_marked : _showcase_mark_unmarked;
 	showcase.mark_time = system_milliseconds() | 1;
 }
 
 /* ---------- public code */
 
 boolean showcase_mark(
-	void)
+	boolean held)
 {
 	struct oxbox_perf_hooks *sweep = showcase_sweep();
 
 	if (!sweep || !sweep->sweep_mark || !showcase.sweep_kind || showcase.state == _showcase_off || !showcase.key[0])
 		return FALSE;
-	showcase_sweep_mark(sweep);
+	showcase_sweep_mark(sweep, held);
 	return TRUE;
+}
+
+/* v1.230: Black pressed in a sweep's run: the next frame saved (showcase_screenshot_frame) */
+boolean showcase_screenshot(
+	void)
+{
+	struct oxbox_perf_hooks *sweep = showcase_sweep();
+
+	if (!sweep || !sweep->screenshot || !showcase.sweep_kind || showcase.state == _showcase_off || !showcase.key[0])
+		return FALSE;
+	showcase.screenshot_wanted = TRUE;
+	return TRUE;
+}
+
+/* v1.230: each frame before it's presented (main.c main_present_frame): the frame saved when Black asked for it */
+void showcase_screenshot_frame(
+	void)
+{
+	struct oxbox_perf_hooks *sweep;
+
+	if (!showcase.screenshot_wanted)
+		return;
+	showcase.screenshot_wanted = FALSE;
+	if ((sweep = showcase_sweep()) != NULL && sweep->screenshot)
+	{
+		showcase.mark_kind = sweep->screenshot(showcase.key) ? _showcase_mark_shot : _showcase_mark_no_shot;
+		showcase.mark_time = system_milliseconds() | 1;
+	}
 }
 
 unsigned long showcase_idle_milliseconds(
@@ -2230,8 +2274,12 @@ SHOWCASE_MARK_SECONDS (the run goes on; its few seconds of text cost the drawing
 static SHOWCASE_SWEEP_CODE void showcase_mark_render(
 	void)
 {
-	static wchar_t const marked[] = L"Marked: ";
-	wchar_t text[NUMBEROF(marked) + NUMBEROF(showcase.title)];
+	/* (v1.230: by mark_kind, each 24 characters apart, in the perf log's XBE section with this code) */
+	static wchar_t const lead[] __attribute__((section(".oxperf_data"))) =
+		L"\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0Marked: \0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0Unmarked: \0\0\0\0\0\0\0\0\0\0\0\0\0\0Screenshot saved: \0\0\0\0\0\0Screenshot not saved: \0\0";
+	wchar_t const *marked = lead + 24 * (showcase.mark_kind >= 0 && showcase.mark_kind <= _showcase_mark_no_shot ?
+		showcase.mark_kind : 0);
+	wchar_t text[24 + NUMBEROF(showcase.title)];
 	real seconds;
 	long length;
 

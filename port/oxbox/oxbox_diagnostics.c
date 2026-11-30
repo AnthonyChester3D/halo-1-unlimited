@@ -140,6 +140,9 @@ float oxbox_diagnostics_fps;
 void oxbox_diagnostics_frame(void)
 {
 	static unsigned long second_start, frames;
+#if defined(OXBOX_SHOWCASE)
+	static unsigned long white_down[MAXIMUM_GAMEPADS];
+#endif
 	unsigned long now = GetTickCount();
 	short pad_index;
 
@@ -162,8 +165,22 @@ void oxbox_diagnostics_frame(void)
 			break;
 		}
 #if defined(OXBOX_SHOWCASE)
-		/* (v1.221: White, in a perf sweep's run: the map marked for later, its name shown; else nothing) */
-		if (pad && pad->buttons[_gamepad_analog_button_white] == 1 && showcase_mark())
+		/* (in a perf sweep's run: White tapped, the map's name shown; (v1.230) held a second, the map marked for later, or
+		its mark taken back (v1.221: tapped marked it); Black, a screenshot. Else nothing) */
+		if (pad && pad->buttons[_gamepad_analog_button_white] == 1)
+		{
+			white_down[pad_index] = now | 1;
+			if (showcase_mark(FALSE))
+				break;
+		}
+		else if (pad && pad->buttons[_gamepad_analog_button_white] && white_down[pad_index] &&
+			now - white_down[pad_index] >= 1000)
+		{
+			white_down[pad_index] = 0;
+			if (showcase_mark(TRUE))
+				break;
+		}
+		if (pad && pad->buttons[_gamepad_analog_button_black] == 1 && showcase_screenshot())
 			break;
 #endif
 	}

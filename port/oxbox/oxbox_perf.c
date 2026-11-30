@@ -3637,17 +3637,61 @@ static unsigned long sweep_identity(
 	return identity;
 }
 
+/* (v1.230) whether the key's last line in perf\sweep_marks.txt (path) marked it: a line's second column is the key
+as written (key_text), its fourth "unmarked" when White held again took the mark back */
+static boolean sweep_marked(
+	char const *path,
+	char const *key_text,
+	long key_length)
+{
+	char buffer[1024], line[256];
+	boolean marked = FALSE;
+	unsigned long got;
+	long length = 0;
+	HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+
+	if (file == INVALID_HANDLE_VALUE)
+		return FALSE;
+	while (ReadFile(file, buffer, sizeof(buffer), &got, NULL) && got)
+	{
+		unsigned long k;
+
+		for (k = 0; k < got; k++)
+		{
+			char const *p;
+
+			if (buffer[k] != '\n')
+			{
+				if (length < (long)sizeof(line) - 1)
+					line[length++] = buffer[k];
+				continue;
+			}
+			line[length] = 0;
+			length = 0;
+			p = strchr(line, ',');
+			if (!p || _strnicmp(p + 1, key_text, key_length) || p[1 + key_length] != ',')
+				continue;
+			p = strchr(p + 2 + key_length, ',');
+			marked = !(p && !strncmp(p + 1, "unmarked", 8));
+		}
+	}
+	CloseHandle(file);
+	return marked;
+}
+
 /* v1.221: White pressed in a sweep's run (showcase.c showcase_mark, "Marked: <name>" on screen): the map
 marked for a look later. A line in perf\sweep_marks.txt (Send logs carries it; the map tracker lists the maps marked):
 the time (UTC), the key, its version (as sweep.csv's identity), the run and its bots (-1 when the mark came after
-the run had ended), the map's name. The run goes on and is counted */
-static void sweep_mark(
+the run had ended), the map's name. The run goes on and is counted. (v1.230: White held, not tapped; held again on a
+map marked already, the mark taken back: a line with "unmarked" for its run and -1 for its bots. FALSE then) */
+static boolean sweep_mark(
 	char const *key,
 	wchar_t const *name)
 {
 	char path[64], text[80];
 	boolean run = sweep.active && !_stricmp(key, sweep.map_key);
-	struct perf_line line;
+	struct perf_line line, key_text;
+	boolean unmark;
 	unsigned long put;
 	SYSTEMTIME time;
 	HANDLE file;
@@ -3662,20 +3706,27 @@ static void sweep_mark(
 		time.wMinute, time.wSecond);
 	path[sizeof(path) - 1] = 0;
 	put_text(&line, path); put_comma(&line);
+	key_text.length = 0;
+	sweep_put_text(&key_text, key);
+	sweep_path(path, sizeof(path), "sweep_marks.txt");
+	unmark = sweep_marked(path, key_text.text, key_text.length);
 	sweep_put_text(&line, key); put_comma(&line);
 	sweep_put_hex(&line, run ? sweep.identity : key[0] == '+' ? sweep_identity(key) : 1ul); put_comma(&line);
-	put_signed(&line, run ? sweep.run : -1L); put_comma(&line);
-	put_signed(&line, run ? (long)sweep.bots : -1L); put_comma(&line);
+	if (unmark)
+		put_text(&line, "unmarked");
+	else
+		put_signed(&line, run ? sweep.run : -1L);
+	put_comma(&line);
+	put_signed(&line, run && !unmark ? (long)sweep.bots : -1L); put_comma(&line);
 	sweep_put_text(&line, text);
 	put_char(&line, '\r');
 	put_char(&line, '\n');
-	platform_log("perf sweep: marked %s (%s) for a look later", key, text);
-	sweep_path(path, sizeof(path), "sweep_marks.txt");
+	platform_log("perf sweep: %s %s (%s)", unmark ? "unmarked" : "marked for a look later:", key, text);
 	file = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
 	if (file == INVALID_HANDLE_VALUE)
 	{
 		platform_log("perf sweep: %s couldn't be written (error %lu)", path, (unsigned long)GetLastError());
-		return;
+		return !unmark;
 	}
 	if (!GetFileSize(file, NULL))
 	{
@@ -3686,6 +3737,101 @@ static void sweep_mark(
 	SetFilePointer(file, 0, NULL, FILE_END);
 	WriteFile(file, line.text, (unsigned long)line.length, &put, NULL);
 	CloseHandle(file);
+	return !unmark;
+}
+
+/* (v1.230) Black in a sweep's run (showcase.c showcase_screenshot; main_present_frame calls this before the frame is
+presented): the frame drawn saved as perf\shots\<the key's last part>_<day>-<hhmmss>.bmp, 24 bits a pixel, bottom row
+first. A widescreen frame (drawn squeezed into 640 by 480) is stretched to 854 wide, as a TV shows it. Its writes
+(about 1.2 MB) hold up that frame a tenth of a second or so */
+static boolean sweep_screenshot(
+	char const *key)
+{
+	byte buffer[16384];
+	char path[96], leaf[24];
+	char const *from = key;
+	D3DSurface *surface = NULL;
+	D3DSURFACE_DESC description;
+	D3DLOCKED_RECT locked;
+	boolean saved = FALSE;
+	SYSTEMTIME time;
+	HANDLE file;
+	long k, y, used = 0, width, height, row;
+	unsigned long put;
+
+	for (k = 0; key[k]; k++)
+		if (key[k] == '/' || key[k] == '\\')
+			from = key + k + 1;
+	for (k = 0; from[k] && k < (long)sizeof(leaf) - 4; k++)
+		leaf[k] = strchr("<>:\"|?*+, ", from[k]) ? '_' : from[k];
+	leaf[k] = 0;
+	sweep_path(path, sizeof(path), "shots");
+	CreateDirectoryA(path, NULL);
+	GetSystemTime(&time);
+	_snprintf(path, sizeof(path), "%c:\\perf\\shots\\%s_%02d-%02d%02d%02d.bmp", sweep.drive ? sweep.drive : 'D', leaf,
+		time.wDay, time.wHour, time.wMinute, time.wSecond);
+	path[sizeof(path) - 1] = 0;
+	if (!global_d3d_device || IDirect3DDevice8_GetBackBuffer(global_d3d_device, 0, D3DBACKBUFFER_TYPE_MONO, &surface) < 0 ||
+		!surface)
+	{
+		return FALSE;
+	}
+	IDirect3DSurface8_GetDesc(surface, &description);
+	if (description.Size == description.Width * description.Height * 4 &&
+		IDirect3DSurface8_LockRect(surface, &locked, NULL, D3DLOCK_TILED | D3DLOCK_READONLY) >= 0 && locked.pBits)
+	{
+		extern int oxbox_widescreen(void);
+
+		height = (long)description.Height;
+		width = oxbox_widescreen() ? ((long)description.Width * 4 + 2) / 3 : (long)description.Width;
+		row = (width * 3 + 3) & ~3;
+		file = CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+		if (file != INVALID_HANDLE_VALUE)
+		{
+			/* (the file's header and its bitmap's: 54 bytes) */
+			unsigned long size = 54 + (unsigned long)(row * height);
+			unsigned long head[14] = { 0, size, 0, 54, 40, (unsigned long)width, (unsigned long)height, 1 | (24 << 16), 0,
+				(unsigned long)(row * height), 2835, 2835, 0, 0 };
+
+			buffer[0] = 'B';
+			buffer[1] = 'M';
+			csmemcpy(buffer + 2, (byte *)head + 4, 52);
+			used = 54;
+			saved = TRUE;
+			for (y = height - 1; y >= 0 && saved; y--)
+			{
+				byte const *source = (byte const *)locked.pBits + y * locked.Pitch;
+				byte *out;
+				long x;
+
+				if (used + row > (long)sizeof(buffer))
+				{
+					saved = WriteFile(file, buffer, (unsigned long)used, &put, NULL) && put == (unsigned long)used;
+					used = 0;
+				}
+				out = buffer + used;
+				for (x = 0; x < width; x++)
+				{
+					byte const *pixel = source + (x * (long)description.Width / width) * 4;
+
+					out[0] = pixel[0];
+					out[1] = pixel[1];
+					out[2] = pixel[2];
+					out += 3;
+				}
+				for (x = width * 3; x < row; x++)
+					*out++ = 0;
+				used += row;
+			}
+			if (saved && used)
+				saved = WriteFile(file, buffer, (unsigned long)used, &put, NULL) && put == (unsigned long)used;
+			CloseHandle(file);
+		}
+		IDirect3DSurface8_UnlockRect(surface);
+	}
+	IDirect3DSurface8_Release(surface);
+	platform_log("perf sweep: %s %s", saved ? "screenshot saved as" : "the screenshot wasn't saved:", path);
+	return saved;
 }
 
 /* the map at the cursor: its runs, and which have rows */
@@ -5944,6 +6090,7 @@ struct oxbox_perf_hooks *oxbox_perf_start(
 		perf_hooks.sweep_spawn_shots = sweep_spawn_shots;
 		perf_hooks.sweep_fatal = sweep_fatal;
 		perf_hooks.sweep_mark = sweep_mark;
+		perf_hooks.screenshot = sweep_screenshot;
 		perf.quiet = !sweep.detail;
 		platform_log("perf sweep: on: %ld s a run%s", sweep.seconds, perf.quiet ? ", no per-second files" : "");
 	}

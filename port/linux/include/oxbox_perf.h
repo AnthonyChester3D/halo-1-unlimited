@@ -72,8 +72,11 @@ struct oxbox_perf_hooks
 	"load:" line, once the first frame is drawn */
 	void (*load)(long step, char const *name);
 	/* (v1.221) White pressed in a sweep's run (showcase.c showcase_mark): the map (its key, its name) marked
-	for a look later, a line in perf\sweep_marks.txt */
-	void (*sweep_mark)(char const *key, wchar_t const *name);
+	for a look later, a line in perf\sweep_marks.txt. (v1.230: White held; a map marked already, unmarked: FALSE) */
+	boolean (*sweep_mark)(char const *key, wchar_t const *name);
+	/* (v1.230) Black pressed in a sweep's run: the frame about to be shown saved as perf\shots\<map>_<time>.bmp, from
+	main_present_frame before it's presented (FALSE: not saved) */
+	boolean (*screenshot)(char const *key);
 };
 
 /* a map load's steps, each the end of one (game.c, cache_files.c, scenario.c): the copies into the cache (a map, its
