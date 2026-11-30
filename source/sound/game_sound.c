@@ -843,10 +843,36 @@ void game_sound_update(
 	}
 	else if (game_sound_globals->music_looping_sound_index != NONE)
 	{
-		struct game_looping_sound_datum *sound =
-			game_looping_sound_get(game_sound_globals->music_looping_sound_index);
+		struct game_looping_sound_datum *sound = (struct game_looping_sound_datum *)datum_try_and_get(
+			game_looping_sound_data,
+			game_sound_globals->music_looping_sound_index);
 
-		if (sound->definition_index != background_sound_definition_index)
+		/* port (v1.237): the background loop gone by itself: a sound played once (a looping sound flagged a fake impulse
+		sound, or one that couldn't play) is deleted when it ends (update_potentially_audible_looping_sound), and the
+		index here was left pointing at it. Retail Halo's datum_get read the freed entry anyway, which still held its
+		definition (datum_delete clears only the identifier), so nothing happened until the background changed, then
+		the new one started; the port's datum_get gives NULL for it, and this crashed (the v1.235 overnight sweep, Kill
+		Team, the camera moving to another cluster). The same now: the freed entry's definition read while the entry
+		is still free; an entry another sound has taken since counts as another background (that sound isn't stopped,
+		as retail would have) */
+		if (!sound)
+		{
+			long const absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(game_sound_globals->music_looping_sound_index);
+			struct game_looping_sound_datum const *freed = absolute_index < game_looping_sound_data->maximum_count
+				? (struct game_looping_sound_datum const *)((byte *)game_looping_sound_data->data +
+					absolute_index * game_looping_sound_data->size)
+				: NULL;
+
+			if (!freed || ((struct datum_header const *)freed)->identifier != 0 ||
+				freed->definition_index != background_sound_definition_index)
+			{
+				game_sound_globals->music_looping_sound_index = unattached_looping_sound_start(
+					background_sound_definition_index,
+					NONE,
+					1.f);
+			}
+		}
+		else if (sound->definition_index != background_sound_definition_index)
 		{
 			unattached_looping_sound_stop(game_sound_globals->music_looping_sound_index);
 			game_sound_globals->music_looping_sound_index = unattached_looping_sound_start(
