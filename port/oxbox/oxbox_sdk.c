@@ -561,6 +561,10 @@ zlib's deflate, in a section of its own, OXSHOT (port/oxbox/oxbox_shot.c), loade
 The perf log's hooks are off meanwhile: the tiles' drawing isn't the frame's. TRUE when the PNG was saved */
 struct render_window;
 int oxbox_shot_take(struct render_window *windows, const char *key);
+/* (v1.246: a 128 MB console's RAM cache lends a big screenshot its picture's room: port/oxbox/oxbox_ram.c, NULL
+elsewhere) */
+unsigned char **(*oxbox_ram_lend)(unsigned long bytes, long *count);
+void (*oxbox_ram_lend_back)(void);
 
 int oxbox_big_screenshot(struct render_window *windows, const char *key)
 {
