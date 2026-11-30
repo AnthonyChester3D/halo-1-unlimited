@@ -73,3 +73,26 @@ the port's name and does nothing of its own).
 Everything else the game sends names objects by their datum index, which is the same on every machine only if both
 maps place the same objects in the same order, with the same gameplay data: that's what Perfect Conversion and its
 pair checker guarantee, and why a link written by `tools/h1ulink.py` (which checks none of it) is for tests.
+
+## An MCC link on the server: the port played, the MCC map shown to PCs
+
+A folder map whose link names an MCC map (its `mcc` line) and no Custom Edition map is played on the port itself,
+and the server shows its PCs the MCC map, as OpenCE's MCC hosts do:
+
+- A PC's copy of the game's settings names the MCC map (`mcc_maps\<package>\<level>`), its checksum as the version,
+  and its content and metadata SHA-256 (the network game's MCC identity). Xboxes get the game as it is.
+- A PC checks its own package against that identity before it joins. It holds its place with OpenCE's admission
+  messages (105), which the server answers (`mcc_admission.c`, OpenCE's state machine); while it checks, the game
+  waits for it as for a download. Its conversion of the MCC map is waited for while it says it is converting
+  (messages 106, `mcc_load_network.c`'s allowance).
+- Tag IDs go between the port's and the MCC map's (a tag line names the MCC map's first), and the scripts run on
+  the server alone, as with a Custom Edition link.
+- MCC maps aren't sent to PCs: they're too big. A PC without the package can't join.
+
+OpenCE's PCs compare the metadata identity too: the SHA-256 of `MCC package metadata 1`, then for `ModInfo.json`
+and the level's map JSON (its `GameModContents.MultiplayerMaps` entry), in lowercased path order, each path
+(lowercased, `/`), a NUL, its size (4 bytes, little-endian) and its bytes (OpenCE's `mcc_share_metadata_digest`).
+A link whose metadata is `-` (zeros) lets in only PCs whose package has no `ModInfo.json`. A workshop package has
+one, so the link must carry its hash. Lab check: our server hosting Halo Map Porter's DeathTrap port, with its link
+given the workshop package's metadata hash, let upstream OpenCE build 405's Linux client join with
+`mcc_maps\3496239361`. The client converted the map, joined, and traded shots with the server's bots.

@@ -1534,6 +1534,26 @@ boolean network_game_server_handle_client_message(
 					}
 					break;
 				}
+				/* (oxbox: an MCC linked game's PCs' file checks and conversions, OpenCE's admission and loading
+				messages, from any machine that joined, from its stream alone: port/linux/game/linked_maps.c) */
+				{
+					boolean linked_maps_handles_message(void const *message, unsigned size);
+					void linked_maps_handle_message(long machine_index, void const *message, unsigned size,
+						boolean reliable);
+
+					if (linked_maps_handles_message(message, message_buffer_size))
+					{
+						long machine_index;
+
+						if (network_game_server_client_machine_is_joined_to_game(server, machine) &&
+							network_game_server_get_client_machine(server, machine, &machine_index))
+						{
+							network_game_server_client_machine_heard(server, machine);
+							linked_maps_handle_message(machine_index, message, message_buffer_size, TRUE);
+						}
+						break;
+					}
+				}
 				/* (port: map sharing's from any machine that joined, in the
 				lobby too, from its stream alone: map_share.c) */
 				if (map_share_handles_message(message, message_buffer_size))

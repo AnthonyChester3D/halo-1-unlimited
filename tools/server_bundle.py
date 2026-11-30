@@ -16,9 +16,10 @@ OUT gets:
   or tagpool.c's from Halo's maps; it is made from Halo's own data, so it isn't in the library);
 - pool.txt: server.pool's value, every map with the gametypes its info .txt's "Gametypes:" line names (slayer when
   it names none), for the web page's Playlist tab or config.toml;
-- report.txt: each map's kind (Campaign: a level, left out of the pool (key:coop in a rotation plays it); Crossplay: a Custom Edition link and its map found; Xbox only: no link, or an MCC
-  link: the server can't show PCs an MCC map yet; a Custom Edition link whose map wasn't found or isn't that build)
-  and anything missing.
+- report.txt: each map's kind (Campaign: a level, left out of the pool (key:coop in a rotation plays it); Crossplay:
+  a Custom Edition link and its map found; Crossplay (MCC): an MCC link, the server playing the port as the MCC map
+  for PCs that have it (docs/linked_maps.md); Xbox only: no link, a Custom Edition link whose map wasn't found or
+  isn't that build, or an MCC link without the package's metadata hash) and anything missing.
 
 Copies only what isn't there already the same; run it again after the library changes. Nothing in LIBRARY is changed.
 """
@@ -76,8 +77,9 @@ def links_of(folder):
                         found.append(('ce',) + parsed)
                 elif word == 'mcc':
                     words = rest.split()
-                    if words:
-                        found.append(('mcc', words[0], None, None))
+                    if len(words) >= 4:
+                        # (name, content, metadata or -, checksum)
+                        found.append(('mcc', words[0], words[2], None))
     return found
 
 
@@ -185,7 +187,13 @@ def main():
         kind, notes = 'Xbox only', []
         for link_kind, name, size, digest in links_of(folder):
             if link_kind == 'mcc':
-                notes.append('MCC link (%s): Xbox only until the server can show PCs an MCC map' % name)
+                # (the server plays the port and shows PCs the MCC map: linked_maps.c. OpenCE's PCs check the
+                # package's metadata too: a link without its hash lets in only PCs whose package has none)
+                if size == '-':
+                    notes.append('MCC link (%s) without the package\'s metadata hash: PCs with the workshop package '
+                                 'can\'t join (Halo Map Porter to fill it in)' % name)
+                else:
+                    kind = 'Crossplay (MCC)'
                 continue
             leaf = name.split('\\')[-1]
             found = os.path.join(pc_side, leaf + '.map') if pc_side else None
@@ -216,11 +224,11 @@ def main():
     with open(os.path.join(args.out, 'pool.txt'), 'w', newline='\n') as f:
         f.write(', '.join(pool) + '\n')
     with open(os.path.join(args.out, 'report.txt'), 'w', newline='\n') as f:
-        f.write('# server_bundle.py: %d maps (%d Crossplay, %d Xbox only, %d campaign levels)\n' % (
-            len(rows), sum(r[1] == 'Crossplay' for r in rows), sum(r[1] == 'Xbox only' for r in rows),
-            sum(r[1] == 'Campaign' for r in rows)))
+        f.write('# server_bundle.py: %d maps (%d Crossplay, %d Crossplay (MCC), %d Xbox only, %d campaign levels)\n' % (
+            len(rows), sum(r[1] == 'Crossplay' for r in rows), sum(r[1] == 'Crossplay (MCC)' for r in rows),
+            sum(r[1] == 'Xbox only' for r in rows), sum(r[1] == 'Campaign' for r in rows)))
         for key, kind, gametypes, notes in rows:
-            f.write('%-40s %-10s %-32s %s\n' % (key, kind, gametypes, notes))
+            f.write('%-40s %-15s %-32s %s\n' % (key, kind, gametypes, notes))
         if problems:
             f.write('\n# problems\n' + '\n'.join(problems) + '\n')
     print('%d maps (%d Crossplay, %d Xbox only), %d files copied; %s' % (

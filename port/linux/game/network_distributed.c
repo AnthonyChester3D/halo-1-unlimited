@@ -5289,6 +5289,20 @@ void network_distributed_handle_message(
 		network_voice_handle_message(machine_index, message, size);
 		return;
 	}
+#if !defined(HALO_XBOX_TARGET)
+	/* (oxbox: an MCC linked game's PCs' file checks and conversions: linked_maps.c) */
+	{
+		boolean linked_maps_handles_message(void const *message, unsigned size);
+		void linked_maps_handle_message(long machine_index, void const *message, unsigned size, boolean reliable);
+
+		if (linked_maps_handles_message(message, size))
+		{
+			linked_maps_handle_message(machine_index, message, size, machine_index != NONE &&
+				distributed_handling_stream_message);
+			return;
+		}
+	}
+#endif
 	/* (map sharing's, in the lobby too, over the host's connection alone:
 	map_share.c) */
 	if (map_share_handles_message(message, size))

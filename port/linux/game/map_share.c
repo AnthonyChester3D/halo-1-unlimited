@@ -3052,6 +3052,7 @@ static boolean host_machine_downloading(
 
 /* (oxbox: an Xbox downloading the host's folder map: map_share_xbox.c) */
 boolean map_share_xbox_machine_needs_map(long machine_index);
+boolean linked_maps_machine_checking(long machine_index, boolean needs_map);
 boolean map_share_xbox_machine_downloading(long machine_index);
 void map_share_xbox_update(void);
 
@@ -3061,7 +3062,8 @@ boolean map_share_machine_downloading(
 	struct host_machine const *machine = host_machine_valid(machine_index) ?
 		&map_share_globals.machines[machine_index] : NULL;
 
-	return (machine && host_machine_downloading(machine)) || map_share_xbox_machine_downloading(machine_index);
+	return (machine && host_machine_downloading(machine)) || map_share_xbox_machine_downloading(machine_index) ||
+		linked_maps_machine_checking(machine_index, FALSE);
 }
 
 boolean map_share_machine_needs_map(
@@ -3070,8 +3072,9 @@ boolean map_share_machine_needs_map(
 	struct host_machine const *machine = host_machine_valid(machine_index) ?
 		&map_share_globals.machines[machine_index] : NULL;
 
+	/* (oxbox: a PC of an MCC linked game checking its files: linked_maps.c) */
 	return (machine && !machine->downloaded && host_machine_downloading(machine)) ||
-		map_share_xbox_machine_needs_map(machine_index);
+		map_share_xbox_machine_needs_map(machine_index) || linked_maps_machine_checking(machine_index, TRUE);
 }
 
 static boolean host_in_game(

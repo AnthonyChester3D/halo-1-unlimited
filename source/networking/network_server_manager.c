@@ -2468,7 +2468,8 @@ void network_game_server_client_machine_is_precached(
 	/* port: an Xbox in a game on a linked map loads the map's Xbox port, and says it has that (its key,
 	port/linux/game/linked_maps.c) */
 	extern char const *linked_map_key(void);
-	char const *linked = linked_map_key();
+	extern char const *linked_map_other_name(void);
+	char const *linked = linked_map_other_name() ? linked_map_other_name() : linked_map_key();
 #endif
 
 	/* (port: a folder map's key, as each machine's folder spells it: in any case) */
@@ -2478,7 +2479,8 @@ void network_game_server_client_machine_is_precached(
 		SET_FLAG(client_machine->flags, _network_client_machine_precached_bit, TRUE);
 	}
 #if !defined(HALO_XBOX_TARGET)
-	else if (linked && map_name && !csstrcasecmp(linked, map_name))
+	else if (linked && map_name && (!csstrcasecmp(linked, map_name) ||
+		(linked_map_other_name() && !csstrcasecmp(linked_map_other_name(), map_name))))
 		SET_FLAG(client_machine->flags, _network_client_machine_precached_bit, TRUE);
 	else
 		network_event("machine %d has precached '%s', not the game's '%s'", client_machine->machine_index, map_name,
@@ -6526,7 +6528,12 @@ static boolean network_game_server_idle_pregame_tasks(
 				{
 					char ascii_name[MAXIMUM_MACHINE_NAME_LENGTH];
 					boolean removed;
+					/* (oxbox: a PC still converting an MCC linked game's map, as it says: waited for, while its
+					allowance lasts: port/linux/game/linked_maps.c) */
+					boolean linked_maps_machine_converting(long machine_index);
 
+					if (linked_maps_machine_converting(server->client_machines[i].machine_index))
+						continue;
 					network_event(
 						"forcibly removing client system '%s' due to timeout while loading for game",
 						wide_to_ascii(

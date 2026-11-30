@@ -25,6 +25,19 @@ What it does with it:
 - The game is listed for Xboxes (network_server_manager.c's oxbox_server_xbox_joinable).
 
 An Xbox is a machine whose hardware id carries the Xbox's mark (p2p.h's P2P_XBOX_HARDWARE_ID_MARK).
+
+An MCC link the other way round. A folder map whose link names an MCC map (its mcc line: the MCC map's name, content
+SHA-256, metadata SHA-256 or -, checksum) and no Custom Edition one is played on the port, the host's own map, and its
+PCs are told it's the MCC map: their copy of the game's settings names the MCC map with its checksum and content and
+metadata identity, as OpenCE's MCC hosts send it, and the tag IDs go between the port's and the MCC map's. Its Xboxes
+play the port as any folder map. A PC checks its own MCC files against that identity, holding its place with OpenCE's
+admission messages (mcc_admission.c, its upstream state machine: answered here, on the host's side alone), and its
+conversion of the map is waited for while it says it is converting (mcc_load_network.c's). MCC maps aren't sent to
+PCs (they're too big): a PC without the map can't join.
+
+The names below are kept from when the Custom Edition links were the only ones: "Xbox" is the machine on the link's
+other map (an Xbox for a Custom Edition link, a PC for an MCC one), linked_map_tag_to_xbox the host's tag IDs as the
+other map's, linked_map_tag_to_ce back.
 */
 
 #if !defined(HALO_XBOX_TARGET)
@@ -36,8 +49,13 @@ An Xbox is a machine whose hardware id carries the Xbox's mark (p2p.h's P2P_XBOX
 #include "networking/network_game_globals.h"
 #include "networking/network_game_manager.h"
 #include "networking/network_server_manager.h"
+#include "networking/network_client_manager.h"
 
 #include "../src/server_log.h" /* port: port/linux/src/server_log.c */
+#include "bungie_net/common/message_header.h"
+#include "network_distributed.h"
+#include "mcc_admission.h"
+#include "mcc_load_network.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -52,6 +70,16 @@ An Xbox is a machine whose hardware id carries the Xbox's mark (p2p.h's P2P_XBOX
 #define LINK_MAXIMUM_TAGS 65536
 #define LINK_LINE_SIZE 600
 #define XBOX_HARDWARE_ID_MARK "0b0c0b0c"
+/* OpenCE's MCC messages (its network_distributed.h's _distributed_message_mcc_admission and _mcc_load_progress; this
+build's own message kinds end before them) */
+#define LINK_MCC_ADMISSION_MESSAGE 105
+#define LINK_MCC_LOAD_MESSAGE 106
+
+enum
+{
+	_link_kind_custom_edition = 1,           /* the host on the Custom Edition map, its Xboxes on the port */
+	_link_kind_mcc                           /* the host on the port, its PCs on the MCC map */
+};
 
 /* ---------- structures */
 
@@ -69,14 +97,25 @@ static struct
 	unsigned long looked_version;
 	/* the link found (none: active FALSE) */
 	boolean active;
+	short kind;
 	char key[40];
 	char link_path[300];
 	unsigned long xbox_version;
-	struct linked_tag *to_xbox;              /* by the Custom Edition map's tag ID */
-	struct linked_tag *to_ce;                /* by the Xbox map's */
+	struct linked_tag *by_first;             /* by the tag ID of a tag line's first map (Custom Edition, MCC) */
+	struct linked_tag *by_second;            /* by the Xbox map's */
 	long tag_count;
-	/* the Xbox copy of the game's settings */
+	/* an MCC link's: the MCC map's name and identity, as a PC's copy of the game's settings carries them */
+	char mcc_name[128];
+	byte mcc_content[32], mcc_metadata[32];
+	unsigned long mcc_checksum;
+	/* the other side's copy of the game's settings */
 	struct network_game xbox_game;
+	/* an MCC game's PCs: their file checks (admission) and their conversions of the map */
+	boolean admission_ready;
+	struct mcc_admission admission;
+	unsigned long admission_revision;
+	struct mcc_load_network loading;
+	struct mcc_load_allowance allowances[MCC_ADMISSION_MACHINES];
 } linked_maps;
 
 /* ---------- prototypes */
@@ -357,14 +396,14 @@ static boolean link_read_tags(char const *path)
 	}
 	fclose(file);
 	/* (the game's free halts on a null pointer: cseries.h's match_free) */
-	if (linked_maps.to_xbox)
-		free(linked_maps.to_xbox);
-	if (linked_maps.to_ce)
-		free(linked_maps.to_ce);
-	linked_maps.to_xbox = tags;
-	linked_maps.to_ce = count ? malloc((size_t)count * sizeof(*tags)) : NULL;
+	if (linked_maps.by_first)
+		free(linked_maps.by_first);
+	if (linked_maps.by_second)
+		free(linked_maps.by_second);
+	linked_maps.by_first = tags;
+	linked_maps.by_second = count ? malloc((size_t)count * sizeof(*tags)) : NULL;
 	linked_maps.tag_count = count;
-	if (count && !linked_maps.to_ce)
+	if (count && !linked_maps.by_second)
 	{
 		linked_maps.tag_count = 0;
 		return FALSE;
@@ -375,11 +414,11 @@ static boolean link_read_tags(char const *path)
 
 		for (index = 0; index < count; index++)
 		{
-			linked_maps.to_ce[index].from = tags[index].to;
-			linked_maps.to_ce[index].to = tags[index].from;
+			linked_maps.by_second[index].from = tags[index].to;
+			linked_maps.by_second[index].to = tags[index].from;
 		}
-		qsort(linked_maps.to_xbox, (size_t)count, sizeof(*tags), linked_tag_compare);
-		qsort(linked_maps.to_ce, (size_t)count, sizeof(*tags), linked_tag_compare);
+		qsort(linked_maps.by_first, (size_t)count, sizeof(*tags), linked_tag_compare);
+		qsort(linked_maps.by_second, (size_t)count, sizeof(*tags), linked_tag_compare);
 	}
 	return TRUE;
 }
@@ -426,6 +465,7 @@ static void link_search_folder(void *context, char const *key)
 		snprintf(linked_maps.key, sizeof(linked_maps.key), "%s", key);
 		snprintf(linked_maps.link_path, sizeof(linked_maps.link_path), "%s", link_path);
 		linked_maps.xbox_version = hmp_share_map_version(key);
+		linked_maps.kind = _link_kind_custom_edition;
 		linked_maps.active = TRUE;
 		search->found = TRUE;
 		linked_log("linked maps: %s (version %08lx) is linked to the Xbox map %s (version %08lx, %ld tags in both): %s",
@@ -434,6 +474,133 @@ static void link_search_folder(void *context, char const *key)
 	}
 	while (FindNextFileA(handle, &find));
 	CloseHandle(handle);
+}
+
+/* 64 hex digits as 32 bytes ("-": zeros); FALSE for anything else */
+static boolean hex_bytes(char const *text, byte *bytes)
+{
+	int index;
+
+	csmemset(bytes, 0, 32);
+	if (!strcmp(text, "-"))
+		return TRUE;
+	if (strlen(text) != 64)
+		return FALSE;
+	for (index = 0; index < 64; index++)
+	{
+		int c = lower((unsigned char)text[index]);
+		int value = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+
+		if (value < 0)
+			return FALSE;
+		bytes[index / 2] = (byte)(bytes[index / 2] << 4 | value);
+	}
+	return TRUE;
+}
+
+/* a link file's first lines: an MCC link's (its mcc line, and its Xbox map's hash), into the globals' MCC identity */
+static boolean link_mcc_header(char const *path, char *xbox_hash)
+{
+	FILE *file = fopen(path, "r");
+	char line[LINK_LINE_SIZE];
+	boolean mcc_named = FALSE, xbox_named = FALSE, first = TRUE;
+
+	if (!file)
+		return FALSE;
+	while (fgets(line, sizeof(line), file))
+	{
+		char word[160], name[160], content[80], metadata[80], checksum[32], size_text[32], hash[80];
+		char const *rest;
+
+		if (first)
+		{
+			first = FALSE;
+			if (strncmp(line, "h1u-link 1", 10))
+				break;
+			continue;
+		}
+		rest = next_word(line, word, sizeof(word));
+		if (!strcmp(word, "mcc"))
+		{
+			rest = next_word(rest, name, sizeof(name));
+			rest = next_word(rest, content, sizeof(content));
+			rest = next_word(rest, metadata, sizeof(metadata));
+			next_word(rest, checksum, sizeof(checksum));
+			mcc_named = !strncmp(name, "mcc_maps\\", 9) && strlen(name) < sizeof(linked_maps.mcc_name) &&
+				strcmp(content, "-") && hex_bytes(content, linked_maps.mcc_content) &&
+				hex_bytes(metadata, linked_maps.mcc_metadata) && checksum[0];
+			if (mcc_named)
+			{
+				csmemset(linked_maps.mcc_name, 0, sizeof(linked_maps.mcc_name));
+				snprintf(linked_maps.mcc_name, sizeof(linked_maps.mcc_name), "%s", name);
+				linked_maps.mcc_checksum = strtoul(checksum, NULL, 16);
+			}
+		}
+		else if (!strcmp(word, "xbox"))
+		{
+			name_size_hash(rest, name, sizeof(name), size_text, sizeof(size_text), hash, sizeof(hash));
+			if (strlen(hash) == 64)
+			{
+				strcpy(xbox_hash, hash);
+				xbox_named = TRUE;
+			}
+		}
+		else if (!strcmp(word, "tag"))
+			break;
+	}
+	fclose(file);
+	return mcc_named && xbox_named;
+}
+
+/* the host's game on a folder map: whether a link in its folder names an MCC map, which becomes the game's link */
+static boolean link_mcc_search(char const *key)
+{
+	char map_path[300], pattern[300], folder[300], link_path[300];
+	char xbox_hash[80], hash[80];
+	WIN32_FIND_DATAA find;
+	HANDLE handle;
+	boolean found = FALSE;
+	char *slash;
+
+	if (!hmp_map_file_path(key, map_path, sizeof(map_path)))
+		return FALSE;
+	snprintf(folder, sizeof(folder), "%s", map_path);
+	if ((slash = strrchr(folder, '\\')) == NULL)
+		return FALSE;
+	*slash = 0;
+	snprintf(pattern, sizeof(pattern), "%s\\*.h1ulink", folder);
+	handle = FindFirstFileA(pattern, &find);
+	if (handle == INVALID_HANDLE_VALUE)
+		return FALSE;
+	do
+	{
+		unsigned long size = 0;
+
+		if (find.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+			continue;
+		snprintf(link_path, sizeof(link_path), "%s\\%s", folder, find.cFileName);
+		if (!link_mcc_header(link_path, xbox_hash))
+			continue;
+		if (!file_hash_text(map_path, &size, hash) || ieq(hash, xbox_hash))
+		{
+			linked_log("linked maps: %s names %s, but %s isn't the Xbox map it names (another build?)", link_path,
+				linked_maps.mcc_name, map_path);
+			continue;
+		}
+		if (!link_read_tags(link_path))
+			continue;
+		snprintf(linked_maps.key, sizeof(linked_maps.key), "%s", key);
+		snprintf(linked_maps.link_path, sizeof(linked_maps.link_path), "%s", link_path);
+		linked_maps.xbox_version = hmp_share_map_version(key);
+		linked_maps.kind = _link_kind_mcc;
+		linked_maps.active = TRUE;
+		found = TRUE;
+		linked_log("linked maps: %s is played as the MCC map %s (checksum %08lx, %ld tags in both) for PCs: %s", key,
+			linked_maps.mcc_name, linked_maps.mcc_checksum, linked_maps.tag_count, link_path);
+	}
+	while (!found && FindNextFileA(handle, &find));
+	CloseHandle(handle);
+	return found;
 }
 
 static long linked_tag_find(struct linked_tag const *table, unsigned long tag)
@@ -476,6 +643,8 @@ static long linked_tag_translate(struct linked_tag const *table, long tag)
 	return (long)table[index].to;
 }
 
+static void mcc_update(void);
+
 /* ---------- public code */
 
 /* every frame (map_share_xbox_update): the host's game's link, looked for again when its map changes */
@@ -485,6 +654,7 @@ void linked_maps_update(void)
 	struct network_game *game = server ? network_game_server_get_game(server) : NULL;
 	struct link_search search;
 
+	mcc_update();
 	if (!server || !game || !game->map.name[0])
 	{
 		linked_maps.looked_level[0] = 0;
@@ -496,6 +666,15 @@ void linked_maps_update(void)
 	snprintf(linked_maps.looked_level, sizeof(linked_maps.looked_level), "%s", game->map.name);
 	linked_maps.looked_version = (unsigned long)game->map.version;
 	linked_maps.active = FALSE;
+	linked_maps.admission_revision++;
+	/* (a folder map: an MCC link of its own, its PCs on the MCC map) */
+	if (game->map.name[0] == '+' && halo_server_mode())
+	{
+		boolean found = link_mcc_search(game->map.name);
+
+		network_game_server_port_set_host_scripts(found || config_boolean("server.host_scripts"));
+		return;
+	}
 	if (!custom_edition_level_name(game->map.name) || !game->map.version)
 	{
 		network_game_server_port_set_host_scripts(config_boolean("server.host_scripts") != 0);
@@ -595,39 +774,241 @@ unsigned long linked_map_version(void)
 	return linked_maps.active ? linked_maps.xbox_version : 0;
 }
 
-/* whether a machine of the host's game is an Xbox (its hardware id's mark), which plays a linked game's Xbox map */
+/* the name the link's other side plays the game's map by: the Xbox map's key (a Custom Edition link), the MCC map's
+name (an MCC link); NULL for none. A machine saying it precached that has the game's map */
+char const *linked_map_other_name(void)
+{
+	if (!linked_maps.active)
+		return NULL;
+	return linked_maps.kind == _link_kind_mcc ? linked_maps.mcc_name : linked_maps.key;
+}
+
+/* whether a machine of the host's game plays the link's other map: an Xbox (its hardware id's mark) for a Custom
+Edition link, a PC for an MCC one */
 boolean linked_map_machine_is_xbox(long machine_index)
 {
 	char const *id;
+	boolean console;
 
 	if (!linked_maps.active || machine_index < 0)
 		return FALSE;
 	id = network_game_server_machine_hardware_id(machine_index);
-	return id && !strncmp(id, XBOX_HARDWARE_ID_MARK, sizeof(XBOX_HARDWARE_ID_MARK) - 1);
+	console = id && !strncmp(id, XBOX_HARDWARE_ID_MARK, sizeof(XBOX_HARDWARE_ID_MARK) - 1);
+	if (linked_maps.kind != _link_kind_mcc)
+		return console;
+	/* (a PC: not the host's own machine, which plays the port) */
+	{
+		struct network_game_client *client = global_network_game_client_get();
+
+		return !console && (!client || network_game_client_get_machine_index(client) != machine_index);
+	}
 }
 
-/* a tag ID of the Custom Edition map as the Xbox map's, and back (NONE: none there) */
+/* a tag ID of the host's map as the other map's, and back (NONE: none there). A tag line names the Custom Edition or
+MCC map's ID first, the Xbox map's second: the host's are the first (Custom Edition) or the second (MCC) */
 long linked_map_tag_to_xbox(long tag)
 {
-	return linked_tag_translate(linked_maps.to_xbox, tag);
+	return linked_tag_translate(linked_maps.kind == _link_kind_mcc ? linked_maps.by_second : linked_maps.by_first, tag);
 }
 
 long linked_map_tag_to_ce(long tag)
 {
-	return linked_tag_translate(linked_maps.to_ce, tag);
+	return linked_tag_translate(linked_maps.kind == _link_kind_mcc ? linked_maps.by_first : linked_maps.by_second, tag);
 }
 
-/* the game's settings as an Xbox in a linked game has them: the Xbox map's level name and version; the game's own for
-any other machine or game */
+/* the game's settings as the link's other side has them: the Xbox map's level name and version (a Custom Edition
+link), the MCC map's name, checksum and identity (an MCC link, as OpenCE's MCC hosts send it, its name's tail
+zeros); the game's own for any other machine or game */
 void const *linked_map_game_for_machine(void const *game, long game_size, long machine_index)
 {
 	if (!linked_map_machine_is_xbox(machine_index) || game_size != (long)sizeof(struct network_game))
 		return game;
 	csmemcpy(&linked_maps.xbox_game, game, sizeof(linked_maps.xbox_game));
 	csmemset(linked_maps.xbox_game.map.name, 0, sizeof(linked_maps.xbox_game.map.name));
+	if (linked_maps.kind == _link_kind_mcc)
+	{
+		csmemcpy(linked_maps.xbox_game.map.name, linked_maps.mcc_name, sizeof(linked_maps.xbox_game.map.name));
+		linked_maps.xbox_game.map.version = (long)linked_maps.mcc_checksum;
+		csmemcpy(linked_maps.xbox_game.mcc_content_sha256, linked_maps.mcc_content, 32);
+		csmemcpy(linked_maps.xbox_game.mcc_metadata_sha256, linked_maps.mcc_metadata, 32);
+		return &linked_maps.xbox_game;
+	}
 	csstrncpy(linked_maps.xbox_game.map.name, linked_maps.key, sizeof(linked_maps.xbox_game.map.name) - 1);
 	linked_maps.xbox_game.map.version = (long)linked_maps.xbox_version;
 	return &linked_maps.xbox_game;
+}
+
+/* ---------- an MCC game's PCs: their file checks and their conversions (OpenCE's admission and loading messages) */
+
+boolean network_distributed_server_send_to_machine_reliably(long machine_index, void *message, word size);
+unsigned long system_milliseconds(void);
+struct network_game_server_client_machine *network_game_server_get_client_machine_at_index(
+	struct network_game_server *server, long index);
+boolean network_game_server_client_machine_is_joined_to_game(struct network_game_server *server,
+	struct network_game_server_client_machine *machine);
+
+/* the identity a PC's copy of the game's settings carries (mcc_admission_game.c's identity()) */
+static void mcc_identity(struct mcc_admission_identity *identity)
+{
+	csmemset(identity, 0, sizeof(*identity));
+	csmemcpy(identity->name, linked_maps.mcc_name, sizeof(identity->name));
+	csmemcpy(identity->content, linked_maps.mcc_content, 32);
+	csmemcpy(identity->metadata, linked_maps.mcc_metadata, 32);
+	identity->checksum = (uint32_t)linked_maps.mcc_checksum;
+}
+
+static boolean mcc_game_active(void)
+{
+	return linked_maps.active && linked_maps.kind == _link_kind_mcc;
+}
+
+static int mcc_admission_send(void *user, long machine_index, struct mcc_admission_message const *body)
+{
+	struct
+	{
+		struct distributed_message_header header;
+		struct mcc_admission_message body;
+	} message;
+
+	(void)user;
+	if (machine_index < 0)
+		return 0;
+	csmemset(&message, 0, sizeof(message));
+	build_message_header(&message.header.header, sizeof(message), 2, 0);
+	message.header.type = LINK_MCC_ADMISSION_MESSAGE;
+	message.header.count = 1;
+	message.body = *body;
+	return network_distributed_server_send_to_machine_reliably(machine_index, &message, sizeof(message));
+}
+
+/* a machine in the game (connected to it, players or not) on the MCC map */
+static int mcc_peer_valid(void *user, long index)
+{
+	struct network_game_server *server = global_network_game_server_get();
+
+	(void)user;
+	if (!server || !mcc_game_active() || index < 0 || index >= MCC_ADMISSION_MACHINES)
+		return 0;
+	return network_game_server_client_machine_is_joined_to_game(server,
+		network_game_server_get_client_machine_at_index(server, index)) && linked_map_machine_is_xbox(index);
+}
+
+static int mcc_peer_has_players(void *user, long index)
+{
+	struct network_game_server *server = global_network_game_server_get();
+	struct network_game *game = server ? network_game_server_get_game(server) : NULL;
+	long player;
+
+	(void)user;
+	if (!game)
+		return 0;
+	for (player = 0; player < (long)NUMBEROF(game->players); player++)
+	{
+		if (network_player_is_valid(&game->players[player]) && game->players[player].machine_index == index)
+			return 1;
+	}
+	return 0;
+}
+
+/* every frame (linked_maps_update): the leases of the game's identity; the conversions' round */
+static void mcc_update(void)
+{
+	struct network_game_server *server = global_network_game_server_get();
+	struct network_game *game = server ? network_game_server_get_game(server) : NULL;
+	struct mcc_admission_identity identity;
+	uint32_t now = (uint32_t)system_milliseconds();
+
+	if (!linked_maps.admission_ready)
+	{
+		struct mcc_admission_env env;
+
+		csmemset(&env, 0, sizeof(env));
+		env.send = mcc_admission_send;
+		env.peer_valid = mcc_peer_valid;
+		env.peer_has_players = mcc_peer_has_players;
+		mcc_admission_init(&linked_maps.admission, &env);
+		linked_maps.admission_ready = TRUE;
+	}
+	if (!mcc_game_active() || !game)
+	{
+		mcc_admission_tick(&linked_maps.admission, now, NULL, 0);
+		linked_maps.loading.active = 0;
+		return;
+	}
+	mcc_identity(&identity);
+	/* (a revision a link: a new map's leases start again) */
+	mcc_admission_tick(&linked_maps.admission, now, &identity, (uint32_t)linked_maps.admission_revision | 1);
+	/* (its loading round, as a PC binds it: mcc_load_network_game.c's mcc_load_network_start) */
+	mcc_load_network_bind(&linked_maps.loading, &identity, (uint32_t)game->number_of_games_played, now);
+}
+
+boolean linked_maps_handles_message(void const *message, unsigned size)
+{
+	struct distributed_message_header header;
+
+	if (!message || size < sizeof(header))
+		return FALSE;
+	csmemcpy(&header, message, sizeof(header));
+	return header.type == LINK_MCC_ADMISSION_MESSAGE || header.type == LINK_MCC_LOAD_MESSAGE;
+}
+
+/* a PC's admission or loading message, from its reliable stream (machine NONE: from the host: none here) */
+void linked_maps_handle_message(long machine_index, void const *message, unsigned size, boolean reliable)
+{
+	struct distributed_message_header header;
+	uint32_t now = (uint32_t)system_milliseconds();
+
+	if (!reliable || machine_index < 0 || !linked_maps_handles_message(message, size))
+		return;
+	csmemcpy(&header, message, sizeof(header));
+	if (header.count != 1 || GET_MESSAGE_FLAGS(header.header) || GET_MESSAGE_TYPE(header.header) != 2 ||
+		GET_MESSAGE_SIZE(header.header) != size || !mcc_peer_valid(NULL, machine_index))
+	{
+		return;
+	}
+	mcc_update();
+	if (header.type == LINK_MCC_ADMISSION_MESSAGE)
+	{
+		if (size == sizeof(header) + sizeof(struct mcc_admission_message))
+		{
+			mcc_admission_receive(&linked_maps.admission, machine_index, (byte const *)message + sizeof(header),
+				size - (unsigned)sizeof(header), now);
+		}
+	}
+	else if (size == sizeof(header) + sizeof(struct mcc_load_message))
+	{
+		struct mcc_load_message load;
+
+		csmemcpy(&load, (byte const *)message + sizeof(header), sizeof(load));
+		mcc_load_network_receive(&linked_maps.loading, machine_index, &load, now);
+	}
+}
+
+/* whether a PC is checking its MCC files (the game waits for it as for a download: map_share.c), needs_map: only
+before it says its files are right */
+boolean linked_maps_machine_checking(long machine_index, boolean needs_map)
+{
+	return mcc_game_active() && linked_maps.admission_ready &&
+		mcc_admission_active(&linked_maps.admission, machine_index, (uint32_t)system_milliseconds(), needs_map);
+}
+
+/* whether a PC still converting the MCC map holds the game's start past the ordinary wait for loading (its allowance:
+mcc_load_network.h) */
+boolean linked_maps_machine_converting(long machine_index)
+{
+	uint32_t now = (uint32_t)system_milliseconds();
+
+	if (!mcc_game_active() || machine_index < 0 || machine_index >= MCC_ADMISSION_MACHINES ||
+		!mcc_load_network_active(&linked_maps.loading, machine_index, now))
+	{
+		return FALSE;
+	}
+	if (!mcc_load_allowance_hold(&linked_maps.allowances[machine_index], now))
+	{
+		mcc_load_network_forget(&linked_maps.loading, machine_index);
+		return FALSE;
+	}
+	return TRUE;
 }
 
 #endif
