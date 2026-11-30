@@ -3607,7 +3607,8 @@ static void bots_move_report(
 			(int)seated[_bots_seat_gunner], (int)seated[_bots_seat_other],
 			(double)bots_move_counts.driving / BOTS_TICKS_PER_SECOND, (double)bots_move_counts.parked / BOTS_TICKS_PER_SECOND,
 			bots_move_counts.orbits, bots_move_counts.windows, bots_move_counts.orbits_jeep, bots_move_counts.spawn_choices,
-			bots_move_counts.grabs, game_engine_get_team_score(0), game_engine_get_team_score(1));
+			bots_move_counts.grabs, game_engine ? game_engine_get_team_score(0) : 0L,
+			game_engine ? game_engine_get_team_score(1) : 0L);
 	}
 	csmemset(&bots_move_counts, 0, sizeof(bots_move_counts));
 	bots_move_counts.report_time = now;
