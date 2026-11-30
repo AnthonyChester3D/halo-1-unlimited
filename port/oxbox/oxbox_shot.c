@@ -9,8 +9,9 @@ How: Bungie's big screenshots (main.c screenshot_render, render.c render_player_
 3 x 3 tiles, each with the part of the view's frustum it covers, so it's real detail, not an enlargement (and models
 count as three times their size on the screen, so they show their best levels of detail). Bungie's kept the whole
 picture in memory (11 MB, more than a game has free); here each tile goes from the back buffer to a scratch file as
-it's drawn, and the PNG is made from that file a row at a time, so the memory needed is small: zlib's deflate state
-(SHOT_WINDOW_BITS, SHOT_MEMORY_LEVEL: about 130 KB) and about 110 KB of buffers, for the shot only.
+it's drawn, and the PNG is made from that file a row at a time, so the memory needed is small (v1.244: about 290 KB
+with the section's code, SHOT_FREE_KB: zlib's deflate state ~37 KB, buffers ~185 KB), for the shot only. Both files
+are written a whole SHOT_BUFFER block at a time (v1.244: odd-sized writes ran ~0.7 MB/s on a console's disk).
 
 Its own XBE section, OXSHOT, with zlib's deflate (port/third_party/zlib's deflate.c and trees.c, link.ld), loaded for
 the shot and unloaded after it (oxbox_sdk.c oxbox_big_screenshot): no game carries it. The game waits while it works
@@ -30,20 +31,23 @@ the shot and unloaded after it (oxbox_sdk.c oxbox_big_screenshot): no game carri
 #define SHOT_TILES 3                 /* (tiles each way: render.c's tile_count, global_screenshot_size) */
 #define SHOT_LEVEL 1                 /* (deflate's, with Z_RLE: v1.241, was 4: a console's shot took ~10 s; on a
                                         filtered 2560x1440 shot RLE took half level 4's time, the file 0.5% bigger) */
-#define SHOT_WINDOW_BITS 14
-#define SHOT_MEMORY_LEVEL 7
-#define SHOT_BUFFER (64 * 1024)      /* (a reader's or the scratch file's writer's: v1.242, was 16 KB, three readers
-                                        taking turns, ~500 seeks on a console's disk for the PNG) */
-#define SHOT_OUT (32 * 1024)         /* (an IDAT chunk's) */
-#define SHOT_FREE_KB 560             /* (free memory wanted before starting: ~400 KB used) */
+#define SHOT_WINDOW_BITS 12          /* (v1.244, were 14 and 7: RLE looks one pixel back only. 12 and 5: deflate's
+                                        memory 133 -> 37 KB, its time +12%, the file +0.3% (smaller windows slide
+                                        often, each slide sweeping the hash table RLE never uses: 9 took 3x as long) */
+#define SHOT_MEMORY_LEVEL 5
+#define SHOT_BUFFER (32 * 1024)      /* (a reader's, and the scratch file's writer's: v1.242 64 KB, v1.244 32 KB) */
+#define SHOT_SINK (32 * 1024)        /* (the PNG's writer's) */
+#define SHOT_IDAT (16 * 1024)        /* (deflate's output: an IDAT chunk's) */
 #define SHOT_LINE (2048 * 4 + 16)    /* (a row of the back buffer copied to ordinary memory, 16-byte aligned) */
+#define SHOT_FREE_KB 360             /* (free memory wanted before starting: ~250 KB used. v1.242's 560 refused maps
+                                        with ~500 KB free in a game: djw Alpha Onesimus, Spillway) */
 
 typedef float shot_vector __attribute__((vector_size(16)));
 
 /* (v1.242: where a shot's time went, for its log line: GetTickCount milliseconds) */
 static struct
 {
-	unsigned long draw, screen, write, read_back, compress;
+	unsigned long draw, screen, write, read_back, compress, png_write;
 } shot_times;
 
 void platform_log(char const *format, ...);
@@ -61,14 +65,45 @@ struct shot_reader
 	byte *buffer;
 };
 
-static boolean shot_write(
-	HANDLE file,
+/* (v1.244) a file written a whole buffer at a time (the last piece as it is), the time in *time */
+struct shot_sink
+{
+	HANDLE file;
+	byte *buffer;
+	unsigned long size, used;
+	boolean ok;
+	unsigned long *time;
+};
+
+static void shot_sink_flush(
+	struct shot_sink *sink)
+{
+	unsigned long put = 0, before = GetTickCount();
+
+	if (sink->ok && sink->used)
+		sink->ok = WriteFile(sink->file, sink->buffer, sink->used, &put, NULL) && put == sink->used;
+	sink->used = 0;
+	*sink->time += GetTickCount() - before;
+}
+
+static void shot_sink_put(
+	struct shot_sink *sink,
 	void const *data,
 	unsigned long size)
 {
-	unsigned long put;
+	byte const *from = (byte const *)data;
 
-	return WriteFile(file, data, size, &put, NULL) && put == size;
+	while (size && sink->ok)
+	{
+		unsigned long count = sink->size - sink->used < size ? sink->size - sink->used : size;
+
+		memcpy(sink->buffer + sink->used, from, count);
+		sink->used += count;
+		from += count;
+		size -= count;
+		if (sink->used == sink->size)
+			shot_sink_flush(sink);
+	}
 }
 
 static void shot_put32(
@@ -82,8 +117,8 @@ static void shot_put32(
 }
 
 /* a PNG chunk: its length, its type, its data, the CRC of the type and the data */
-static boolean shot_chunk(
-	HANDLE file,
+static void shot_chunk(
+	struct shot_sink *sink,
 	char const *type,
 	byte const *data,
 	unsigned long size)
@@ -97,14 +132,16 @@ static boolean shot_chunk(
 	if (size)
 		crc = crc32(crc, data, size);
 	shot_put32(tail, crc);
-	return shot_write(file, head, 8) && (!size || shot_write(file, data, size)) && shot_write(file, tail, 4);
+	shot_sink_put(sink, head, 8);
+	if (size)
+		shot_sink_put(sink, data, size);
+	shot_sink_put(sink, tail, 4);
 }
 
 /* the tile just drawn (the back buffer, once the graphics chip is done with it) to the scratch file, as rows of RGB
 from the top */
 static boolean shot_tile_save(
-	HANDLE file,
-	byte *buffer,
+	struct shot_sink *sink,
 	byte *line,
 	long *width,
 	long *height)
@@ -113,7 +150,7 @@ static boolean shot_tile_save(
 	D3DSURFACE_DESC description;
 	D3DLOCKED_RECT locked;
 	boolean saved = FALSE;
-	unsigned long started = GetTickCount(), writing = 0;
+	unsigned long started = GetTickCount(), writing = sink->time ? *sink->time : 0;
 
 	if (IDirect3DDevice8_GetBackBuffer(global_d3d_device, 0, D3DBACKBUFFER_TYPE_MONO, &surface) < 0 || !surface)
 		return FALSE;
@@ -122,18 +159,18 @@ static boolean shot_tile_save(
 		(*width == 0 || (*width == (long)description.Width && *height == (long)description.Height)) &&
 		IDirect3DSurface8_LockRect(surface, &locked, NULL, D3DLOCK_TILED | D3DLOCK_READONLY) >= 0 && locked.pBits)
 	{
-		long row = (long)description.Width * 3, used = 0, x, y;
+		long x, y;
 
 		*width = (long)description.Width;
 		*height = (long)description.Height;
-		saved = TRUE;
-		for (y = 0; y < *height && saved; y++)
+		for (y = 0; y < *height && sink->ok; y++)
 		{
 			byte const *source = (byte const *)locked.pBits + y * locked.Pitch;
-			byte *out;
+			byte *out = line;
 
 			/* (v1.242: the back buffer is memory the processor doesn't cache, where each read is slow: read byte by
-			byte, a console spent ~8 s on a shot's 9 tiles. The row is copied first, 16 bytes a read) */
+			byte, a console spent ~8 s on a shot's 9 tiles. The row is copied first, 16 bytes a read, then made RGB
+			in place) */
 			if (!((unsigned long)source & 15))
 			{
 				shot_vector const volatile *from = (shot_vector const volatile *)source;
@@ -146,35 +183,21 @@ static boolean shot_tile_save(
 					line[k] = source[k];
 				source = line;
 			}
-			if (used + row > SHOT_BUFFER)
-			{
-				unsigned long before = GetTickCount();
-
-				saved = shot_write(file, buffer, (unsigned long)used);
-				writing += GetTickCount() - before;
-				used = 0;
-			}
-			out = buffer + used;
 			for (x = 0; x < *width; x++, source += 4, out += 3)
 			{
-				out[0] = source[2];
-				out[1] = source[1];
-				out[2] = source[0];
-			}
-			used += row;
-		}
-		if (saved && used)
-		{
-			unsigned long before = GetTickCount();
+				byte blue = source[0], green = source[1], red = source[2];
 
-			saved = shot_write(file, buffer, (unsigned long)used);
-			writing += GetTickCount() - before;
+				out[0] = red;
+				out[1] = green;
+				out[2] = blue;
+			}
+			shot_sink_put(sink, line, (unsigned long)(*width * 3));
 		}
+		saved = sink->ok;
 		IDirect3DSurface8_UnlockRect(surface);
 	}
 	IDirect3DSurface8_Release(surface);
-	shot_times.write += writing;
-	shot_times.screen += GetTickCount() - started - writing;
+	shot_times.screen += GetTickCount() - started - (*sink->time - writing);
 	return saved;
 }
 
@@ -234,8 +257,9 @@ static void shot_paeth(
 /* the PNG from the scratch file's tiles (each width by height): rows across the tiles, stretched to out_width */
 static boolean shot_png(
 	HANDLE scratch,
-	HANDLE file,
-	byte *buffers,
+	struct shot_sink *sink,
+	byte *readers_memory,
+	byte *idat,
 	long width,
 	long height,
 	long out_width,
@@ -244,12 +268,11 @@ static boolean shot_png(
 	static byte const signature[8] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' };
 	struct shot_reader readers[SHOT_TILES];
 	long row_bytes = out_width * 3, source_bytes = width * 3 * SHOT_TILES, y, x;
-	byte *out = buffers + SHOT_TILES * SHOT_BUFFER;
 	byte *rows = (byte *)malloc((size_t)(source_bytes + 3 * row_bytes + 1));
 	byte *source, *row, *above, *filtered;
 	byte header[13];
 	z_stream z;
-	boolean ok;
+	boolean ok = TRUE;
 	int result;
 
 	if (!rows)
@@ -270,10 +293,11 @@ static boolean shot_png(
 	header[8] = 8;      /* (8 bits a channel) */
 	header[9] = 2;      /* (RGB) */
 	header[10] = header[11] = header[12] = 0;
-	ok = shot_write(file, signature, sizeof(signature)) && shot_chunk(file, "IHDR", header, sizeof(header));
-	z.next_out = out;
-	z.avail_out = SHOT_OUT;
-	for (y = 0; ok && y < height * SHOT_TILES; y++)
+	shot_sink_put(sink, signature, sizeof(signature));
+	shot_chunk(sink, "IHDR", header, sizeof(header));
+	z.next_out = idat;
+	z.avail_out = SHOT_IDAT;
+	for (y = 0; ok && sink->ok && y < height * SHOT_TILES; y++)
 	{
 		byte *swap;
 
@@ -284,7 +308,7 @@ static boolean shot_png(
 			{
 				readers[x].position = (unsigned long)(((y / height) * SHOT_TILES + x) * height * width * 3);
 				readers[x].have = readers[x].used = 0;
-				readers[x].buffer = buffers + x * SHOT_BUFFER;
+				readers[x].buffer = readers_memory + x * SHOT_BUFFER;
 			}
 		}
 		for (x = 0; ok && x < SHOT_TILES; x++)
@@ -326,16 +350,16 @@ static boolean shot_png(
 				ok = FALSE;
 			else if (!z.avail_out)
 			{
-				ok = shot_chunk(file, "IDAT", out, SHOT_OUT);
-				z.next_out = out;
-				z.avail_out = SHOT_OUT;
+				shot_chunk(sink, "IDAT", idat, SHOT_IDAT);
+				z.next_out = idat;
+				z.avail_out = SHOT_IDAT;
 			}
 		}
 		swap = above;
 		above = row;
 		row = swap;
 	}
-	while (ok)
+	while (ok && sink->ok)
 	{
 		result = deflate(&z, Z_FINISH);
 		if (result == Z_STREAM_ERROR)
@@ -345,9 +369,9 @@ static boolean shot_png(
 		}
 		if (!z.avail_out || result == Z_STREAM_END)
 		{
-			ok = shot_chunk(file, "IDAT", out, SHOT_OUT - z.avail_out);
-			z.next_out = out;
-			z.avail_out = SHOT_OUT;
+			shot_chunk(sink, "IDAT", idat, SHOT_IDAT - z.avail_out);
+			z.next_out = idat;
+			z.avail_out = SHOT_IDAT;
 		}
 		if (result == Z_STREAM_END)
 			break;
@@ -355,7 +379,12 @@ static boolean shot_png(
 	*bytes = z.total_out;
 	deflateEnd(&z);
 	free(rows);
-	return ok && shot_chunk(file, "IEND", NULL, 0);
+	if (ok)
+	{
+		shot_chunk(sink, "IEND", NULL, 0);
+		shot_sink_flush(sink);
+	}
+	return ok && sink->ok;
 }
 
 /* the shot: TRUE when the PNG was saved (oxbox_sdk.c oxbox_big_screenshot, with this section loaded; main.c's
@@ -366,10 +395,11 @@ int oxbox_shot_take(
 {
 	char path[96], scratch_path[48], leaf[24], drive = 'D';
 	char const *from = key;
-	byte *buffers = NULL, *line;
+	byte *buffers = NULL, *line, *png_buffer, *idat;
 	HANDLE scratch, file;
 	SYSTEMTIME time;
 	point2d page, index;
+	struct shot_sink sink;
 	long width = 0, height = 0, out_width, k;
 	unsigned long started = GetTickCount(), drawn = 0, bytes = 0, free_kb = oxbox_free_kb();
 	boolean saved = FALSE;
@@ -391,22 +421,32 @@ int oxbox_shot_take(
 	path[sizeof(path) - 1] = 0;
 	_snprintf(scratch_path, sizeof(scratch_path), "%c:\\screenshots\\screenshot.tmp", drive);
 	scratch_path[sizeof(scratch_path) - 1] = 0;
+	/* (one block: the readers (the first the scratch file's writer meanwhile), the PNG's writer, deflate's output, a
+	row of the screen) */
 	if (!global_d3d_device || free_kb < SHOT_FREE_KB ||
-		(buffers = (byte *)malloc(SHOT_TILES * SHOT_BUFFER + SHOT_OUT + SHOT_LINE)) == NULL)
+		(buffers = (byte *)malloc(SHOT_TILES * SHOT_BUFFER + SHOT_SINK + SHOT_IDAT + SHOT_LINE)) == NULL)
 	{
 		platform_log("screenshot: not taken: %lu KB free (%d wanted)", free_kb, SHOT_FREE_KB);
 		global_screenshot_count = 0;
 		return 0;
 	}
+	png_buffer = buffers + SHOT_TILES * SHOT_BUFFER;
+	idat = png_buffer + SHOT_SINK;
+	line = (byte *)(((unsigned long)(idat + SHOT_IDAT) + 15) & ~15ul);
 
 	/* the tiles, left to right, top to bottom (render.c: index y 0 the top), into the scratch file */
 	global_screenshot_size = SHOT_TILES;
 	page.x = page.y = 0;
 	memset(&shot_times, 0, sizeof(shot_times));
-	line = (byte *)(((unsigned long)(buffers + SHOT_TILES * SHOT_BUFFER + SHOT_OUT) + 15) & ~15ul);
 	scratch = CreateFileA(scratch_path, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL,
 		NULL);
-	saved = scratch != INVALID_HANDLE_VALUE;
+	sink.file = scratch;
+	sink.buffer = buffers;
+	sink.size = SHOT_BUFFER;
+	sink.used = 0;
+	sink.ok = scratch != INVALID_HANDLE_VALUE;
+	sink.time = &shot_times.write;
+	saved = sink.ok;
 	for (index.y = 0; saved && index.y < SHOT_TILES; index.y++)
 	{
 		for (index.x = 0; saved && index.x < SHOT_TILES; index.x++)
@@ -418,9 +458,11 @@ int oxbox_shot_take(
 			while (IDirect3DDevice8_IsBusy(global_d3d_device))
 				;
 			shot_times.draw += GetTickCount() - before;
-			saved = shot_tile_save(scratch, buffers, line, &width, &height);
+			saved = shot_tile_save(&sink, line, &width, &height);
 		}
 	}
+	shot_sink_flush(&sink);
+	saved = saved && sink.ok;
 	/* (the frame as it was, to be shown: the view whole again, the showcase's text over it) */
 	global_screenshot_count = 0;
 	render_frame(windows, 1, NULL, NULL, NULL, 0.0f);
@@ -438,7 +480,13 @@ int oxbox_shot_take(
 		saved = file != INVALID_HANDLE_VALUE;
 		if (saved)
 		{
-			saved = shot_png(scratch, file, buffers, width, height, out_width, &bytes);
+			sink.file = file;
+			sink.buffer = png_buffer;
+			sink.size = SHOT_SINK;
+			sink.used = 0;
+			sink.ok = TRUE;
+			sink.time = &shot_times.png_write;
+			saved = shot_png(scratch, &sink, buffers, idat, width, height, out_width, &bytes);
 			CloseHandle(file);
 			if (!saved)
 				DeleteFileA(path);
@@ -446,9 +494,10 @@ int oxbox_shot_take(
 		if (saved)
 		{
 			platform_log("screenshot: %s, %ld by %ld, %lu KB: tiles %lu ms (drawn %lu, read from the screen %lu, "
-				"written %lu), PNG %lu ms (scratch read %lu, compressed %lu) (%lu KB free before)", path, out_width,
-				height * SHOT_TILES, bytes / 1024, drawn, shot_times.draw, shot_times.screen, shot_times.write,
-				GetTickCount() - started - drawn, shot_times.read_back, shot_times.compress, free_kb);
+				"written %lu), PNG %lu ms (scratch read %lu, compressed %lu, written %lu) (%lu KB free before)", path,
+				out_width, height * SHOT_TILES, bytes / 1024, drawn, shot_times.draw, shot_times.screen,
+				shot_times.write, GetTickCount() - started - drawn, shot_times.read_back, shot_times.compress,
+				shot_times.png_write, free_kb);
 		}
 	}
 	if (!saved)
