@@ -1,0 +1,406 @@
+/*
+OXBOX_SHOT.C
+
+(v1.240) Big screenshots: Black in a perf sweep's run or in the showcase screensaver (showcase.c showcase_screenshot)
+saves the 3D view drawn three times its size each way, as a PNG in screenshots\ beside the XBE (1920 by 1440; a
+widescreen view, drawn squeezed into 640 by 480, stretched to 2560 by 1440 as a TV shows it).
+
+How: Bungie's big screenshots (main.c screenshot_render, render.c render_player_frame): the view drawn again as each of
+3 x 3 tiles, each with the part of the view's frustum it covers, so it's real detail, not an enlargement (and models
+count as three times their size on the screen, so they show their best levels of detail). Bungie's kept the whole
+picture in memory (11 MB, more than a game has free); here each tile goes from the back buffer to a scratch file as
+it's drawn, and the PNG is made from that file a row at a time, so the memory needed is small: zlib's deflate state
+(SHOT_WINDOW_BITS, SHOT_MEMORY_LEVEL: about 130 KB) and about 110 KB of buffers, for the shot only.
+
+Its own XBE section, OXSHOT, with zlib's deflate (port/third_party/zlib's deflate.c and trees.c, link.ld), loaded for
+the shot and unloaded after it (oxbox_sdk.c oxbox_big_screenshot): no game carries it. The game waits while it works
+(seconds on a console); main.c leaves that time out of the game's clock and the perf log out of its frame.
+*/
+
+#include "cseries.h"
+#include "cseries/cseries_windows.h"
+#include "render/render.h"
+#include "rasterizer/rasterizer.h"
+#include "rasterizer/xbox/rasterizer_xbox.h"
+#include "../third_party/zlib/zlib_prefixed.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#define SHOT_TILES 3                 /* (tiles each way: render.c's tile_count, global_screenshot_size) */
+#define SHOT_LEVEL 4                 /* (deflate's: 1 fastest, 9 smallest) */
+#define SHOT_WINDOW_BITS 14
+#define SHOT_MEMORY_LEVEL 7
+#define SHOT_BUFFER (16 * 1024)      /* (a reader's or the scratch file's writer's) */
+#define SHOT_OUT (32 * 1024)         /* (an IDAT chunk's) */
+#define SHOT_FREE_KB 480             /* (free memory wanted before starting) */
+
+void platform_log(char const *format, ...);
+unsigned long oxbox_free_kb(void);
+int oxbox_widescreen(void);
+
+/* (main.c's screenshot globals: their first field is the count of pages; render.c reads it as this too) */
+extern short global_screenshot_count;
+extern short global_screenshot_size;
+
+struct shot_reader
+{
+	unsigned long position;
+	unsigned long have, used;
+	byte *buffer;
+};
+
+static boolean shot_write(
+	HANDLE file,
+	void const *data,
+	unsigned long size)
+{
+	unsigned long put;
+
+	return WriteFile(file, data, size, &put, NULL) && put == size;
+}
+
+static void shot_put32(
+	byte *p,
+	unsigned long value)
+{
+	p[0] = (byte)(value >> 24);
+	p[1] = (byte)(value >> 16);
+	p[2] = (byte)(value >> 8);
+	p[3] = (byte)value;
+}
+
+/* a PNG chunk: its length, its type, its data, the CRC of the type and the data */
+static boolean shot_chunk(
+	HANDLE file,
+	char const *type,
+	byte const *data,
+	unsigned long size)
+{
+	byte head[8], tail[4];
+	unsigned long crc;
+
+	shot_put32(head, size);
+	memcpy(head + 4, type, 4);
+	crc = crc32(0, head + 4, 4);
+	if (size)
+		crc = crc32(crc, data, size);
+	shot_put32(tail, crc);
+	return shot_write(file, head, 8) && (!size || shot_write(file, data, size)) && shot_write(file, tail, 4);
+}
+
+/* the tile just drawn (the back buffer, once the graphics chip is done with it) to the scratch file, as rows of RGB
+from the top */
+static boolean shot_tile_save(
+	HANDLE file,
+	byte *buffer,
+	long *width,
+	long *height)
+{
+	D3DSurface *surface = NULL;
+	D3DSURFACE_DESC description;
+	D3DLOCKED_RECT locked;
+	boolean saved = FALSE;
+
+	IDirect3DDevice8_KickPushBuffer(global_d3d_device);
+	while (IDirect3DDevice8_IsBusy(global_d3d_device))
+		;
+	if (IDirect3DDevice8_GetBackBuffer(global_d3d_device, 0, D3DBACKBUFFER_TYPE_MONO, &surface) < 0 || !surface)
+		return FALSE;
+	IDirect3DSurface8_GetDesc(surface, &description);
+	if (description.Size == description.Width * description.Height * 4 && description.Width <= 2048 &&
+		(*width == 0 || (*width == (long)description.Width && *height == (long)description.Height)) &&
+		IDirect3DSurface8_LockRect(surface, &locked, NULL, D3DLOCK_TILED | D3DLOCK_READONLY) >= 0 && locked.pBits)
+	{
+		long row = (long)description.Width * 3, used = 0, x, y;
+
+		*width = (long)description.Width;
+		*height = (long)description.Height;
+		saved = TRUE;
+		for (y = 0; y < *height && saved; y++)
+		{
+			byte const *source = (byte const *)locked.pBits + y * locked.Pitch;
+			byte *out;
+
+			if (used + row > SHOT_BUFFER)
+			{
+				saved = shot_write(file, buffer, (unsigned long)used);
+				used = 0;
+			}
+			out = buffer + used;
+			for (x = 0; x < *width; x++, source += 4, out += 3)
+			{
+				out[0] = source[2];
+				out[1] = source[1];
+				out[2] = source[0];
+			}
+			used += row;
+		}
+		if (saved && used)
+			saved = shot_write(file, buffer, (unsigned long)used);
+		IDirect3DSurface8_UnlockRect(surface);
+	}
+	IDirect3DSurface8_Release(surface);
+	return saved;
+}
+
+/* the next size bytes of a tile in the scratch file (each tile its own reader, from its own place in the file) */
+static boolean shot_read(
+	struct shot_reader *reader,
+	HANDLE file,
+	byte *out,
+	unsigned long size)
+{
+	while (size)
+	{
+		unsigned long count;
+
+		if (reader->used == reader->have)
+		{
+			unsigned long got = 0;
+
+			SetFilePointer(file, (LONG)reader->position, NULL, FILE_BEGIN);
+			if (!ReadFile(file, reader->buffer, SHOT_BUFFER, &got, NULL) || !got)
+				return FALSE;
+			reader->position += got;
+			reader->have = got;
+			reader->used = 0;
+		}
+		count = reader->have - reader->used < size ? reader->have - reader->used : size;
+		memcpy(out, reader->buffer + reader->used, count);
+		reader->used += count;
+		out += count;
+		size -= count;
+	}
+	return TRUE;
+}
+
+/* a row filtered as PNG's Paeth filter (type 4) has it, from the row above */
+static void shot_paeth(
+	byte *filtered,
+	byte const *row,
+	byte const *above,
+	long bytes)
+{
+	long i;
+
+	filtered[0] = 4;
+	for (i = 0; i < bytes; i++)
+	{
+		long a = i >= 3 ? row[i - 3] : 0, b = above[i], c = i >= 3 ? above[i - 3] : 0;
+		long p = a + b - c, pa = p > a ? p - a : a - p, pb = p > b ? p - b : b - p, pc = p > c ? p - c : c - p;
+
+		filtered[i + 1] = (byte)(row[i] - (pa <= pb && pa <= pc ? a : pb <= pc ? b : c));
+	}
+}
+
+/* the PNG from the scratch file's tiles (each width by height): rows across the tiles, stretched to out_width */
+static boolean shot_png(
+	HANDLE scratch,
+	HANDLE file,
+	byte *buffers,
+	long width,
+	long height,
+	long out_width,
+	unsigned long *bytes)
+{
+	static byte const signature[8] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' };
+	struct shot_reader readers[SHOT_TILES];
+	long row_bytes = out_width * 3, source_bytes = width * 3 * SHOT_TILES, y, x;
+	byte *out = buffers + SHOT_TILES * SHOT_BUFFER;
+	byte *rows = (byte *)malloc((size_t)(source_bytes + 3 * row_bytes + 1));
+	byte *source, *row, *above, *filtered;
+	byte header[13];
+	z_stream z;
+	boolean ok;
+	int result;
+
+	if (!rows)
+		return FALSE;
+	source = rows;
+	row = source + source_bytes;
+	above = row + row_bytes;
+	filtered = above + row_bytes;
+	memset(above, 0, (size_t)row_bytes);
+	memset(&z, 0, sizeof(z));
+	if (deflateInit2(&z, SHOT_LEVEL, Z_DEFLATED, SHOT_WINDOW_BITS, SHOT_MEMORY_LEVEL, Z_DEFAULT_STRATEGY) != Z_OK)
+	{
+		free(rows);
+		return FALSE;
+	}
+	shot_put32(header, (unsigned long)out_width);
+	shot_put32(header + 4, (unsigned long)(height * SHOT_TILES));
+	header[8] = 8;      /* (8 bits a channel) */
+	header[9] = 2;      /* (RGB) */
+	header[10] = header[11] = header[12] = 0;
+	ok = shot_write(file, signature, sizeof(signature)) && shot_chunk(file, "IHDR", header, sizeof(header));
+	z.next_out = out;
+	z.avail_out = SHOT_OUT;
+	for (y = 0; ok && y < height * SHOT_TILES; y++)
+	{
+		byte *swap;
+
+		/* (a band of tiles begun: each tile's reader at its start) */
+		if (y % height == 0)
+		{
+			for (x = 0; x < SHOT_TILES; x++)
+			{
+				readers[x].position = (unsigned long)(((y / height) * SHOT_TILES + x) * height * width * 3);
+				readers[x].have = readers[x].used = 0;
+				readers[x].buffer = buffers + x * SHOT_BUFFER;
+			}
+		}
+		for (x = 0; ok && x < SHOT_TILES; x++)
+			ok = shot_read(&readers[x], scratch, source + x * width * 3, (unsigned long)(width * 3));
+		if (!ok)
+			break;
+		if (out_width == width * SHOT_TILES)
+		{
+			memcpy(row, source, (size_t)row_bytes);
+		}
+		else
+		{
+			/* (stretched across, each pixel between the two nearest: 16.16 fixed point) */
+			unsigned long step = ((unsigned long)(width * SHOT_TILES - 1) << 16) / (unsigned long)(out_width - 1);
+			unsigned long at = 0;
+
+			for (x = 0; x < out_width; x++, at += step)
+			{
+				long from = (long)(at >> 16), next = from + 1 < width * SHOT_TILES ? from + 1 : from, k;
+				unsigned long f = at & 0xFFFF;
+
+				for (k = 0; k < 3; k++)
+				{
+					row[x * 3 + k] = (byte)((source[from * 3 + k] * (0x10000 - f) + source[next * 3 + k] * f +
+						0x8000) >> 16);
+				}
+			}
+		}
+		shot_paeth(filtered, row, above, row_bytes);
+		z.next_in = filtered;
+		z.avail_in = (uInt)(row_bytes + 1);
+		while (ok && z.avail_in)
+		{
+			if (deflate(&z, Z_NO_FLUSH) == Z_STREAM_ERROR)
+				ok = FALSE;
+			else if (!z.avail_out)
+			{
+				ok = shot_chunk(file, "IDAT", out, SHOT_OUT);
+				z.next_out = out;
+				z.avail_out = SHOT_OUT;
+			}
+		}
+		swap = above;
+		above = row;
+		row = swap;
+	}
+	while (ok)
+	{
+		result = deflate(&z, Z_FINISH);
+		if (result == Z_STREAM_ERROR)
+		{
+			ok = FALSE;
+			break;
+		}
+		if (!z.avail_out || result == Z_STREAM_END)
+		{
+			ok = shot_chunk(file, "IDAT", out, SHOT_OUT - z.avail_out);
+			z.next_out = out;
+			z.avail_out = SHOT_OUT;
+		}
+		if (result == Z_STREAM_END)
+			break;
+	}
+	*bytes = z.total_out;
+	deflateEnd(&z);
+	free(rows);
+	return ok && shot_chunk(file, "IEND", NULL, 0);
+}
+
+/* the shot: TRUE when the PNG was saved (oxbox_sdk.c oxbox_big_screenshot, with this section loaded; main.c's
+screenshot_render's windows, the map's key for the file's name) */
+int oxbox_shot_take(
+	struct render_window *windows,
+	char const *key)
+{
+	char path[96], scratch_path[48], leaf[24], drive = 'D';
+	char const *from = key;
+	byte *buffers = NULL;
+	HANDLE scratch, file;
+	SYSTEMTIME time;
+	point2d page, index;
+	long width = 0, height = 0, out_width, k;
+	unsigned long started = GetTickCount(), drawn = 0, bytes = 0, free_kb = oxbox_free_kb();
+	boolean saved = FALSE;
+
+	for (k = 0; key[k]; k++)
+		if (key[k] == '/' || key[k] == '\\')
+			from = key + k + 1;
+	for (k = 0; from[k] && k < (long)sizeof(leaf) - 4; k++)
+		leaf[k] = strchr("<>:\"|?*+, ", from[k]) ? '_' : from[k];
+	leaf[k] = 0;
+	if (!CreateDirectoryA("D:\\screenshots", NULL) && GetFileAttributesA("D:\\screenshots") == (DWORD)-1)
+	{
+		drive = 'T';
+		CreateDirectoryA("T:\\screenshots", NULL);
+	}
+	GetSystemTime(&time);
+	_snprintf(path, sizeof(path), "%c:\\screenshots\\%s_%02d-%02d%02d%02d.png", drive, leaf, time.wDay, time.wHour,
+		time.wMinute, time.wSecond);
+	path[sizeof(path) - 1] = 0;
+	_snprintf(scratch_path, sizeof(scratch_path), "%c:\\screenshots\\screenshot.tmp", drive);
+	scratch_path[sizeof(scratch_path) - 1] = 0;
+	if (!global_d3d_device || free_kb < SHOT_FREE_KB ||
+		(buffers = (byte *)malloc(SHOT_TILES * SHOT_BUFFER + SHOT_OUT)) == NULL)
+	{
+		platform_log("screenshot: not taken: %lu KB free (%d wanted)", free_kb, SHOT_FREE_KB);
+		global_screenshot_count = 0;
+		return 0;
+	}
+
+	/* the tiles, left to right, top to bottom (render.c: index y 0 the top), into the scratch file */
+	global_screenshot_size = SHOT_TILES;
+	page.x = page.y = 0;
+	scratch = CreateFileA(scratch_path, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL,
+		NULL);
+	saved = scratch != INVALID_HANDLE_VALUE;
+	for (index.y = 0; saved && index.y < SHOT_TILES; index.y++)
+	{
+		for (index.x = 0; saved && index.x < SHOT_TILES; index.x++)
+		{
+			render_frame(windows, 1, &page, &index, NULL, 0.0f);
+			saved = shot_tile_save(scratch, buffers, &width, &height);
+		}
+	}
+	/* (the frame as it was, to be shown: the view whole again, the showcase's text over it) */
+	global_screenshot_count = 0;
+	render_frame(windows, 1, NULL, NULL, NULL, 0.0f);
+	drawn = GetTickCount() - started;
+
+	/* the PNG */
+	if (saved)
+	{
+		out_width = oxbox_widescreen() ? (width * SHOT_TILES * 4 + 2) / 3 : width * SHOT_TILES;
+		file = CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+		saved = file != INVALID_HANDLE_VALUE;
+		if (saved)
+		{
+			saved = shot_png(scratch, file, buffers, width, height, out_width, &bytes);
+			CloseHandle(file);
+			if (!saved)
+				DeleteFileA(path);
+		}
+		if (saved)
+		{
+			platform_log("screenshot: %s, %ld by %ld, %lu KB: tiles %lu ms, PNG %lu ms (%lu KB free before)", path,
+				out_width, height * SHOT_TILES, bytes / 1024, drawn, GetTickCount() - started - drawn, free_kb);
+		}
+	}
+	if (!saved)
+		platform_log("screenshot: %s wasn't saved (%lu KB free before)", path, free_kb);
+	if (scratch != INVALID_HANDLE_VALUE)
+		CloseHandle(scratch);
+	DeleteFileA(scratch_path);
+	free(buffers);
+	return saved ? 1 : 0;
+}

@@ -27,7 +27,7 @@ abi = ['--target=i686-linux-gnu', '-m32', '-fms-extensions', '-fshort-wchar', '-
        # Xbox code (MSVC, the libraries, the kernel) keeps the stack 4-byte aligned, not 16
        '-mstack-alignment=4',
        '-ffunction-sections', '-fdata-sections', '-fno-stack-protector', '-fno-asynchronous-unwind-tables',
-       '-DHALO_RELEASE', '-DHALO_XBOX_TARGET', '-DOXBOX_STRIP', '-DOXBOX_BUILD_NUMBER=239', '-D__thread='] + os.environ.get('OXBOX_EXTRA', '').split()
+       '-DHALO_RELEASE', '-DHALO_XBOX_TARGET', '-DOXBOX_STRIP', '-DOXBOX_BUILD_NUMBER=240', '-D__thread='] + os.environ.get('OXBOX_EXTRA', '').split()
 abi += [f'-fno-builtin-{n}' for n in ('wcslen', 'wcsnlen', 'wcschr', 'wcsrchr', 'wcscmp', 'wcsncmp', 'wcscpy', 'wcsncpy',
                                       'wcscat', 'wcsncat', 'wmemchr', 'wmemcmp', 'wmemcpy', 'wmemmove', 'wmemset')]
 gflags = ['-std=gnu89', '-D__STRICT_ANSI__', '-w', '-Wno-error=incompatible-pointer-types',
@@ -123,7 +123,8 @@ for name in ('halo_linker_common.c', 'msvc_wide.c'):
     c = f'{B}/portcopy/{name}'
     print(f'build {c}: copy port/linux/src/{name}')
     o = obj(name, 'portcopy'); objs.append(o); print(f'build {esc(o)}: cc_plat {c}\n  plat_cflags = $plat_cflags -I{X}/include')
-for name in ('adler32.c', 'crc32.c', 'inffast.c', 'inflate.c', 'inftrees.c', 'uncompr.c', 'zutil.c'):
+# (v1.240: deflate.c and trees.c in the big screenshots' section, OXSHOT: link.ld)
+for name in ('adler32.c', 'crc32.c', 'inffast.c', 'inflate.c', 'inftrees.c', 'uncompr.c', 'zutil.c', 'deflate.c', 'trees.c'):
     add(f'port/third_party/zlib/{name}', 'zlib', 'zlib')
 for s in sorted(Path('port/third_party/musl-math/src').glob('*.c')):
     add(s, 'musl')
@@ -148,7 +149,7 @@ if P2P:
 for s in sorted(Path(X).glob('*.c')):
     # (the perf log reads the game's structures: a game unit; link.ld puts it in its own section, OXPERF. So do
     # the Xbox's own menu screens, built as ui.map loads. The diagnostics read them too, in the image as usual)
-    add(s, 'game' if s.name in ('oxbox_perf.c', 'oxbox_menus.c', 'oxbox_diagnostics.c') else 'plat', 'xbox')
+    add(s, 'game' if s.name in ('oxbox_perf.c', 'oxbox_menus.c', 'oxbox_diagnostics.c', 'oxbox_shot.c') else 'plat', 'xbox')
     if s.stem in VARIANT_UNITS and VARIANT:
         print('  game_cflags = $game_cflags ' + ' '.join(VARIANT))
     if s.name in ('oxbox_libc.c', 'oxbox_stdio.c', 'oxbox_math.c'):

@@ -2151,7 +2151,7 @@ static void network_game_server_send_player_quit_messages_ingame(
 				!network_game_server_send_message_to_all_machines(server, message))
 			{
 				network_event(
-					"network_game_server_send_message_to_all_machines() failed in network_game_server_handle_message_client_remove_player_request_ingame()");
+					"server: send_message_to_all_machines failed (remove_player_request_ingame)");
 			}
 		}
 	}
@@ -3154,7 +3154,7 @@ void network_game_server_update_ticks(
 						&server->queued_player))
 					{
 						network_event(
-							"network_game_server_send_player_joined_info_ingame() failed in network_game_server_handle_message_client_add_player_request_ingame()");
+							"server: send_player_joined_info_ingame failed (add_player_request_ingame)");
 					}
 					/* a machine joining the game in progress, its players all in:
 					it loads the game now */
@@ -4176,7 +4176,7 @@ boolean network_game_server_remove_client_machine_from_game(
 			{
 				error(
 					_error_silent,
-					"network_game_server_remove_client_machine_from_game() failed to remove the offending machine from the server's copy of the game");
+					"server: remove_client_machine_from_game couldn't remove the offending machine");
 			}
 			break;
 		}

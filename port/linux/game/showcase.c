@@ -262,7 +262,6 @@ static struct
 	unsigned long mark_time;            /* (v1.221: White pressed in a run (showcase_mark), 0 none) */
 	short mark_kind;                    /* (v1.230: what's shown then: the name (White tapped), marked, unmarked (held),
 	                                       a screenshot saved, or not (Black)) */
-	boolean screenshot_wanted;          /* (v1.230: Black pressed in a run: the next frame saved) */
 } showcase;
 
 /* the perf sweep's own code here is in the perf log's XBE section (OXPERF: link.ld's .oxperf_code), loaded only
@@ -1708,7 +1707,8 @@ static SHOWCASE_SWEEP_CODE void showcase_sweep_leave_solo(
 }
 
 /* v1.221: White pressed in a sweep's run: its name shown. (v1.230) Held a second: the map marked, or its mark taken
-back (perf\sweep_marks.txt: oxbox_perf.c); a tap had marked it, and a name was often all that was wanted */
+back (perf\sweep_marks.txt: oxbox_perf.c); a tap had marked it, and a name was often all that was wanted. (v1.240:
+the screensaver's White, showcase_mark) */
 static SHOWCASE_SWEEP_CODE void showcase_sweep_mark(
 	struct oxbox_perf_hooks *sweep,
 	boolean held)
@@ -1725,40 +1725,49 @@ boolean showcase_mark(
 {
 	struct oxbox_perf_hooks *sweep = showcase_sweep();
 
-	if (!sweep || !sweep->sweep_mark || !showcase.sweep_kind || showcase.state == _showcase_off || !showcase.key[0])
+	if (showcase.state == _showcase_off || showcase.preview || !showcase.key[0])
 		return FALSE;
+	if (!sweep || !sweep->sweep_mark || !showcase.sweep_kind)
+	{
+		/* (v1.240: the screensaver: White, held or not, shows the map's name) */
+		showcase.mark_kind = _showcase_mark_name;
+		showcase.mark_time = system_milliseconds() | 1;
+		return TRUE;
+	}
 	showcase_sweep_mark(sweep, held);
 	return TRUE;
 }
 
-/* v1.230: Black pressed in a sweep's run: the next frame saved (showcase_screenshot_frame) */
+/* v1.230: Black pressed in a sweep's run (v1.240: or the screensaver): main.c's next frame draws Bungie's big screenshot
+(screenshot_render: showcase_screenshot_taken), 3 x 3 tiles */
 boolean showcase_screenshot(
 	void)
 {
-	struct oxbox_perf_hooks *sweep = showcase_sweep();
+	extern short global_screenshot_count;   /* (main.c's screenshot globals' first field: render.c reads it so too) */
 
-	if (!sweep || !sweep->screenshot || !showcase.sweep_kind || showcase.state == _showcase_off || !showcase.key[0])
+	if (showcase.state == _showcase_off || showcase.preview || !showcase.key[0])
 		return FALSE;
-	showcase.screenshot_wanted = TRUE;
+	global_screenshot_count = 1;
 	return TRUE;
 }
 
-/* v1.230: each frame before it's presented (main.c main_present_frame): the frame saved when Black asked for it.
-v1.239: the milliseconds the save took (0: none), which main.c keeps out of the game's clock */
-unsigned long showcase_screenshot_frame(
-	void)
+/* v1.240: main.c screenshot_render, the frame after Black: the big screenshot (oxbox_sdk.c oxbox_big_screenshot, which
+loads its section and draws the tiles), "Screenshot saved: <name>" shown after; the milliseconds it took, which main.c
+keeps out of the game's clock and the perf log out of the frame's. Nothing outside the showcase (a map's script
+asking for a screenshot) */
+unsigned long showcase_screenshot_taken(
+	struct render_window *windows)
 {
-	struct oxbox_perf_hooks *sweep;
-	unsigned long start;
+	int oxbox_big_screenshot(struct render_window *windows, char const *key);
+	unsigned long start = system_milliseconds();
 
-	if (!showcase.screenshot_wanted)
+	if (showcase.state == _showcase_off || !showcase.key[0])
 		return 0;
-	showcase.screenshot_wanted = FALSE;
-	start = system_milliseconds();
-	if ((sweep = showcase_sweep()) == NULL || !sweep->screenshot)
-		return 0;
-	showcase.mark_kind = sweep->screenshot(showcase.key) ? _showcase_mark_shot : _showcase_mark_no_shot;
+	showcase.mark_kind = oxbox_big_screenshot(windows, showcase.key) ? _showcase_mark_shot : _showcase_mark_no_shot;
 	showcase.mark_time = system_milliseconds() | 1;
+	/* (nor is it the screensaver's frame rate: its window starts again, else a bot dropped out for it) */
+	showcase.fps_window_start = showcase.mark_time;
+	showcase.fps_frames = 0;
 	return showcase.mark_time - start;
 }
 
@@ -1915,8 +1924,9 @@ void showcase_update(
 	{
 		if (event_manager_time_of_last_event() != showcase.input_time)
 		{
-			/* (v1.221: in the perf sweep White isn't a press: it marks the map, showcase_mark) */
-			boolean white = showcase.sweep_kind && event_manager_time_of_last_press() == showcase.press_time;
+			/* (v1.221: in the perf sweep White isn't a press: it marks the map, showcase_mark. v1.240: nor in the
+			screensaver, White (the map's name) and Black (a screenshot); in a map list preview they still end it) */
+			boolean white = !showcase.preview && event_manager_time_of_last_press() == showcase.press_time;
 
 			showcase.input_time = event_manager_time_of_last_event();
 			showcase.press_time = event_manager_time_of_last_press();
@@ -2284,15 +2294,16 @@ static void showcase_text_draw(
 }
 
 /* v1.221: the perf sweep's run, White pressed (showcase_mark): "Marked: <the map's name>" for
-SHOWCASE_MARK_SECONDS (the run goes on; its few seconds of text cost the drawing well under a millisecond) */
-static SHOWCASE_SWEEP_CODE void showcase_mark_render(
+SHOWCASE_MARK_SECONDS (the run goes on; its few seconds of text cost the drawing well under a millisecond). v1.240:
+the screensaver's White and Black too, so in the image, not the perf log's section */
+static void showcase_mark_render(
 	void)
 {
-	/* (v1.230: by mark_kind, each 24 characters apart, in the perf log's XBE section with this code) */
-	static wchar_t const lead[] __attribute__((section(".oxperf_data"))) =
-		L"\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0Marked: \0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0Unmarked: \0\0\0\0\0\0\0\0\0\0\0\0\0\0Screenshot saved: \0\0\0\0\0\0Screenshot not saved: \0\0";
-	wchar_t const *marked = lead + 24 * (showcase.mark_kind >= 0 && showcase.mark_kind <= _showcase_mark_no_shot ?
-		showcase.mark_kind : 0);
+	/* (v1.230: by mark_kind) */
+	static wchar_t const *const leads[] = { L"", L"Marked: ", L"Unmarked: ", L"Screenshot saved: ",
+		L"Screenshot not saved: " };
+	wchar_t const *marked = leads[showcase.mark_kind >= 0 && showcase.mark_kind <= _showcase_mark_no_shot ?
+		showcase.mark_kind : 0];
 	wchar_t text[24 + NUMBEROF(showcase.title)];
 	real seconds;
 	long length;
@@ -2327,7 +2338,8 @@ static void showcase_title_render(
 	short left = (short)(-(width - 640) / 2), right = (short)(640 + (width - 640) / 2);
 	rectangle2d bar;
 
-	if (showcase.sweep_kind)
+	/* (v1.240: in the screensaver, while White's or Black's text shows, the title card waits) */
+	if (showcase.sweep_kind || showcase.mark_time)
 	{
 		showcase_mark_render();
 		return;
@@ -2365,10 +2377,11 @@ static void showcase_title_render(
 void showcase_render(
 	void)
 {
+	extern short global_screenshot_count;   /* (v1.240: a big screenshot's tiles being drawn: no text or fade on them) */
 	rectangle2d bounds;
 	long alpha;
 
-	if (showcase.state == _showcase_off)
+	if (showcase.state == _showcase_off || global_screenshot_count > 0)
 		return;
 	showcase_title_render();
 	if (showcase.alpha <= 0.0f)

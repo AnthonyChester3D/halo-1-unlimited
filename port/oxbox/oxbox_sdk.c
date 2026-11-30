@@ -556,6 +556,32 @@ short oxbox_menus_description_frame(long list_tag_index, short index)
 
 struct oxbox_perf_hooks *oxbox_perf;
 
+/* (v1.240) a big screenshot (showcase.c showcase_screenshot_taken, from main.c's screenshot_render): its code, with
+zlib's deflate, in a section of its own, OXSHOT (port/oxbox/oxbox_shot.c), loaded for the shot and unloaded after it.
+The perf log's hooks are off meanwhile: the tiles' drawing isn't the frame's. TRUE when the PNG was saved */
+struct render_window;
+int oxbox_shot_take(struct render_window *windows, const char *key);
+
+int oxbox_big_screenshot(struct render_window *windows, const char *key)
+{
+	oxbox_section_proc load_section = (oxbox_section_proc)oxbox_kernel_export(327);
+	oxbox_section_proc unload_section = (oxbox_section_proc)oxbox_kernel_export(328);
+	void *section = oxbox_section_named("OXSHOT");
+	struct oxbox_perf_hooks *perf = oxbox_perf;
+	int saved;
+
+	if (!load_section || !unload_section || !section || load_section(section) < 0)
+	{
+		platform_log("screenshot: OXSHOT didn't load (%lu KB free)", free_kb());
+		return 0;
+	}
+	oxbox_perf = NULL;
+	saved = oxbox_shot_take(windows, key);
+	oxbox_perf = perf;
+	unload_section(section);
+	return saved;
+}
+
 void oxbox_perf_load_mark(long step, char const *name)
 {
 	if (oxbox_perf)
@@ -966,15 +992,7 @@ static void oxbox_update_read_installed(void)
 
 static void *oxbox_update_section(void)
 {
-	const unsigned char *header = (const unsigned char *)0x10000;
-	unsigned long count = *(const unsigned long *)(header + 0x11C);
-	unsigned char *sections = *(unsigned char *const *)(header + 0x120);
-	unsigned long index;
-
-	for (index = 0; index < count; index++)
-		if (!strcmp(*(const char *const *)(sections + index * 0x38 + 0x14), "OXUPD"))
-			return sections + index * 0x38;
-	return NULL;
+	return oxbox_section_named("OXUPD");
 }
 
 #if defined(OXBOX_NET_P2P) && defined(OXBOX_CROSSPLAY)

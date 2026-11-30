@@ -192,6 +192,21 @@ if ram_end > ram_start:
     add_section(d, 'OXRAM', 5, ram_start, ram_end - ram_start, ram_raw, len(ramb))
     struct.pack_into('<I', d, 0x10c, ram_start + ram_size - base)   # size of image
     nsec += 1
+# big screenshots (port/oxbox/oxbox_shot.c and zlib's deflate: link.ld's .oxshot and .oxshot.bss), likewise its own
+# section, OXSHOT, right after OXRAM, loaded for a shot and unloaded after it (oxbox_sdk.c oxbox_big_screenshot)
+shot_start, shot_load_end, shot_end = sym['__oxshot_start'], sym['__oxshot_load_end'], sym['__oxshot_end']
+if shot_end > shot_start:
+    subprocess.run(['llvm-objcopy', '-O', 'binary', '--only-section=.oxshot', elf, os.path.join(os.path.dirname(elf), 'oxbox_shot.bin')], check=True)
+    shotb = open(os.path.join(os.path.dirname(elf), 'oxbox_shot.bin'), 'rb').read()
+    assert len(shotb) == shot_load_end - shot_start, (hex(len(shotb)), hex(shot_load_end - shot_start))
+    assert ram_size and shot_start == ram_start + ram_size and not shot_start & 0xFFF, (hex(shot_start), hex(ram_start + ram_size))
+    shot_raw = len(d)
+    d += shotb + bytes((-len(shotb)) % 0x1000)
+    shot_size = ((shot_end + 0xFFF) & ~0xFFF) - shot_start
+    add_section(d, 'OXSHOT', 5, shot_start, shot_end - shot_start, shot_raw, len(shotb))
+    struct.pack_into('<I', d, 0x10c, shot_start + shot_size - base)   # size of image
+    nsec += 1
+    print('OXSHOT (big screenshots, loaded for a shot): %d bytes at %#x (%d from the file)' % (shot_end - shot_start, shot_start, len(shotb)))
 
 # mainXapiStartup: call main(0, 0, 0) -> call oxbox_entry(0, 0, 0)
 site = 0x15cb1

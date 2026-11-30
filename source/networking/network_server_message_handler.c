@@ -2111,7 +2111,7 @@ static boolean network_game_server_handle_message_client_join_game_request(
 							if (!result)
 							{
 								network_event(
-									"network_game_server_write() failed in network_game_server_handle_message_client_join_game_request()");
+									"server: write failed (join_game_request)");
 							}
 							else
 							{
@@ -2135,12 +2135,12 @@ static boolean network_game_server_handle_message_client_join_game_request(
 								else if (!network_game_server_send_game_data_pregame(server))
 								{
 									network_event(
-										"network_game_server_send_game_data_pregame() failed in network_game_server_handle_message_client_join_game_request()");
+										"server: send_game_data_pregame failed (join_game_request)");
 								}
 								if (!result)
 								{
 									network_event(
-										"network_game_server_send_game_settings_to_client_machine() failed in network_game_server_handle_message_client_join_game_request()");
+										"server: send_game_settings_to_client_machine failed (join_game_request)");
 								}
 							}
 						}
@@ -2467,7 +2467,7 @@ static boolean network_game_server_handle_message_client_settings_request(
 			else
 			{
 				network_event(
-					"network_game_server_adjust_machine_settings() failed in network_game_server_handle_message_client_settings_request()");
+					"server: adjust_machine_settings failed (settings_request)");
 			}
 		}
 		else
@@ -2541,7 +2541,7 @@ static boolean network_game_server_handle_message_client_player_settings_request
 			else
 			{
 				network_event(
-					"network_game_update_player() failed in network_game_server_handle_message_client_player_settings_request()");
+					"server: update_player failed (player_settings_request)");
 			}
 		}
 		else
@@ -2651,7 +2651,7 @@ static boolean network_game_server_handle_message_client_graceful_game_exit_preg
 			else
 			{
 				network_event(
-					"network_game_server_remove_machine_from_game() failed in network_game_server_handle_message_client_graceful_game_exit_pregame()");
+					"server: remove_machine_from_game failed (graceful_game_exit_pregame)");
 			}
 		}
 		else
@@ -2837,7 +2837,7 @@ static boolean network_game_server_handle_message_client_remove_player_request_i
 					!network_game_server_send_message_to_all_machines(server, encoded_message))
 				{
 					network_event(
-						"network_game_server_send_message_to_all_machines() failed in network_game_server_handle_message_client_remove_player_request_ingame()");
+						"server: send_message_to_all_machines failed (remove_player_request_ingame)");
 				}
 			}
 		}
@@ -2966,7 +2966,7 @@ static boolean network_game_server_handle_message_client_graceful_game_exit_post
 			if (!machine || !network_game_server_remove_machine_from_game(server, machine))
 			{
 				network_event(
-					"network_game_server_remove_machine_from_game() failed in network_game_server_handle_message_client_graceful_game_exit_postgame()");
+					"server: remove_machine_from_game failed (graceful_game_exit_postgame)");
 			}
 		}
 		else
