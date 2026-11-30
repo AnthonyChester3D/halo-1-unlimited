@@ -449,6 +449,32 @@ static void structure_render_dynamic_triangles_from_indices(
 
 	structure_render_sort_surface_indices(surface_indices, surface_count); /* port: (not qsort_4byte) */
 
+#if defined(HALO_XBOX_TARGET)
+	/* oxbox (v1.237): each surface's three vertex indices with the surfaces' block found once (as the main view's
+	build does: structure_render_dynamic_triangles_from_bitvector); a surface the block doesn't hold is asked of it as
+	before */
+	{
+		long const count = structure_bsp->surfaces.count;
+		struct structure_surface const *surfaces = count > 0
+			? TAG_BLOCK_GET_ELEMENT(&structure_bsp->surfaces, 0, struct structure_surface)
+			: NULL;
+
+		for (surface_index_index = 0; surface_index_index < surface_count; surface_index_index++)
+		{
+			long const index = surface_indices[surface_index_index];
+			struct structure_surface const *surface = surfaces && index >= 0 && index < count
+				? &surfaces[index]
+				: TAG_BLOCK_GET_ELEMENT(&structure_bsp->surfaces, index, struct structure_surface);
+
+			triangles[0] = surface->vertex_indices[0];
+			triangles[1] = surface->vertex_indices[1];
+			triangles[2] = surface->vertex_indices[2];
+			triangles += NUMBER_OF_VERTICES_PER_TRIANGLE;
+		}
+		return;
+	}
+#endif
+
 	for (surface_index_index = 0;
 		surface_index_index < surface_count;
 		surface_index_index++)
@@ -477,6 +503,12 @@ unsigned long long oxbox_light_check[2];   /* (lab: searches whose order was che
 lights, 3 shadows): calls, cycles, surfaces; the searches' cycles; logged every 300 frames by structure_render_preprocess */
 static unsigned long long light_count_lab[4][4];
 static unsigned long long light_draw_lab[4][2];   /* (each caller's draw passes: cycles, passes) */
+/* (each class of structure_render_pass call, 0 the main view's passes, 1 specular lights, 2 diffuse lights, 3 shadows:
+calls, cycles in all, cycles in its callbacks, lightmaps looked at, materials looked at, chunks, surfaces) */
+static unsigned long long pass_lab[4][7];
+static int pass_lab_class;
+static unsigned long long pass_lab_cb;   /* (cycles in the passes' callbacks) */
+unsigned long long oxbox_search_lab[3][4];
 #define LIGHT_COUNT_BEGIN() unsigned long long light_count_t0 = __builtin_ia32_rdtsc()
 #define LIGHT_COUNT_END(caller, slot) (light_count_lab[caller][slot] += __builtin_ia32_rdtsc() - light_count_t0)
 #endif
@@ -530,6 +562,425 @@ static long structure_render_build_dynamic_triangles(
 	return dynamic_triangles_index;
 }
 
+typedef void (*structure_pass_draw_proc)(
+	struct shader const *shader,
+	short shader_permutation_index,
+	long dynamic_triangle_buffer_index,
+	long first_triangle_index,
+	long triangle_count,
+	struct vertex_buffer const *vertex_buffer);
+typedef void (*structure_pass_draw_transparent_proc)(
+	struct shader const *shader,
+	short shader_permutation_index,
+	struct bitmap_data const *lightmap,
+	long dynamic_triangle_buffer_index,
+	long first_triangle_index,
+	long triangle_count,
+	struct vertex_buffer const *vertex_buffers,
+	real_point3d const *centroid,
+	real_plane3d const *plane,
+	real_vector3d const *offset,
+	void const *lighting,
+	unsigned long geometry_flags);
+
+/* (one material's run of a pass's surfaces: drawn unless its breakable surface is gone, by draw_triangles, or by
+draw_transparent_triangles for a transparent shader) */
+static void structure_render_pass_chunk(
+	struct structure_material *material,
+	struct bitmap_data const *lightmap_bitmap,
+	long dynamic_triangles_index,
+	long first_triangle_index,
+	long chunk_count,
+	structure_pass_draw_proc draw_triangles,
+	structure_pass_draw_transparent_proc draw_transparent_triangles)
+{
+#if defined(OXBOX_LIGHT_COUNT)
+	unsigned long long cb_t0 = __builtin_ia32_rdtsc();
+#endif
+	if (breakable_surface_extant(material->breakable_surface_index))
+	{
+		struct shader *shader = shader_definition_get(material->shader.index);
+
+		if (!shader_type_is_transparent(shader->base.type))
+		{
+			if (draw_triangles)
+			{
+				draw_triangles(
+					shader,
+					material->permutation_index,
+					dynamic_triangles_index,
+					first_triangle_index,
+					chunk_count,
+					&material->vertices);
+			}
+		}
+		else if (draw_transparent_triangles)
+		{
+			draw_transparent_triangles(
+				shader,
+				material->permutation_index,
+				lightmap_bitmap,
+				dynamic_triangles_index,
+				first_triangle_index,
+				chunk_count,
+				&material->vertices,
+				&material->centroid,
+				TEST_FLAG(material->flags, _structure_material_coplanar_bit)
+					? &material->plane
+					: NULL,
+				TEST_FLAG(material->flags, _structure_material_fog_plane_bit)
+					? &structure_render_globals.fog_offset_vector
+					: global_zero_vector3d,
+				&material->lighting,
+				0);
+		}
+	}
+#if defined(OXBOX_LIGHT_COUNT)
+	pass_lab_cb += __builtin_ia32_rdtsc() - cb_t0;
+#endif
+
+	return;
+}
+
+#if defined(HALO_XBOX_TARGET)
+/* oxbox (v1.237): the main view's passes (lightmaps, diffuse textures, specular lightmaps, the reflections' three,
+transparent geometry, fog: ten a frame) each walked the frame's visible surfaces against every lightmap and material
+up to the last surface, to cut them into one run (chunk) per material: xemu Precipice, 850 materials and 5,700 surfaces
+looked at a pass for 110 chunks, a seventh of the frame's drawing; console profiles had that walk at up to 9% of the
+whole frame (Desolation, Precipice, Promenade). The walk's answer is the same for each of them (the same surfaces, the
+same triangles, the same materials), so the first pass of the frame keeps its chunks (lightmap, material, surfaces)
+and the others go straight through them: the same calls, in the same order, with the same arguments; what may differ
+between passes (a breakable surface, the shader, the lightmap's bitmap) is asked again at each. A list other than the
+one kept (a light's, a shadow's), or more chunks than the record holds, walks as before. Forgotten by
+structure_render_preprocess (a new list each frame, each split-screen view) */
+enum
+{
+	PASS_RECORD_MOST = 1024,
+};
+
+struct pass_record_chunk
+{
+	short lightmap_index;
+	short material_index;
+	unsigned short surface_count;
+};
+
+static struct
+{
+	long *surface_indices;
+	long surface_count;
+	long triangles_index;
+	boolean valid;
+	boolean gates_ok;   /* (no chunk's material ends past its lightmap's last material's end: structure_render_pass_by_record) */
+	short chunk_count;
+	struct pass_record_chunk *chunks;   /* (PASS_RECORD_MOST, from the heap at first use) */
+} pass_record;
+
+#if defined(OXBOX_LIGHT_CHECK)
+/* (lab: the walk done again, without drawing, against the chunks a pass drew: [0] replays checked, [1] replays that
+differ, [2] light/shadow passes that walked anyway, [3] passes by the record checked, [4] those that differ) */
+unsigned long long oxbox_pass_check[5];
+static struct pass_record_chunk pass_check_walked[PASS_RECORD_MOST], pass_check_drawn[PASS_RECORD_MOST];
+static short pass_check_drawn_count;
+
+static short pass_check_walk(
+	long *surface_indices,
+	long surface_count)
+{
+	struct structure_bsp *structure_bsp = global_structure_bsp_get();
+	long *cursor = surface_indices;
+	long *end = surface_indices + surface_count;
+	short found = 0;
+	short lightmap_index;
+
+	for (lightmap_index = 0; lightmap_index < structure_bsp->lightmaps.count && cursor < end; lightmap_index++)
+	{
+		struct structure_lightmap *lightmap = TAG_BLOCK_GET_ELEMENT(&structure_bsp->lightmaps, lightmap_index,
+			struct structure_lightmap);
+		struct structure_material *last_material;
+		short material_index;
+
+		if (lightmap->materials.count <= 0)
+			continue;
+		last_material = TAG_BLOCK_GET_ELEMENT(&lightmap->materials, lightmap->materials.count - 1,
+			struct structure_material);
+		if (*cursor >= last_material->first_surface_index + last_material->surface_count)
+			continue;
+		for (material_index = 0; material_index < lightmap->materials.count && cursor < end; material_index++)
+		{
+			struct structure_material *material = TAG_BLOCK_GET_ELEMENT(&lightmap->materials, material_index,
+				struct structure_material);
+			long *start;
+
+			if (*cursor >= material->first_surface_index + material->surface_count)
+				continue;
+			start = cursor;
+			do
+				cursor++;
+			while (cursor < end && *cursor < material->first_surface_index + material->surface_count);
+			if (found < PASS_RECORD_MOST)
+			{
+				pass_check_walked[found].lightmap_index = lightmap_index;
+				pass_check_walked[found].material_index = material_index;
+				pass_check_walked[found].surface_count = (unsigned short)(cursor - start);
+			}
+			found++;
+		}
+	}
+
+	return found;
+}
+
+static boolean pass_check_same(
+	short walked_count,
+	struct pass_record_chunk const *drawn,
+	short drawn_count)
+{
+	short k;
+
+	if (walked_count != drawn_count || walked_count > PASS_RECORD_MOST)
+		return FALSE;
+	for (k = 0; k < walked_count; k++)
+	{
+		if (pass_check_walked[k].lightmap_index != drawn[k].lightmap_index ||
+			pass_check_walked[k].material_index != drawn[k].material_index ||
+			pass_check_walked[k].surface_count != drawn[k].surface_count)
+			return FALSE;
+	}
+	return TRUE;
+}
+
+static void pass_record_check(
+	long *surface_indices,
+	long surface_count)
+{
+	oxbox_pass_check[0]++;
+	if (!pass_check_same(pass_check_walk(surface_indices, surface_count), pass_record.chunks, pass_record.chunk_count))
+		oxbox_pass_check[1]++;
+	return;
+}
+
+static void pass_check_compare(
+	short walked_count)
+{
+	oxbox_pass_check[3]++;
+	if (!pass_check_same(walked_count, pass_check_drawn, pass_check_drawn_count))
+		oxbox_pass_check[4]++;
+	return;
+}
+#endif
+
+#if defined(OXBOX_LIGHT_COUNT)
+#define REPLAY_CB(call) do { unsigned long long replay_t0 = __builtin_ia32_rdtsc(); call; pass_lab_cb += __builtin_ia32_rdtsc() - replay_t0; } while (0)
+#else
+#define REPLAY_CB(call) call
+#endif
+static void structure_render_pass_replay(
+	long dynamic_triangles_index,
+	void (*begin_lightmap)(struct bitmap_data const *lightmap_bitmap),
+	structure_pass_draw_proc draw_triangles,
+	void (*end_lightmap)(void),
+	structure_pass_draw_transparent_proc draw_transparent_triangles)
+{
+	struct structure_bsp *structure_bsp = global_structure_bsp_get();
+	struct structure_lightmap *lightmap = NULL;
+	struct bitmap_data *lightmap_bitmap = NULL;
+	short lightmap_index = NONE;
+	long first_triangle_index = 0;
+	short chunk_index;
+
+	for (chunk_index = 0; chunk_index < pass_record.chunk_count; chunk_index++)
+	{
+		struct pass_record_chunk const *chunk = &pass_record.chunks[chunk_index];
+
+		if (chunk->lightmap_index != lightmap_index)
+		{
+			if (lightmap_index != NONE && end_lightmap)
+			{
+				REPLAY_CB(end_lightmap());
+			}
+			lightmap_index = chunk->lightmap_index;
+			lightmap = TAG_BLOCK_GET_ELEMENT(
+				&structure_bsp->lightmaps,
+				lightmap_index,
+				struct structure_lightmap);
+			lightmap_bitmap = structure_bsp->lightmap_group.index == NONE
+				? NULL
+				: bitmap_group_try_and_get_bitmap(structure_bsp->lightmap_group.index, lightmap->bitmap_index);
+			if (begin_lightmap)
+			{
+				REPLAY_CB(begin_lightmap(lightmap_bitmap));
+			}
+		}
+		structure_render_pass_chunk(
+			TAG_BLOCK_GET_ELEMENT(&lightmap->materials, chunk->material_index, struct structure_material),
+			lightmap_bitmap,
+			dynamic_triangles_index,
+			first_triangle_index,
+			chunk->surface_count,
+			draw_triangles,
+			draw_transparent_triangles);
+		first_triangle_index += chunk->surface_count;
+	}
+	if (lightmap_index != NONE && end_lightmap)
+	{
+		REPLAY_CB(end_lightmap());
+	}
+
+	return;
+}
+#undef REPLAY_CB
+
+/* oxbox (v1.237): a light's or a shadow's pass (its own list of surfaces) through the frame's kept chunks rather than
+every lightmap and material: a light pass looked at 700-900 materials (a 256-byte record each, far apart) for 10-90
+chunks. Each surface those searches find is one the main view draws this frame (they keep only surfaces with their
+bit in render.environment_surface_flags: structure_visibility_build_surfaces), and both lists go up. The walk puts
+each of such a list's surfaces in the material the main view's walk put it in: the materials before that one were
+passed by the main view's walk with a surface no later than it, so they end at or before it, and this walk passes
+them too. The one exception is a lightmap's first test (its last material ends at or before the surface: all of it
+passed), which could pass over a material that ends later than the lightmap's last: the record notes any such
+material (gates_ok), and the pass then walks as before. Done in two steps: the chunks found first (each surface found
+in the main view's list, in order; anything not there, out of order, or a lightmap that should have a chunk and has
+none = walk as before, nothing drawn yet), then drawn: the same calls, in the same order, as the walk's */
+static boolean structure_render_pass_by_record(
+	long *surface_indices,
+	long surface_count,
+	long dynamic_triangles_index,
+	void (*begin_lightmap)(struct bitmap_data const *lightmap_bitmap),
+	structure_pass_draw_proc draw_triangles,
+	void (*end_lightmap)(void),
+	structure_pass_draw_transparent_proc draw_transparent_triangles)
+{
+	struct structure_bsp *structure_bsp = global_structure_bsp_get();
+	struct
+	{
+		short chunk_index;
+		unsigned short surface_count;
+	} found[PASS_RECORD_MOST];
+	short found_count = 0;
+	long const *main_surfaces = pass_record.surface_indices;
+	long main_position = 0;
+	long const *cursor = surface_indices;
+	long const *end = surface_indices + surface_count;
+	long previous = LONG_MIN;
+	short lightmap_index = NONE;
+	boolean lightmap_open = FALSE;
+	boolean lightmap_found = FALSE;
+	short chunk_index;
+
+	for (chunk_index = 0; chunk_index < pass_record.chunk_count && cursor < end; chunk_index++)
+	{
+		struct pass_record_chunk const *chunk = &pass_record.chunks[chunk_index];
+		long const main_end = main_position + chunk->surface_count;
+
+		if (chunk->lightmap_index != lightmap_index)
+		{
+			struct structure_lightmap *lightmap;
+			struct structure_material *last_material;
+
+			if (lightmap_open && !lightmap_found)
+			{
+				return FALSE;
+			}
+			lightmap_index = chunk->lightmap_index;
+			lightmap = TAG_BLOCK_GET_ELEMENT(&structure_bsp->lightmaps, lightmap_index, struct structure_lightmap);
+			last_material = TAG_BLOCK_GET_ELEMENT(&lightmap->materials, lightmap->materials.count - 1,
+				struct structure_material);
+			lightmap_open = *cursor < last_material->first_surface_index + last_material->surface_count;
+			lightmap_found = FALSE;
+		}
+		if (lightmap_open)
+		{
+			long taken = 0;
+
+			while (cursor < end && main_position < main_end)
+			{
+				if (*cursor < main_surfaces[main_position])
+				{
+					return FALSE;
+				}
+				if (*cursor == main_surfaces[main_position])
+				{
+					if (*cursor <= previous)
+					{
+						return FALSE;
+					}
+					previous = *cursor++;
+					taken++;
+				}
+				main_position++;
+			}
+			if (taken > 0)
+			{
+				found[found_count].chunk_index = chunk_index;
+				found[found_count].surface_count = (unsigned short)taken;
+				found_count++;
+				lightmap_found = TRUE;
+			}
+		}
+		main_position = main_end;
+	}
+	if (cursor < end || (lightmap_open && !lightmap_found))
+	{
+		return FALSE;
+	}
+
+	{
+		struct structure_lightmap *lightmap = NULL;
+		struct bitmap_data *lightmap_bitmap = NULL;
+		long first_triangle_index = 0;
+		short found_index;
+
+		lightmap_index = NONE;
+#if defined(OXBOX_LIGHT_CHECK)
+		pass_check_drawn_count = 0;
+#endif
+		for (found_index = 0; found_index < found_count; found_index++)
+		{
+			struct pass_record_chunk const *chunk = &pass_record.chunks[found[found_index].chunk_index];
+#if defined(OXBOX_LIGHT_CHECK)
+			pass_check_drawn[found_index].lightmap_index = chunk->lightmap_index;
+			pass_check_drawn[found_index].material_index = chunk->material_index;
+			pass_check_drawn[found_index].surface_count = found[found_index].surface_count;
+			pass_check_drawn_count = found_index + 1;
+#endif
+
+			if (chunk->lightmap_index != lightmap_index)
+			{
+				if (lightmap_index != NONE && end_lightmap)
+				{
+					end_lightmap();
+				}
+				lightmap_index = chunk->lightmap_index;
+				lightmap = TAG_BLOCK_GET_ELEMENT(&structure_bsp->lightmaps, lightmap_index, struct structure_lightmap);
+				lightmap_bitmap = structure_bsp->lightmap_group.index == NONE
+					? NULL
+					: bitmap_group_try_and_get_bitmap(structure_bsp->lightmap_group.index, lightmap->bitmap_index);
+				if (begin_lightmap)
+				{
+					begin_lightmap(lightmap_bitmap);
+				}
+			}
+			structure_render_pass_chunk(
+				TAG_BLOCK_GET_ELEMENT(&lightmap->materials, chunk->material_index, struct structure_material),
+				lightmap_bitmap,
+				dynamic_triangles_index,
+				first_triangle_index,
+				found[found_index].surface_count,
+				draw_triangles,
+				draw_transparent_triangles);
+			first_triangle_index += found[found_index].surface_count;
+		}
+		if (lightmap_index != NONE && end_lightmap)
+		{
+			end_lightmap();
+		}
+	}
+
+	return TRUE;
+}
+#endif
+
 static void structure_render_pass(
 	long *surface_indices,
 	long surface_count,
@@ -562,6 +1013,87 @@ static void structure_render_pass(
 	long *surface_index_end = surface_indices + surface_count;
 	long first_triangle_index = 0;
 	short lightmap_index;
+#if defined(HALO_XBOX_TARGET)
+	boolean record = FALSE;
+#endif
+#if defined(OXBOX_LIGHT_COUNT)
+	unsigned long long pass_t0 = __builtin_ia32_rdtsc(), pass_cb0 = pass_lab_cb, pass_t1;
+	unsigned long long *lab = pass_lab[pass_lab_class];
+#define PASS_CB_BEGIN() pass_t1 = __builtin_ia32_rdtsc()
+#define PASS_CB_END() pass_lab_cb += __builtin_ia32_rdtsc() - pass_t1
+	lab[0]++;
+	lab[6] += surface_count;
+#else
+#define PASS_CB_BEGIN()
+#define PASS_CB_END()
+#endif
+
+#if defined(HALO_XBOX_TARGET)
+	if (surface_indices == render.environment_surface_indices &&
+		dynamic_triangles_index == structure_render_globals.environment_triangles_index)
+	{
+		if (pass_record.valid && pass_record.surface_indices == surface_indices &&
+			pass_record.surface_count == surface_count && pass_record.triangles_index == dynamic_triangles_index)
+		{
+#if defined(OXBOX_LIGHT_CHECK)
+			pass_record_check(surface_indices, surface_count);
+#endif
+#if defined(OXBOX_LIGHT_COUNT)
+			unsigned long long cb_before = pass_lab_cb;
+
+			lab[5] += pass_record.chunk_count;
+			pass_t0 = __builtin_ia32_rdtsc();   /* (the check's walk not counted) */
+#endif
+			structure_render_pass_replay(dynamic_triangles_index, begin_lightmap, draw_triangles, end_lightmap,
+				draw_transparent_triangles);
+#if defined(OXBOX_LIGHT_COUNT)
+			lab[1] += __builtin_ia32_rdtsc() - pass_t0;
+			lab[2] += pass_lab_cb - cb_before;
+#endif
+			return;
+		}
+		/* (not this frame's list, or not kept: walked, and kept) */
+		static boolean allocated;
+
+		if (!allocated)
+		{
+			pass_record.chunks = (struct pass_record_chunk *)malloc(PASS_RECORD_MOST * sizeof(struct pass_record_chunk));
+			allocated = TRUE;
+		}
+		pass_record.valid = FALSE;
+		pass_record.gates_ok = TRUE;
+		pass_record.chunk_count = 0;
+		record = pass_record.chunks != NULL;
+	}
+	else if (pass_record.valid && pass_record.gates_ok && surface_count > 0 &&
+		dynamic_triangles_index != structure_render_globals.environment_triangles_index)
+	{
+#if defined(OXBOX_LIGHT_CHECK)
+		short checked_chunks = pass_check_walk(surface_indices, surface_count);
+#endif
+#if defined(OXBOX_LIGHT_COUNT)
+		unsigned long long cb_before = pass_lab_cb;
+
+		pass_t0 = __builtin_ia32_rdtsc();
+#endif
+		if (structure_render_pass_by_record(surface_indices, surface_count, dynamic_triangles_index, begin_lightmap,
+			draw_triangles, end_lightmap, draw_transparent_triangles))
+		{
+#if defined(OXBOX_LIGHT_COUNT)
+			lab[1] += __builtin_ia32_rdtsc() - pass_t0;
+			lab[2] += pass_lab_cb - cb_before;
+			lab[5]++;   /* (lab: passes by the record, in the chunks column) */
+#endif
+#if defined(OXBOX_LIGHT_CHECK)
+			pass_check_compare(checked_chunks);
+#endif
+			return;
+		}
+#if defined(OXBOX_LIGHT_CHECK)
+		oxbox_pass_check[2]++;
+#endif
+	}
+#endif
 
 	for (lightmap_index = 0;
 		lightmap_index < structure_bsp->lightmaps.count;
@@ -576,6 +1108,9 @@ static void structure_render_pass(
 		{
 			break;
 		}
+#if defined(OXBOX_LIGHT_COUNT)
+		lab[3]++;
+#endif
 
 		lightmap = TAG_BLOCK_GET_ELEMENT(
 			&structure_bsp->lightmaps,
@@ -611,17 +1146,18 @@ static void structure_render_pass(
 				lightmap->bitmap_index);
 		}
 
+		PASS_CB_BEGIN();
 		if (begin_lightmap)
 		{
 			begin_lightmap(lightmap_bitmap);
 		}
+		PASS_CB_END();
 
 		for (material_index = 0;
 			material_index < lightmap->materials.count;
 			material_index++)
 		{
 			struct structure_material *material;
-			struct shader *shader;
 			long *chunk_start;
 			long chunk_count;
 
@@ -629,6 +1165,9 @@ static void structure_render_pass(
 			{
 				break;
 			}
+#if defined(OXBOX_LIGHT_COUNT)
+			lab[4]++;
+#endif
 
 			material = TAG_BLOCK_GET_ELEMENT(
 				&lightmap->materials,
@@ -641,7 +1180,6 @@ static void structure_render_pass(
 			}
 
 			chunk_start = surface_index_cursor;
-			shader = shader_definition_get(material->shader.index);
 
 			do
 			{
@@ -651,51 +1189,44 @@ static void structure_render_pass(
 				&& *surface_index_cursor < material->first_surface_index + material->surface_count);
 
 			chunk_count = surface_index_cursor - chunk_start;
+#if defined(OXBOX_LIGHT_COUNT)
+			lab[5]++;
+#endif
 
-			if (breakable_surface_extant(material->breakable_surface_index))
+			structure_render_pass_chunk(material, lightmap_bitmap, dynamic_triangles_index, first_triangle_index,
+				chunk_count, draw_triangles, draw_transparent_triangles);
+#if defined(HALO_XBOX_TARGET)
+			if (record)
 			{
-				if (!shader_type_is_transparent(shader->base.type))
+				if (material->first_surface_index + material->surface_count >
+					last_material->first_surface_index + last_material->surface_count)
 				{
-					if (draw_triangles)
-					{
-						draw_triangles(
-							shader,
-							material->permutation_index,
-							dynamic_triangles_index,
-							first_triangle_index,
-							chunk_count,
-							&material->vertices);
-					}
+					pass_record.gates_ok = FALSE;
 				}
-				else if (draw_transparent_triangles)
+				if (pass_record.chunk_count < PASS_RECORD_MOST && chunk_count <= UNSIGNED_SHORT_MAX)
 				{
-					draw_transparent_triangles(
-						shader,
-						material->permutation_index,
-						lightmap_bitmap,
-						dynamic_triangles_index,
-						first_triangle_index,
-						chunk_count,
-						&material->vertices,
-						&material->centroid,
-						TEST_FLAG(material->flags, _structure_material_coplanar_bit)
-							? &material->plane
-							: NULL,
-						TEST_FLAG(material->flags, _structure_material_fog_plane_bit)
-							? &structure_render_globals.fog_offset_vector
-							: global_zero_vector3d,
-						&material->lighting,
-						0);
+					struct pass_record_chunk *recorded = &pass_record.chunks[pass_record.chunk_count++];
+
+					recorded->lightmap_index = lightmap_index;
+					recorded->material_index = material_index;
+					recorded->surface_count = (unsigned short)chunk_count;
+				}
+				else
+				{
+					record = FALSE;
 				}
 			}
+#endif
 
 			first_triangle_index += chunk_count;
 		}
 
+		PASS_CB_BEGIN();
 		if (end_lightmap)
 		{
 			end_lightmap();
 		}
+		PASS_CB_END();
 	}
 
 	match_vassert(
@@ -703,6 +1234,21 @@ static void structure_render_pass(
 		599,
 		surface_index_cursor >= surface_index_end,
 		"there are more surfaces than materials that reference them, stupid.");
+#if defined(HALO_XBOX_TARGET)
+	if (record)
+	{
+		pass_record.surface_indices = surface_indices;
+		pass_record.surface_count = surface_count;
+		pass_record.triangles_index = dynamic_triangles_index;
+		pass_record.valid = TRUE;
+	}
+#endif
+#if defined(OXBOX_LIGHT_COUNT)
+	lab[1] += __builtin_ia32_rdtsc() - pass_t0;
+	lab[2] += pass_lab_cb - pass_cb0;
+#endif
+#undef PASS_CB_BEGIN
+#undef PASS_CB_END
 
 	return;
 }
@@ -741,12 +1287,46 @@ void structure_render_preprocess(
 					(unsigned long)(light_count_lab[k][3] / frames / 1000),
 					(unsigned long)(light_count_lab[k][0] ? light_count_lab[k][2] / light_count_lab[k][0] : 0),
 					(unsigned long)(light_draw_lab[k][0] / frames / 1000), (unsigned long)(light_draw_lab[k][1] / frames));
+			{
+				static char const *const classes[4] = { "main view", "specular lights", "diffuse lights", "shadows" };
+
+				for (k = 0; k < 4; k++)
+				{
+					unsigned long long calls = pass_lab[k][0] ? pass_lab[k][0] : 1;
+
+					platform_log("light count: passes, %s: %lu a frame, %lu Kc a frame (%lu Kc in draws), a pass: %lu lightmaps, "
+						"%lu materials, %lu chunks, %lu surfaces", classes[k], (unsigned long)(pass_lab[k][0] / frames),
+						(unsigned long)(pass_lab[k][1] / frames / 1000), (unsigned long)(pass_lab[k][2] / frames / 1000),
+						(unsigned long)(pass_lab[k][3] / calls), (unsigned long)(pass_lab[k][4] / calls),
+						(unsigned long)(pass_lab[k][5] / calls), (unsigned long)(pass_lab[k][6] / calls));
+				}
+				platform_log("light count: searches: small spheres %lu a frame, %lu Kc a frame, %lu nodes and %lu leaves a search; "
+					"light clusters %lu a frame, %lu Kc a frame, %lu clusters a search",
+					(unsigned long)(oxbox_search_lab[0][0] / frames), (unsigned long)(oxbox_search_lab[0][1] / frames / 1000),
+					(unsigned long)(oxbox_search_lab[0][0] ? oxbox_search_lab[0][2] / oxbox_search_lab[0][0] : 0),
+					(unsigned long)(oxbox_search_lab[0][0] ? oxbox_search_lab[0][3] / oxbox_search_lab[0][0] : 0),
+					(unsigned long)(oxbox_search_lab[1][0] / frames), (unsigned long)(oxbox_search_lab[1][1] / frames / 1000),
+					(unsigned long)(oxbox_search_lab[1][0] ? oxbox_search_lab[1][2] / oxbox_search_lab[1][0] : 0));
+				platform_log("light count: searches' work: %lu subclusters looked at a frame, %lu in the box, %lu surfaces of "
+					"theirs looked at; %lu leaf surface references looked at",
+					(unsigned long)(oxbox_search_lab[2][0] / frames), (unsigned long)(oxbox_search_lab[2][1] / frames),
+					(unsigned long)(oxbox_search_lab[2][2] / frames), (unsigned long)(oxbox_search_lab[2][3] / frames));
+				for (k = 0; k < 28; k++)
+					pass_lab[k / 7][k % 7] = 0;
+				for (k = 0; k < 12; k++)
+					oxbox_search_lab[k / 4][k % 4] = 0;
+			}
 #if defined(OXBOX_LIGHT_CHECK)
 			{
 				extern unsigned long long oxbox_light_check[2];
 
 				platform_log("light check: %lu searches put in order, %lu differ from the old sort",
 					(unsigned long)oxbox_light_check[0], (unsigned long)oxbox_light_check[1]);
+				platform_log("light check: %lu passes replayed, %lu differ from the walk; %lu light/shadow passes by the "
+					"record, %lu differ from the walk, %lu walked anyway",
+					(unsigned long)oxbox_pass_check[0], (unsigned long)oxbox_pass_check[1],
+					(unsigned long)oxbox_pass_check[3], (unsigned long)oxbox_pass_check[4],
+					(unsigned long)oxbox_pass_check[2]);
 			}
 #endif
 			frames = 0;
@@ -765,6 +1345,9 @@ void structure_render_preprocess(
 #endif
 
 	profile_exit(render_structure_build_triangle_arrays_section);
+#if defined(HALO_XBOX_TARGET)
+	pass_record.valid = FALSE;
+#endif
 
 	structure_render_globals.environment_geometry_valid =
 		structure_render_globals.environment_triangles_index != NONE;
@@ -1115,6 +1698,9 @@ void structure_render_specular_light(
 
 		rasterizer_environment_specular_light_begin(rasterizer_light_index);
 
+#if defined(OXBOX_LIGHT_COUNT)
+		pass_lab_class = 1;
+#endif
 		structure_render_pass(
 			environment_surface_indices,
 			environment_surface_count,
@@ -1123,6 +1709,9 @@ void structure_render_specular_light(
 			rasterizer_environment_specular_light_draw,
 			NULL,
 			NULL);
+#if defined(OXBOX_LIGHT_COUNT)
+		pass_lab_class = 0;
+#endif
 
 		rasterizer_environment_specular_light_end();
 #if defined(OXBOX_LIGHT_COUNT)
@@ -1206,6 +1795,9 @@ void structure_render_diffuse_light(
 
 		rasterizer_environment_diffuse_light_begin(rasterizer_light_index);
 
+#if defined(OXBOX_LIGHT_COUNT)
+		pass_lab_class = 2;
+#endif
 		structure_render_pass(
 			environment_surface_indices,
 			environment_surface_count,
@@ -1214,6 +1806,9 @@ void structure_render_diffuse_light(
 			rasterizer_environment_diffuse_light_draw,
 			NULL,
 			NULL);
+#if defined(OXBOX_LIGHT_COUNT)
+		pass_lab_class = 0;
+#endif
 
 		if (cluster_indices)
 		{
@@ -1268,6 +1863,9 @@ void structure_render_shadow(
 	{
 		profile_enter(render_structure_shadows_draw_section);
 
+#if defined(OXBOX_LIGHT_COUNT)
+		pass_lab_class = 3;
+#endif
 		structure_render_pass(
 			surface_indices,
 			surface_count,
@@ -1276,6 +1874,9 @@ void structure_render_shadow(
 			rasterizer_environment_shadow_draw,
 			NULL,
 			NULL);
+#if defined(OXBOX_LIGHT_COUNT)
+		pass_lab_class = 0;
+#endif
 
 		rasterizer_dynamic_triangles_delete(dynamic_triangles_index);
 

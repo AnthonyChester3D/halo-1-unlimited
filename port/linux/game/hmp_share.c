@@ -1916,15 +1916,14 @@ static void cl_reply(u32 now) {
         if (g_cl.r.map_version < g_cl.mine) {
             if (other == 1 || g_writable) {
                 g_cl.visiting = 1;
-                lg("client: the host's %s is version %u, older than this console's %u: getting it for this game only, in %s",
+                lg("client: host's %s v%u older than ours (%u): for this game only, in %s",
                    g_cl.key, g_cl.r.map_version, g_cl.mine, k_root_name[other]);
                 if (g_dl_root != other) {
                     g_dl_root = other;
                     cl_close(); g_cl.state = CL_START; return;
                 }
             } else
-                lg("client: the host's %s is version %u, older than this console's %u, and there's no other maps folder to "
-                   "keep it in: it replaces this console's", g_cl.key, g_cl.r.map_version, g_cl.mine);
+                lg("client: host's %s v%u older than ours (%u), no other folder: replacing ours", g_cl.key, g_cl.r.map_version, g_cl.mine);
         }
     }
     if (g_cl.r.status == REP_SHARED) {                /* what the map draws on comes first */

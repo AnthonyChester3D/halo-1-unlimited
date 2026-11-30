@@ -631,12 +631,42 @@ static void object_destroy_notify_children(
 	return;
 }
 
+/* port (v1.237): the objects whose object_destroy is under way, innermost last. An object's body-destroyed effect runs
+at once (effect_new_from_object), and its blast takes in the object itself, still in the world: an explosive barrel
+(Lost Without Hope's scenery\oil-barrel\explosian-barrel, its effect the frag grenade's explosion) was damaged past
+its destroyed threshold by its own explosion and destroyed again, and again: Bungie's code went on until the effects
+ran out (each round another explosion, all of them damaging everything near), then deleted the object once for each
+round; on the Xbox the 512 KB stack ran out first (about 150 rounds), a double fault, and the console stopped dead
+(the v1.235 overnight sweep). An object already being destroyed isn't destroyed again: one explosion, as the map's
+author saw it */
+enum
+{
+	MAXIMUM_OBJECTS_BEING_DESTROYED = 16,
+};
+static long objects_being_destroyed[MAXIMUM_OBJECTS_BEING_DESTROYED];
+static short objects_being_destroyed_count;
+
 void object_destroy(
 	long object_index)
 {
 	struct object_datum *object;
 	struct object_definition *definition;
 	long collision_model_index;
+	short being_destroyed_index;
+	boolean listed;
+
+	for (being_destroyed_index = 0; being_destroyed_index < objects_being_destroyed_count; being_destroyed_index++)
+	{
+		if (objects_being_destroyed[being_destroyed_index] == object_index)
+		{
+			return;
+		}
+	}
+	listed = objects_being_destroyed_count < MAXIMUM_OBJECTS_BEING_DESTROYED;
+	if (listed)
+	{
+		objects_being_destroyed[objects_being_destroyed_count++] = object_index;
+	}
 
 	object = object_get(object_index);
 	definition = object_definition_get(object->definition_index);
@@ -656,6 +686,11 @@ void object_destroy(
 
 	object_destroy_notify_children(object_index);
 	object_delete(object_index);
+
+	if (listed)
+	{
+		objects_being_destroyed_count--;
+	}
 
 	return;
 }
@@ -1989,6 +2024,13 @@ void area_of_effect_cause_damage(
 
 		for (object_number = 0; object_number < object_count; object_number++)
 		{
+			/* port (v1.237): an object this blast's damage destroyed already (one barrel's explosion setting off
+			another, whose explosion destroyed a third further down this list) is gone: skipped (Bungie's code read
+			the freed object) */
+			if (!object_try_and_get(object_indices[object_number]))
+			{
+				continue;
+			}
 			area_of_effect_cause_damage_to_object(
 				damage,
 				object_indices[object_number],

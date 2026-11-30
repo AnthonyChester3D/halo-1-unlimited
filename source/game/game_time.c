@@ -247,8 +247,7 @@ static void client_overload_note(
 			{
 				client_overload.since = system_milliseconds();
 				client_overload.dropped = 0;
-				platform_log("ticks: this client's ticks cost more than a frame (%ld wanted): at most %d a frame "
-					"until they don't, the host's clock taken when it's a second ahead", wanted,
+				platform_log("ticks: they cost more than a frame (%ld wanted): at most %d a frame", wanted,
 					(int)CLIENT_OVERLOADED_MAXIMUM_TICKS);
 			}
 		}

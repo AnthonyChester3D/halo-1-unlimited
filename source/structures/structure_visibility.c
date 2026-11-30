@@ -940,6 +940,24 @@ static boolean points_within_distance(
 	return FALSE;
 }
 
+#if defined(HALO_XBOX_TARGET)
+/* oxbox (v1.237): value / 255 from a table. The light and shadow surface searches' walk down the level's bsp
+(structure_visibility_build_surfaces_traverse_node/leaf, for spheres under structure_sphere_threshold: muzzle flashes,
+plasma, small lights) works out each node's and leaf's bounds from its parent's, six divisions a node; on the console
+that was a third of the walk (Cursed Halo Lifeless Isle: the walk 12% of the frame, its bounds another 7%). The table
+holds the same quotients (each worked out as single-precision division, as the code did), so the same bounds */
+#define DEQUANTIZE_4(n) (real)(n) / 255.f, (real)((n) + 1) / 255.f, (real)((n) + 2) / 255.f, (real)((n) + 3) / 255.f
+#define DEQUANTIZE_16(n) DEQUANTIZE_4(n), DEQUANTIZE_4((n) + 4), DEQUANTIZE_4((n) + 8), DEQUANTIZE_4((n) + 12)
+#define DEQUANTIZE_64(n) DEQUANTIZE_16(n), DEQUANTIZE_16((n) + 16), DEQUANTIZE_16((n) + 32), DEQUANTIZE_16((n) + 48)
+static real const structure_visibility_byte_fractions[256] =
+{
+	DEQUANTIZE_64(0), DEQUANTIZE_64(64), DEQUANTIZE_64(128), DEQUANTIZE_64(192)
+};
+#undef DEQUANTIZE_4
+#undef DEQUANTIZE_16
+#undef DEQUANTIZE_64
+#endif
+
 static __inline real structure_visibility_dequantize_byte_to_real(
 	real min,
 	real max,
@@ -950,9 +968,16 @@ static __inline real structure_visibility_dequantize_byte_to_real(
 		return max;
 	}
 
+#if defined(HALO_XBOX_TARGET)
+	return (max - min) * structure_visibility_byte_fractions[value] + min;
+#else
 	return (max - min) * ((real)value / 255.f) + min;
+#endif
 }
 
+#if defined(HALO_XBOX_TARGET)
+static __inline__ __attribute__((always_inline))
+#endif
 real_rectangle3d *dequantize_byte_to_real_rectangle3d(
 	real_rectangle3d const *parent,
 	byte_rectangle3d const *compressed_rectangle,
@@ -1301,6 +1326,15 @@ static short structure_visibility_build_surfaces_traverse_clusters(
 			short plane_intersection = rectangle_intersection
 				? planes_intersect_rectangle(&subcluster->world_bounds, bounding_surface_count, bounding_surfaces)
 				: _intersection_out;
+#if defined(OXBOX_LIGHT_COUNT)
+			extern unsigned long long oxbox_search_lab[3][4];
+			oxbox_search_lab[2][0]++;
+			if (plane_intersection && subcluster->surface_indices.count > 0)
+			{
+				oxbox_search_lab[2][1]++;
+				oxbox_search_lab[2][2] += subcluster->surface_indices.count;
+			}
+#endif
 
 			/* port (v1.191): and only a subcluster with surfaces: a BSP cut down from a level (HMP's Boxfight rooms) has
 			subclusters whose surfaces are all gone, and their list's element 0 was asked of an empty block (the loop
@@ -1309,6 +1343,36 @@ static short structure_visibility_build_surfaces_traverse_clusters(
 			{
 				long *surface_index_buffer = TAG_BLOCK_GET_ELEMENT(&subcluster->surface_indices, 0, long);
 				long surface_list_index;
+#if defined(HALO_XBOX_TARGET)
+				/* oxbox (v1.237): the same loop with what it reads each time held in locals: the list's stores
+				(-fno-strict-aliasing) made the compiler read the counts and the visible surfaces' bits' address again
+				for each surface. The same surfaces, in the same order */
+				long const list_count = subcluster->surface_indices.count;
+				unsigned long const surfaces_count = (unsigned long)structure->surfaces.count;
+				unsigned long const *visible = render.environment_surface_flags;
+				short found = found_count;
+
+				for (surface_list_index = 0; surface_list_index < list_count; surface_list_index++)
+				{
+					long const surface_index = surface_index_buffer[surface_list_index];
+
+					if ((unsigned long)surface_index >= surfaces_count)
+					{
+						continue;
+					}
+					if (BIT_VECTOR_TEST_FLAG(visible, surface_index) && !BIT_VECTOR_TEST_FLAG(surface_flags, surface_index))
+					{
+						if (found >= maximum_count)
+						{
+							break;
+						}
+						BIT_VECTOR_SET_FLAG(surface_flags, surface_index, TRUE);
+						surface_indices[found++] = surface_index;
+					}
+				}
+				found_count = found;
+				continue;
+#endif
 
 				for (surface_list_index = 0;
 					surface_list_index < subcluster->surface_indices.count;
@@ -1358,6 +1422,10 @@ static short structure_visibility_build_surfaces_traverse_leaf(
 	struct structure_bsp *structure = global_structure_bsp_get();
 	struct structure_leaf *leaf;
 	real_rectangle3d leaf_bounds;
+#if defined(OXBOX_LIGHT_COUNT)
+	extern unsigned long long oxbox_search_lab[3][4];
+	oxbox_search_lab[0][3]++;
+#endif
 
 	/* port: a leaf (from the map) that is no leaf, or whose surfaces'
 	references are not all references, is not traversed */
@@ -1413,7 +1481,46 @@ static short structure_visibility_build_surfaces_traverse_leaf(
 	if (intersection)
 	{
 		long reference_index;
+#if defined(OXBOX_LIGHT_COUNT)
+		extern unsigned long long oxbox_search_lab[3][4];
+		oxbox_search_lab[2][3] += leaf->surface_reference_count;
+#endif
 
+#if defined(HALO_XBOX_TARGET)
+		/* oxbox (v1.237): (as the subclusters' loop above: what it reads each time in locals; the references' range
+		was checked against the block above) */
+		if (leaf->surface_reference_count > 0)
+		{
+			struct structure_visibility_surface_reference const *reference = TAG_BLOCK_GET_ELEMENT(
+				&structure->surface_references,
+				leaf->first_surface_reference_index,
+				struct structure_visibility_surface_reference);
+			struct structure_visibility_surface_reference const *const references_end =
+				reference + leaf->surface_reference_count;
+			unsigned long const surfaces_count = (unsigned long)structure->surfaces.count;
+			unsigned long const *visible = render.environment_surface_flags;
+
+			for (; reference < references_end; reference++)
+			{
+				long const surface_index = reference->surface_index;
+
+				if ((unsigned long)surface_index >= surfaces_count)
+				{
+					continue;
+				}
+				if (BIT_VECTOR_TEST_FLAG(visible, surface_index) && !BIT_VECTOR_TEST_FLAG(surface_flags, surface_index))
+				{
+					if (found_count >= maximum_count)
+					{
+						return found_count;
+					}
+					BIT_VECTOR_SET_FLAG(surface_flags, surface_index, TRUE);
+					surface_indices[found_count++] = surface_index;
+				}
+			}
+		}
+		if (0)
+#endif
 		for (reference_index = leaf->first_surface_reference_index;
 			reference_index < leaf->surface_reference_count + leaf->first_surface_reference_index;
 			reference_index++)
@@ -1469,6 +1576,10 @@ static short structure_visibility_build_surfaces_traverse_node(
 		0,
 		struct collision_bsp);
 	real_rectangle3d node_bounds;
+#if defined(OXBOX_LIGHT_COUNT)
+	extern unsigned long long oxbox_search_lab[3][4];
+	oxbox_search_lab[0][2]++;
+#endif
 
 	match_assert(
 		"c:\\halo\\SOURCE\\structures\\structure_visibility.c",
@@ -1649,6 +1760,33 @@ static short structure_visibility_build_surfaces_unsorted(
 		bounding_box = &sphere_bounds;
 	}
 
+#if defined(OXBOX_LIGHT_COUNT)
+	/* (lab: searches by path: 0 the bsp's nodes (a small sphere), 1 the light's clusters, 2 other clusters: calls,
+	cycles, nodes visited / subclusters, leaves) */
+	if (bounding_sphere_radius < structure_sphere_threshold)
+	{
+		extern unsigned long long oxbox_search_lab[3][4];
+		unsigned long long t0 = __builtin_ia32_rdtsc();
+		short found = structure_visibility_build_surfaces_traverse_node(0, &structure->world_bounds, surface_flags,
+			surface_indices, maximum_count, bounding_sphere_center, bounding_sphere_radius, bounding_box,
+			bounding_surface_count, bounding_surfaces, _intersection_spanning, 0);
+		oxbox_search_lab[0][0]++;
+		oxbox_search_lab[0][1] += __builtin_ia32_rdtsc() - t0;
+		return found;
+	}
+	if (cluster_indices)
+	{
+		extern unsigned long long oxbox_search_lab[3][4];
+		unsigned long long t0 = __builtin_ia32_rdtsc();
+		short found = structure_visibility_build_surfaces_traverse_clusters(surface_indices, maximum_count,
+			bounding_sphere_center, bounding_sphere_radius, bounding_box, bounding_surface_count, bounding_surfaces,
+			surface_flags, cluster_count, cluster_indices);
+		oxbox_search_lab[1][0]++;
+		oxbox_search_lab[1][1] += __builtin_ia32_rdtsc() - t0;
+		oxbox_search_lab[1][2] += cluster_count;
+		return found;
+	}
+#endif
 	if (bounding_sphere_radius < structure_sphere_threshold)
 	{
 		return structure_visibility_build_surfaces_traverse_node(
