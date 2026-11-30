@@ -323,9 +323,11 @@ static void queue_event(
 		{
 			event_manager_globals.state.time_of_last_event = time;
 #if defined(OXBOX_SHOWCASE)
-			/* oxbox: and a press other than White's (in the perf sweep's run White marks the map for later, the run
-			not interrupted: port/linux/game/showcase.c showcase_mark) */
-			if (event->type != _event_type_button || event->data.button.index != _gamepad_analog_button_white)
+			/* oxbox: and a press other than White's or (v1.230) Black's (in the perf sweep's run White shows the map's
+			name or marks it for later, Black saves a screenshot, the run not interrupted: port/linux/game/showcase.c
+			showcase_mark, showcase_screenshot) */
+			if (event->type != _event_type_button || (event->data.button.index != _gamepad_analog_button_white &&
+				event->data.button.index != _gamepad_analog_button_black))
 			{
 				event_manager_time_of_last_press_value = time;
 			}

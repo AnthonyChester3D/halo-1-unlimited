@@ -551,7 +551,15 @@ void texture_cache_return_memory(
 static const char *texture_cache_name_block_proc(
 	long block_index)
 {
-	struct xbox_texture_cache_texture *texture = datum_get(
+	struct xbox_texture_cache_texture *texture;
+
+#if defined(HALO_XBOX_TARGET)
+	/* oxbox: the blocks between the cache's own memory and what it is lent hold no texture. The full cache's dump
+	(d:\stabbed.txt) read one for them and crashed (v1.228's sweep, Extinction, 15 bots) */
+	if (block_index == texture_cache_lent.gap_block_index || block_index == texture_cache_lent.gap_block_index2)
+		return "(lent memory's gap)";
+#endif
+	texture = datum_get(
 		xbox_texture_cache_globals.textures,
 		block_index);
 
