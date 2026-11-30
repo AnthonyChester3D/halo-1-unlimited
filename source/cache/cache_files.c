@@ -1678,13 +1678,12 @@ long scenario_tags_load(
 			tag pool (stocktags.shared), before anything reads the tags (cache_files_windows.c) */
 			if (recipe)
 			{
-#if defined(HALO_XBOX_TARGET)
+				/* ((v1.235) every build: a dedicated server too) */
 				extern boolean cache_file_tags_rebuild(struct cache_file_header const *header, char const *scenario_name,
 					byte *tags, long tag_size);
 
 				if (!cache_file_tags_rebuild(&cache_file_globals.header, scenario_name, tag_cache_base_address,
 					cache_file_globals.header.tag_data_size))
-#endif
 				{
 					error(_error_silent, "the cache file '%s''s tag data couldn't be rebuilt from the stock tag pool",
 						scenario_name);
