@@ -1743,20 +1743,23 @@ boolean showcase_screenshot(
 	return TRUE;
 }
 
-/* v1.230: each frame before it's presented (main.c main_present_frame): the frame saved when Black asked for it */
-void showcase_screenshot_frame(
+/* v1.230: each frame before it's presented (main.c main_present_frame): the frame saved when Black asked for it.
+v1.239: the milliseconds the save took (0: none), which main.c keeps out of the game's clock */
+unsigned long showcase_screenshot_frame(
 	void)
 {
 	struct oxbox_perf_hooks *sweep;
+	unsigned long start;
 
 	if (!showcase.screenshot_wanted)
-		return;
+		return 0;
 	showcase.screenshot_wanted = FALSE;
-	if ((sweep = showcase_sweep()) != NULL && sweep->screenshot)
-	{
-		showcase.mark_kind = sweep->screenshot(showcase.key) ? _showcase_mark_shot : _showcase_mark_no_shot;
-		showcase.mark_time = system_milliseconds() | 1;
-	}
+	start = system_milliseconds();
+	if ((sweep = showcase_sweep()) == NULL || !sweep->screenshot)
+		return 0;
+	showcase.mark_kind = sweep->screenshot(showcase.key) ? _showcase_mark_shot : _showcase_mark_no_shot;
+	showcase.mark_time = system_milliseconds() | 1;
+	return showcase.mark_time - start;
 }
 
 unsigned long showcase_idle_milliseconds(

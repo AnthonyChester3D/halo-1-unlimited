@@ -1026,7 +1026,7 @@ boolean cache_file_header_verify(
 	{
 		if (fatal)
 		{
-			error(_error_silent, "'%.96s' is a cache of version %ld, which this build cannot run (it runs Xbox caches, 5, and Custom Edition caches, 609)",
+			error(_error_silent, "'%.96s' is a version %ld cache: this build runs Xbox (5) and Custom Edition (609) caches",
 				scenario_name, (long)header->version);
 		}
 

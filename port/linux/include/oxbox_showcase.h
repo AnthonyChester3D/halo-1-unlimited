@@ -50,7 +50,7 @@ later (perf\sweep_marks.txt) and "Marked: <its name>" shown, the run not interru
 as both thumbsticks clicked would move a stick); TRUE then */
 boolean showcase_mark(boolean held);
 boolean showcase_screenshot(void);
-void showcase_screenshot_frame(void);
+unsigned long showcase_screenshot_frame(void);
 
 /* no title music now: it's between its maps (ui_widget.c ui_start_main_menu_music) */
 boolean showcase_quiet(void);

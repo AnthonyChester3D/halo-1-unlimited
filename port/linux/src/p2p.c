@@ -1788,8 +1788,8 @@ static void stun_received(const unsigned char *packet, int size, const struct so
 					if (other != index && p2p.stun[other].has_mapped &&
 						p2p.stun[other].mapped.port != server->mapped.port && !p2p.reported_symmetric)
 					{
-						platform_log("Internet play: this network's NAT gives each destination its own "
-							"port, so it can only connect to machines behind more lenient ones");
+						platform_log("Internet play: this NAT gives each destination its own port: "
+							"only lenient NATs can be reached");
 						p2p.reported_symmetric = 1;
 					}
 				}

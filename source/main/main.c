@@ -1247,6 +1247,11 @@ void set_window_camera_values(
 	return;
 }
 
+#if defined(OXBOX_SHOWCASE)
+/* oxbox (v1.239): a perf sweep screenshot's save, milliseconds the next main_update_time leaves out */
+static unsigned long main_screenshot_milliseconds;
+#endif
+
 void main_present_frame(
 	void)
 {
@@ -1255,10 +1260,11 @@ void main_present_frame(
 
 #if defined(OXBOX_SHOWCASE)
 	{
-		/* oxbox (v1.230): Black in a perf sweep's run: this frame saved before it's shown (port/linux/game/showcase.c) */
-		void showcase_screenshot_frame(void);
+		/* oxbox (v1.230): Black in a perf sweep's run: this frame saved before it's shown (port/linux/game/showcase.c);
+		v1.239: the save's time kept out of the game's clock (main_update_time) */
+		unsigned long showcase_screenshot_frame(void);
 
-		showcase_screenshot_frame();
+		main_screenshot_milliseconds += showcase_screenshot_frame();
 	}
 #endif
 	render_frame_present(NULL, main_globals.movie);
@@ -2829,6 +2835,12 @@ static void main_update_time(
 			(real)(end_milliseconds - main_globals.frame_start_milliseconds) *
 			0.001000000047497451f;
 	}
+#if defined(OXBOX_SHOWCASE)
+	/* oxbox (v1.239): not the time a sweep screenshot took to save (main_present_frame): the game doesn't catch up
+	on it (PIN below keeps it at 0 or more) */
+	seconds_elapsed -= (real)main_screenshot_milliseconds * 0.001f;
+	main_screenshot_milliseconds = 0;
+#endif
 
 	if (main_globals.movie)
 	{
