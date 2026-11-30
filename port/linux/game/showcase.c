@@ -1957,25 +1957,31 @@ void showcase_update(
 		if (!showcase.map_set && showcase.state_seconds >= SHOWCASE_LOBBY_MAP_SECONDS)
 		{
 			struct game_variant variant;
+			/* (CTF where the map has it, else Team Slayer: the bots go after the other team, or its flag, rather than
+			fighting where they spawn; every vehicle the map places, for them to drive and fly. v1.237: a sweep pass
+			may name another, perf_sweep_ffa's free-for-all Slayer) */
+			char const *variant_name = hmp_browse_has_ctf(showcase.key) ? "ctf" : "team_slayer";
+			struct oxbox_perf_hooks *sweep = showcase_sweep();
 #if defined(OXBOX_TEST_SHOWCASE_GAMETYPE)
 			struct game_variant_options test_options;
 #endif
 
+			if (sweep && sweep->sweep_variant)
+				variant_name = sweep->sweep_variant;
 			network_game_server_change_map_name(server, showcase.key);
-			/* (CTF where the map has it, else Team Slayer: the bots go after the other team, or its flag, rather than
-			fighting where they spawn; every vehicle the map places, for them to drive and fly) */
 #if defined(OXBOX_TEST_SHOWCASE_GAMETYPE)
 			/* (test builds: one of OpenCE's gametypes, game_modes.c's built-in one of that number (0 SWAT, 1 Infection,
 			2 Gun Game, 3 to 6 Hardcore Slayer, CTF, Oddball, King), for watching the bots play it) */
 			game_modes_gametype(OXBOX_TEST_SHOWCASE_GAMETYPE, &variant, &test_options);
+			variant_name = "a test gametype";
 #elif defined(OXBOX_TEST_SHOWCASE_VARIANT)
 			/* (test builds: another game type, for watching the bots play it: OXBOX_TEST_SHOWCASE_VARIANT="oddball") */
-			variant = *game_engine_get_variant_by_name(&variant, OXBOX_TEST_SHOWCASE_VARIANT);
+			variant_name = OXBOX_TEST_SHOWCASE_VARIANT;
+			variant = *game_engine_get_variant_by_name(&variant, variant_name);
 #else
-			variant = *game_engine_get_variant_by_name(&variant, hmp_browse_has_ctf(showcase.key) ? "ctf" : "team_slayer");
+			variant = *game_engine_get_variant_by_name(&variant, variant_name);
 #endif
-			platform_log("showcase: %s, %s, every vehicle the map places", showcase.key,
-				hmp_browse_has_ctf(showcase.key) ? "CTF" : "Team Slayer (no CTF on its card)");
+			platform_log("showcase: %s, %s, every vehicle the map places", showcase.key, variant_name);
 			variant.universal_variant.score_to_win = SHOWCASE_SCORE_TO_WIN;
 			player_ui_set_game_variant(&variant);
 			{

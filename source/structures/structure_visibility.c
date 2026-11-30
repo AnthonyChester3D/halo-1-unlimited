@@ -968,7 +968,7 @@ static __inline real structure_visibility_dequantize_byte_to_real(
 		return max;
 	}
 
-#if defined(HALO_XBOX_TARGET)
+#if defined(HALO_XBOX_TARGET) && !defined(OXBOX_PASS_OLD)
 	return (max - min) * structure_visibility_byte_fractions[value] + min;
 #else
 	return (max - min) * ((real)value / 255.f) + min;
