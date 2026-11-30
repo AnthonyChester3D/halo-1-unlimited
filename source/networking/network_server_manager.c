@@ -4493,6 +4493,30 @@ struct network_machine *network_game_server_get_client_machine(
 	return machine;
 }
 
+/* oxbox (v1.241): the main loop stood still on purpose (a big screenshot, port/oxbox/oxbox_shot.c): every game
+connection, the host's and its client's, counts as just heard from, so neither end calls it stale (5 s: the
+"connection is experiencing difficulties" box) or drops it (15 s in a game) for that time */
+void network_game_connections_keep_alive(
+	void)
+{
+	struct network_game_server *server = global_network_game_server_get();
+	struct network_game_client *client = global_network_game_client_get();
+	long index;
+
+	if (server)
+	{
+		if (server->connection)
+			network_connection_keep_alive(server->connection);
+		for (index = 0; index < MAXIMUM_NETWORK_MACHINE_COUNT; index++)
+		{
+			if (server->client_machines[index].connection)
+				network_connection_keep_alive(server->client_machines[index].connection);
+		}
+	}
+	if (client && network_game_client_get_connection(client))
+		network_connection_keep_alive(network_game_client_get_connection(client));
+}
+
 struct network_connection *network_game_server_get_machine_connection(
 	struct network_game_server *server,
 	struct network_machine *machine)

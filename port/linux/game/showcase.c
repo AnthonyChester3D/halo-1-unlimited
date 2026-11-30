@@ -1768,6 +1768,15 @@ unsigned long showcase_screenshot_taken(
 	/* (nor is it the screensaver's frame rate: its window starts again, else a bot dropped out for it) */
 	showcase.fps_window_start = showcase.mark_time;
 	showcase.fps_frames = 0;
+	/* (v1.241: nor silence on the game's connections, which a console's ~10 s shot made stale: Halo's "connection is
+	experiencing difficulties" box, and at 15 s the game dropped) */
+#if !defined(OXBOX_SHOT_TEST_NO_KEEP_ALIVE)
+	{
+		void network_game_connections_keep_alive(void);
+
+		network_game_connections_keep_alive();
+	}
+#endif
 	return showcase.mark_time - start;
 }
 
