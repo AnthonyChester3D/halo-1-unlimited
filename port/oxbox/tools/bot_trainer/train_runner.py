@@ -274,6 +274,9 @@ class Console:
         self.proc = None
         self.started = 0.0
         self.quick_exits = 0
+        self.no_serial = False      # (xemu started without the serial log: one that wouldn't start with it)
+        self.fresh_tried = False    # (a fresh disk tried after it kept ending at once)
+        self.dead = False           # (given up on: it won't start)
         self.epoch = 1
         self.best_seconds = -1
         self.grown_at = time.time()
@@ -314,8 +317,9 @@ def start(console, xemu, bios):
                 % (toml_path(bootrom), toml_path(flashrom), toml_path(own_eeprom if os.path.exists(own_eeprom) else eeprom),
                    toml_path(console.disk)))
     serial = os.path.join(console.folder, 'serial.log')
-    args = [xemu, '-config_path', toml, '-chardev', 'file,id=s0,path=' + serial,
-            '-device', 'isa-serial,iobase=0x3f8,irq=10,chardev=s0']
+    args = [xemu, '-config_path', toml]
+    if not console.no_serial:
+        args += ['-chardev', 'file,id=s0,path=' + serial, '-device', 'isa-serial,iobase=0x3f8,irq=10,chardev=s0']
     flags = 0x00000008 if os.name == 'nt' else 0      # (DETACHED_PROCESS: no console window of its own)
     console.proc = subprocess.Popen(args, cwd=console.folder, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                     creationflags=flags)
@@ -364,8 +368,9 @@ def status(consoles):
     lines = ['Halo 1 Unlimited bot trainer, %s' % time.strftime('%Y-%m-%d %H:%M:%S')]
     for c in consoles:
         up = time.time() - c.started if c.proc and c.proc.poll() is None else 0
-        lines.append('%-8s %s, epoch %d, up %d min, its maps trained %.1f h in all' % (
-            c.name, 'running' if up else 'stopped', c.epoch, up // 60, max(c.best_seconds, 0) / 3600.0))
+        lines.append('%-8s %s, epoch %d, up %d min, its maps trained %.2f h in all' % (
+            c.name, 'given up on' if c.dead else 'running' if up else 'stopped', c.epoch, up // 60,
+            max(c.best_seconds, 0) / 3600.0))
     with open(os.path.join(OUT, 'status.txt'), 'w', encoding='utf-8') as f:
         f.write('\n'.join(lines) + '\n')
 
@@ -405,16 +410,28 @@ def main():
             time.sleep(10)
             now = time.time()
             for c in consoles:
-                if c.proc and c.proc.poll() is not None:
-                    quick = now - c.started < 120
-                    c.quick_exits = c.quick_exits + 1 if quick else 0
-                    log('%s: xemu ended (code %s)%s' % (c.name, c.proc.returncode, ', soon after starting' if quick else ''))
-                    c.proc = None
-                    extract(c)
-                    if c.quick_exits >= 2 or learned_files(c.disk) is None:
-                        fresh_disk(c, base, True)
-                        c.quick_exits = 0
-                    start(c, xemu, bios)
+                if c.dead or not (c.proc and c.proc.poll() is not None):
+                    continue
+                quick = now - c.started < 120
+                c.quick_exits = c.quick_exits + 1 if quick else 0
+                log('%s: xemu ended (code %s)%s' % (c.name, c.proc.returncode, ', soon after starting' if quick else ''))
+                c.proc = None
+                extract(c)
+                # (ending at once twice: first without the serial log, then a fresh disk, then given up)
+                if c.quick_exits >= 2 and not c.no_serial:
+                    c.no_serial = True
+                    c.quick_exits = 0
+                    log('%s: started again without its serial log' % c.name)
+                elif (c.quick_exits >= 2 and not c.fresh_tried) or learned_files(c.disk) is None:
+                    fresh_disk(c, base, True)
+                    c.fresh_tried = True
+                    c.quick_exits = 0
+                elif c.quick_exits >= 2:
+                    c.dead = True
+                    log('%s: xemu won\'t keep running even on a fresh disk: given up on (see out\\runner.log; '
+                        'try starting instances\\%s\\xemu.toml in xemu yourself)' % (c.name, c.name))
+                    continue
+                start(c, xemu, bios)
             if now >= next_extract:
                 next_extract = now + extract_every
                 for c in consoles:

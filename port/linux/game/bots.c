@@ -388,6 +388,9 @@ enum
 #define BOTS_MEMORY_RESERVE (256UL * 1024UL)
 #define BOTS_MERGE_DISTANCE 1.f
 #define BOTS_PATHFINDING_RADIUS 0.25f
+/* (v1.229) the room a search keeps from walls, past the biped's own radius: Halo's path smoothing puts each corner a
+radius from the wall's corner, so with the biped's radius alone bots shaved every corner and scraped along walls */
+#define BOTS_PATH_CLEARANCE 0.3f
 #define BOTS_ARRIVAL_DISTANCE 0.9f
 /* ladders (a bot file's ladder lines): the most a map has, and how far above the top end a climbing bot's feet go
 before it steps off to it */
@@ -537,6 +540,8 @@ struct bots_brain
 	short hop_stalls;
 	boolean wants_search;
 	long wants_search_since;
+	long wants_search_asked;               /* (v1.229) the last tick it asked for one (bots_walk): a bot that
+	                                           stopped asking (walking straight for a goal) doesn't hold the queue */
 
 	/* progress and getting unstuck */
 	real_point3d progress_point;
@@ -625,6 +630,8 @@ struct bots_brain
 	long goal_hunt_unit;                    /* an enemy carrying an objective: seen first */
 	boolean goal_urgent;                    /* carrying the objective: on while fighting, no weapon pickups */
 	boolean goal_visible;                   /* in a straight line, near */
+	boolean goal_no_route;                 /* (v1.229) out of sight, but no waypoint nearer it than where the bot is:
+	                                           straight for it (it's near), as when in sight */
 	short goal_waypoint;                    /* the route's waypoint nearest the point */
 	long goal_update_time;
 	long goal_look_time;
@@ -677,6 +684,21 @@ struct bots_brain
 	short drive_stuck;
 	long reverse_until;
 	long idle_since;                        /* in a seat with nothing to do since */
+	/* (v1.229) steering off walls: added to the way it walks for nudge_ticks more ticks (bots_move_skills) */
+	real nudge_i, nudge_j;
+	short nudge_ticks;
+	/* (v1.229) the end of its vehicle it goes round to a seat on the far side (1 the front, -1 the back; 0: not chosen
+	yet), and whether going over it (a parked Warthog or Ghost, jumped onto as a player does) failed: round it then */
+	real vehicle_side;
+	boolean vehicle_over_failed;
+	boolean vehicle_at_entrance;            /* (v1.229) its goal is the seat's entrance itself, not a way round the vehicle:
+	                                           stands still there, for the game to offer the seat */
+#if defined(OXBOX_BOT_MOVE_COUNT)
+	/* (lab: the movement counts, bots_move_count) */
+	boolean lab_blind;                      /* this tick: straight at the hop's waypoint, with no corners */
+	real lab_move_i, lab_move_j;            /* the way it walked at the last sample */
+	long lab_sample_time;
+#endif
 };
 
 static struct bots_brain bots_brains[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
@@ -722,8 +744,10 @@ struct bots_seats
 	long driver_unit, gunner_unit;          /* who's in them, NONE */
 	long passenger_unit;                    /* the first passenger, NONE */
 	short passengers, passengers_free;
+	unsigned short occupied;                /* (v1.229) the seats someone's in, a bit each (the first 16) */
 };
 static void bots_vehicle_seats(long vehicle_index, struct bots_seats *seats);
+static boolean bots_vehicle_jumpable(long vehicle_index);
 static long bots_unit_team(long unit_index);
 short vehicle_bot_type(long vehicle_index);  /* vehicles.c's (port: the bots') */
 static boolean bots_goal_walk(struct bots_brain *brain, real_point3d const *position, long now);
@@ -939,6 +963,11 @@ static void bots_body_get(
 
 /* a ray against what a biped walks into and stands on (the level, scenery and machines; not players or vehicles):
 how far along it the first hit is (0 to 1; 1 for none), and the hit's plane */
+/* (v1.229) what the probes see: the level, scenery and machines; and a parked vehicle a bot is getting into, while it
+looks ahead (bots_move_skills), so it jumps onto it. The object the last probe hit: bots_ray_object (NONE: none) */
+static unsigned long bots_probe_flags = BOTS_PROBE_FLAGS;
+static long bots_ray_object = NONE;
+
 static real bots_ray(
 	real_point3d const *origin,
 	real_vector3d const *vector,
@@ -948,14 +977,17 @@ static real bots_ray(
 	struct collision_result collision;
 	real t = 1.f;
 
+	bots_ray_object = NONE;
 	if (global_current_collision_user_depth >= MAXIMUM_COLLISION_USER_STACK_DEPTH)
 		return 0.f;
 	global_current_collision_users[global_current_collision_user_depth++] = _collision_user_bipeds;
-	if (collision_test_vector(BOTS_PROBE_FLAGS, origin, vector, ignore_object_index, &collision))
+	if (collision_test_vector(bots_probe_flags, origin, vector, ignore_object_index, &collision))
 	{
 		t = collision.t;
 		if (plane)
 			*plane = collision.plane;
+		if (collision.type == _collision_result_object)
+			bots_ray_object = collision.object_index;
 	}
 	--global_current_collision_user_depth;
 	return t;
@@ -2958,7 +2990,7 @@ static void bots_search(
 
 		if (!(radius >= BOTS_PATHFINDING_RADIUS && radius < 1.f))
 			radius = BOTS_PATHFINDING_RADIUS;
-		path_input_new(&input, radius, FALSE, unit_index);
+		path_input_new(&input, radius + BOTS_PATH_CLEARANCE, FALSE, unit_index);
 	}
 	/* (no further than twice the way, and 60 world units: a waypoint it can't reach doesn't search the whole map) */
 	{
@@ -3246,6 +3278,155 @@ static void bots_stuck_log_add(
 }
 
 /* the host's bot report, every 10 seconds (bot_log), and the stuck spots' file when they changed */
+#if defined(OXBOX_BOT_MOVE_COUNT)
+/* (lab: how the bots move, a line every 10 seconds: ticks on foot walking (not fighting), of them pushing at something
+without getting anywhere, walking straight at the hop's waypoint with no corners, crouched; wall samples (every 15
+ticks a walking bot looks 1 unit round it at the waist, 8 ways): the nearest wall under 0.35, under 0.6; near a vehicle
+it's going to get into (8 units): ticks, and its way reversing (sampled every 10 ticks)) */
+static struct
+{
+	unsigned long report_time;
+	long walking, pushing, blind, crouched, samples, near35, near60, vehicle_ticks, vehicle_reversals, vehicle_blocked;
+	long vehicle_stood;
+} bots_move_counts;
+
+static void bots_move_count(
+	struct bots_brain *brain,
+	long unit_index,
+	long now)
+{
+	real move = (real)sqrt(brain->move_i * brain->move_i + brain->move_j * brain->move_j);
+
+	if (brain->driving || brain->seat_kind != _bots_seat_none)
+		return;
+	if (brain->vehicle_object != NONE && move < 0.3f && object_try_and_get(brain->vehicle_object) &&
+		(now + (long)(brain - bots_brains)) % 10 == 0)
+	{
+		/* (standing by its vehicle: is it offered the seat?) */
+		static long stood_traced;
+		real_point3d position;
+		struct player_datum *player = NULL;
+		long index;
+
+		object_get_origin(unit_index, &position);
+		for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+		{
+			struct player_datum *other = bots_player_at(index);
+
+			if (other && other->unit_index == unit_index)
+				player = other;
+		}
+		if (bots_distance2d(&position, &object_get(brain->vehicle_object)->object.position) < 8.f)
+		{
+			bots_move_counts.vehicle_stood++;
+			if (stood_traced++ < 200)
+			{
+				struct bots_seats seats;
+				short nearby_seat = NONE;
+				short nearby = unit_find_nearby_seat(unit_index, brain->vehicle_object, &nearby_seat);
+				struct object_datum *vehicle = object_get(brain->vehicle_object);
+
+				bots_vehicle_seats(brain->vehicle_object, &seats);
+				bots_log("bots vtrace: slot %d STANDING at (%.1f %.1f %.1f), goal (%.1f %.1f %.1f) %.2f away kind %d reason %d, "
+					"seat %d, vehicle type %d up %.2f, offer %d, speed2 %.4f, nearby %d seat %d, driver %lx gunner %lx occupied %x, "
+					"blocked %ld, until %ld, push %d, hold %ld",
+					(int)(brain - bots_brains), position.x, position.y, position.z,
+					brain->goal_point.x, brain->goal_point.y, brain->goal_point.z, bots_distance2d(&position, &brain->goal_point),
+					(int)brain->goal_kind, (int)brain->goal_reason,
+					(int)brain->vehicle_seat, vehicle_bot_type(brain->vehicle_object), vehicle->object.up.k,
+					player ? (int)player->action_result : -1,
+					unit_get(unit_index)->object.translational_velocity.i * unit_get(unit_index)->object.translational_velocity.i +
+					unit_get(unit_index)->object.translational_velocity.j * unit_get(unit_index)->object.translational_velocity.j,
+					(int)nearby, (int)nearby_seat, (unsigned long)seats.driver_unit, (unsigned long)seats.gunner_unit,
+					(unsigned)seats.occupied, brain->goal_blocked_until - now, brain->vehicle_until - now, (int)brain->push_ticks,
+					brain->hold_until - now);
+			}
+		}
+	}
+	if (brain->target_visible || move < 0.3f)
+		return;
+	bots_move_counts.walking++;
+	if (brain->push_ticks >= 4)
+		bots_move_counts.pushing++;
+	if (brain->lab_blind)
+		bots_move_counts.blind++;
+	if (brain->crouch_ticks > 0)
+		bots_move_counts.crouched++;
+	if ((now + (long)(brain - bots_brains)) % 15 == 0)
+	{
+		real_point3d origin;
+		real nearest = 1.f;
+		short way;
+
+		object_get_origin(unit_index, &origin);
+		origin.z += 0.55f;
+		for (way = 0; way < 8; way++)
+		{
+			real_vector3d vector;
+			real t;
+
+			vector.i = (real)cos(way * BOTS_PI / 4.f);
+			vector.j = (real)sin(way * BOTS_PI / 4.f);
+			vector.k = 0.f;
+			t = bots_ray(&origin, &vector, unit_index, NULL);
+			if (t < nearest)
+				nearest = t;
+		}
+		bots_move_counts.samples++;
+		if (nearest < 0.35f)
+			bots_move_counts.near35++;
+		else if (nearest < 0.6f)
+			bots_move_counts.near60++;
+	}
+	if (brain->vehicle_object != NONE && object_try_and_get(brain->vehicle_object))
+	{
+		real_point3d position;
+
+		object_get_origin(unit_index, &position);
+		if (bots_distance2d(&position, &object_get(brain->vehicle_object)->object.position) < 8.f)
+		{
+			bots_move_counts.vehicle_ticks++;
+			if (now - brain->lab_sample_time >= 10)
+			{
+				if (brain->lab_sample_time && (brain->move_i * brain->lab_move_i + brain->move_j * brain->lab_move_j) /
+					move < -0.3f)
+				{
+					bots_move_counts.vehicle_reversals++;
+				}
+				brain->lab_move_i = brain->move_i;
+				brain->lab_move_j = brain->move_j;
+				brain->lab_sample_time = now;
+			}
+		}
+	}
+}
+
+static void bots_move_report(
+	void)
+{
+	unsigned long now = system_milliseconds();
+
+	if (!bots_move_counts.report_time)
+		bots_move_counts.report_time = now;
+	if (now - bots_move_counts.report_time < BOTS_REPORT_MILLISECONDS)
+		return;
+	bots_move_counts.report_time = now;
+	if (bots_move_counts.walking)
+	{
+		long w = bots_move_counts.walking, n = bots_move_counts.samples ? bots_move_counts.samples : 1;
+
+		bots_log("bots move: %ld walking ticks: pushing %.1f%%, blind %.1f%%, crouched %.1f%%; walls under 0.35 %.1f%%, "
+			"under 0.6 %.1f%% of %ld samples; near its vehicle %ld ticks, %ld reversals, %ld blocked, %ld stood",
+			w, 100.0 * bots_move_counts.pushing / w, 100.0 * bots_move_counts.blind / w, 100.0 * bots_move_counts.crouched / w,
+			100.0 * bots_move_counts.near35 / n, 100.0 * bots_move_counts.near60 / n, bots_move_counts.samples,
+			bots_move_counts.vehicle_ticks, bots_move_counts.vehicle_reversals, bots_move_counts.vehicle_blocked,
+			bots_move_counts.vehicle_stood);
+	}
+	csmemset(&bots_move_counts, 0, sizeof(bots_move_counts));
+	bots_move_counts.report_time = now;
+}
+#endif
+
 static void bots_report(
 	void)
 {
@@ -3442,7 +3623,7 @@ static boolean bots_search_turn(
 	{
 		struct bots_brain const *other = &bots_brains[index];
 
-		if (other == brain || !other->wants_search || other->active_time < now - 1)
+		if (other == brain || !other->wants_search || other->active_time < now - 1 || other->wants_search_asked < now - 1)
 			continue;
 		if (other->wants_search_since < brain->wants_search_since ||
 			(other->wants_search_since == brain->wants_search_since && other < brain))
@@ -3681,6 +3862,8 @@ static void bots_walk(
 	{
 		bots_want_search(brain, now);
 	}
+	if (brain->wants_search)
+		brain->wants_search_asked = now;
 	if (brain->wants_search && bots_search_turn(brain, now))
 	{
 		bots_search(brain, unit_index, now);
@@ -3690,6 +3873,9 @@ static void bots_walk(
 		hop_point = &waypoint->point;
 	}
 	target = brain->path_valid && brain->step_index < brain->step_count ? &brain->steps[brain->step_index] : hop_point;
+#if defined(OXBOX_BOT_MOVE_COUNT)
+	brain->lab_blind = target == hop_point && !brain->straight && !teleport_hop && !brain->ladder_plus_one;
+#endif
 
 	/* up a ladder: along its facing, into it, until the feet are above the top end (a climbable surface walks a biped
 	up while it pushes into it); then on to the top end, with a jump off the ladder's top */
@@ -5215,6 +5401,7 @@ static void bots_set_goal(
 		brain->goal_plan_time = 0;
 		brain->goal_direct_since = 0;
 		brain->hold_until = 0;
+		brain->goal_no_route = FALSE;
 	}
 	brain->goal_kind = kind;
 	brain->goal_reason = reason;
@@ -5651,8 +5838,27 @@ once. */
 
 /* vehicles.c's (port: the bots') */
 short vehicle_bot_type(long vehicle_index);
+#define BOTS_VEHICLE_TYPE_JEEP 1
+#define BOTS_VEHICLE_TYPE_ALIEN_SCOUT 4
 #define BOTS_VEHICLE_TYPE_ALIEN_FIGHTER 5
 #define BOTS_VEHICLE_TYPE_TURRET 6
+
+/* (v1.229) a vehicle a bot may jump onto on its way to a seat past it, as players do: a Warthog or a Ghost, upright
+and parked (a moving one isn't stood on) */
+static boolean bots_vehicle_jumpable(
+	long vehicle_index)
+{
+	struct object_datum *vehicle = (struct object_datum *)object_try_and_get(vehicle_index);
+	short type;
+
+	if (!vehicle || !TEST_FLAG(_object_mask_vehicle, vehicle->object.type))
+		return FALSE;
+	type = vehicle_bot_type(vehicle_index);
+	return (type == BOTS_VEHICLE_TYPE_JEEP || type == BOTS_VEHICLE_TYPE_ALIEN_SCOUT) && vehicle->object.up.k > 0.9f &&
+		vehicle->object.translational_velocity.i * vehicle->object.translational_velocity.i +
+		vehicle->object.translational_velocity.j * vehicle->object.translational_velocity.j +
+		vehicle->object.translational_velocity.k * vehicle->object.translational_velocity.k < 0.01f;
+}
 
 #if defined(OXBOX_BOT_TUNING)
 /* (test build switch OXBOX_BOT_TUNING) a bot just spawned: its periodic looks (its goal, a better weapon, an item, a
@@ -5729,6 +5935,10 @@ static void bots_vehicle_seats(
 			riders[rider->unit.parent_seat_index] = units.index;
 		}
 	}
+	seats->occupied = 0;
+	for (seat = 0; seat < NUMBEROF(riders); seat++)
+		if (riders[seat] != NONE)
+			seats->occupied |= (unsigned short)FLAG(seat);
 	seats->driver = seats->gunner = NONE;
 	seats->driver_unit = seats->gunner_unit = NONE;
 	seats->passenger_unit = NONE;
@@ -5756,6 +5966,50 @@ static void bots_vehicle_seats(
 				seats->passenger_unit = riders[seat];
 		}
 	}
+}
+
+/* (v1.229) where a bot gets into its seat: the seat's entrance as the game finds it (unit_find_nearby_seat offers a
+seat to a player within 1 of it, standing still). A passenger: the free passenger seat whose entrance is nearest.
+NONE: none (the side the seat's on, as before) */
+static short bots_seat_entrance(
+	struct bots_brain const *brain,
+	long vehicle_index,
+	real_point3d const *position,
+	real_point3d *entrance)
+{
+	struct unit_definition *definition = unit_definition_get(object_get(vehicle_index)->definition_index);
+	struct bots_seats seats;
+	real_point3d exit, point;
+	real best_distance = REAL_MAX;
+	short best = NONE;
+	short seat;
+
+	bots_vehicle_seats(vehicle_index, &seats);
+	if (brain->vehicle_seat == _bots_seat_driver || brain->vehicle_seat == _bots_seat_gunner)
+	{
+		seat = brain->vehicle_seat == _bots_seat_driver ? seats.driver : seats.gunner;
+		if (seat != NONE && unit_get_seat_entrance_point(brain->unit_index, vehicle_index, seat, entrance, &exit, NULL))
+			return seat;
+		return NONE;
+	}
+	for (seat = 0; seat < definition->unit.seats.count && seat < 16; seat++)
+	{
+		real distance;
+
+		if (bots_seat_kind(vehicle_index, seat) != _bots_seat_other || TEST_FLAG(seats.occupied, seat) ||
+			!unit_get_seat_entrance_point(brain->unit_index, vehicle_index, seat, &point, &exit, NULL))
+		{
+			continue;
+		}
+		distance = bots_distance3d(position, &point);
+		if (distance < best_distance)
+		{
+			best_distance = distance;
+			best = seat;
+			*entrance = point;
+		}
+	}
+	return best;
 }
 
 /* a unit's player's team (NONE: no player's) */
@@ -6252,6 +6506,8 @@ static void bots_vehicle_update(
 			trip = bots_distance3d(&position, &bots_route.waypoints[brain->route[brain->route_count - 1]].point);
 		brain->vehicle_object = bots_find_vehicle(brain, player, &position, trip > BOTS_VEHICLE_TRIP, now,
 			&brain->vehicle_seat);
+		brain->vehicle_side = 0.f;
+		brain->vehicle_over_failed = FALSE;
 		brain->vehicle_until = now + BOTS_VEHICLE_TRY_TICKS + (brain->vehicle_seat == _bots_seat_gunner ?
 			5 * BOTS_TICKS_PER_SECOND : 0);
 	}
@@ -6296,9 +6552,27 @@ static void bots_vehicle_update(
 			side.x += left_i * 1.0f;
 			side.y += left_j * 1.0f;
 		}
-		/* (round the vehicle, not through it: when the line to the seat's side passes over the vehicle, first to a
-		point beside it, on the bot's side; the line's clear from there) */
-		if (!flipped && vehicle_bot_type(brain->vehicle_object) != BOTS_VEHICLE_TYPE_TURRET)
+		/* (v1.229) the seat's own entrance, where the game offers it (the offsets above were guesses that put some
+		vehicles' (a Scorpion's, a Ghost's) inside their bodies: bots pushed at them, never offered the seat) */
+		brain->vehicle_at_entrance = FALSE;
+		if (!flipped)
+		{
+			real_point3d entrance;
+
+			if (bots_seat_entrance(brain, brain->vehicle_object, &position, &entrance) != NONE)
+			{
+				side = entrance;
+				brain->vehicle_at_entrance = TRUE;
+			}
+		}
+		/* round the vehicle, not through it: when the line to the seat's side passes over the vehicle, a point on the
+		way round first. (v1.229) The seat on the bot's side: beside the vehicle, level with the seat. On the far side:
+		past the end nearer the bot (chosen once: re-chosen as the bot moved, it turned back and forth), then along the
+		far side. (Before, a point beside it on the bot's side, from which the line still crossed a big vehicle: a bot
+		stood there, or stepped about it, until it gave up.) Not a parked Warthog or Ghost: over it, the look-ahead
+		jumping onto it, as a player does, unless that failed */
+		if (!flipped && vehicle_bot_type(brain->vehicle_object) != BOTS_VEHICLE_TYPE_TURRET &&
+			(brain->vehicle_over_failed || !bots_vehicle_jumpable(brain->vehicle_object)))
 		{
 			real_point3d const *center = &target->object.position;
 			real radius = object_definition_get(target->definition_index)->object.bounding_radius;
@@ -6314,13 +6588,42 @@ static void bots_vehicle_update(
 
 				if (ci * ci + cj * cj < clear * clear)
 				{
-					real lateral = (position.x - center->x) * left_i + (position.y - center->y) * left_j;
-					real along = ((side.x - center->x) * target->object.forward.i +
-						(side.y - center->y) * target->object.forward.j) * 0.5f;
-					real sign = lateral >= 0.f ? 1.f : -1.f;
+					real forward_i = target->object.forward.i, forward_j = target->object.forward.j;
+					real bot_lateral = (position.x - center->x) * left_i + (position.y - center->y) * left_j;
+					real seat_lateral = (side.x - center->x) * left_i + (side.y - center->y) * left_j;
+					real seat_along = (side.x - center->x) * forward_i + (side.y - center->y) * forward_j;
+					real seat_sign = seat_lateral >= 0.f ? 1.f : -1.f;
 
-					side.x = center->x + left_i * sign * (clear + 0.6f) + target->object.forward.i * along;
-					side.y = center->y + left_j * sign * (clear + 0.6f) + target->object.forward.j * along;
+					brain->vehicle_at_entrance = FALSE;
+					if (bot_lateral * seat_sign > clear * 0.5f)
+					{
+						/* (on the seat's side: alongside, level with the seat) */
+						side.x = center->x + left_i * seat_sign * (clear + 0.6f) + forward_i * seat_along;
+						side.y = center->y + left_j * seat_sign * (clear + 0.6f) + forward_j * seat_along;
+					}
+					else
+					{
+						/* (the far side, or in front or behind: round the nearer end first) */
+						real bot_along = (position.x - center->x) * forward_i + (position.y - center->y) * forward_j;
+						real end = radius * 0.9f + 0.6f;
+
+						if (brain->vehicle_side == 0.f)
+							brain->vehicle_side = bot_along >= 0.f ? 1.f : -1.f;
+						if (bot_along * brain->vehicle_side > end - 1.f)
+						{
+							/* (past the end: to its corner on the seat's side) */
+							side.x = center->x + forward_i * brain->vehicle_side * end + left_i * seat_sign * (clear + 0.6f);
+							side.y = center->y + forward_j * brain->vehicle_side * end + left_j * seat_sign * (clear + 0.6f);
+						}
+						else
+						{
+							/* (to the end, on the bot's own side of the middle) */
+							real bot_sign = bot_lateral >= 0.f ? 1.f : -1.f;
+
+							side.x = center->x + forward_i * brain->vehicle_side * end + left_i * bot_sign * (clear + 0.6f) * 0.5f;
+							side.y = center->y + forward_j * brain->vehicle_side * end + left_j * bot_sign * (clear + 0.6f) * 0.5f;
+						}
+					}
 				}
 			}
 		}
@@ -6584,7 +6887,9 @@ static boolean bots_goal_walk(
 		at_waypoint = brain->goal_waypoint != NONE &&
 			bots_distance2d(position, &bots_route.waypoints[brain->goal_waypoint].point) < 2.f &&
 			(real)fabs(position->z - bots_route.waypoints[brain->goal_waypoint].point.z) < 1.5f;
-		if (now < brain->goal_blocked_until || !(brain->goal_visible || (at_waypoint && distance < BOTS_GOAL_NEAR)) ||
+		if (now < brain->goal_blocked_until ||
+			!(brain->goal_visible || (at_waypoint && distance < BOTS_GOAL_NEAR) ||
+				(brain->goal_no_route && distance < BOTS_GOAL_NEAR && rise < 1.5f)) ||
 			(brain->goal_kind == _bots_goal_touch && distance < 0.2f && rise < 1.f))
 		{
 			/* far, or out of sight: the route to the waypoint nearest the goal */
@@ -6656,6 +6961,9 @@ static boolean bots_goal_walk(
 					}
 				}
 				brain->goal_waypoint = best;
+				/* (v1.229) no waypoint nearer the goal than the bot's own: no route there, so straight for it next time
+				(it stood still, a Ghost's seat 3 units off, until its try ran out) */
+				brain->goal_no_route = best == NONE || best == at;
 				if (best != NONE && best != at && (brain->destination != best || brain->route_position >= brain->route_count))
 					bots_route_to(brain, position, best, now);
 			}
@@ -6665,9 +6973,22 @@ static boolean bots_goal_walk(
 		without getting anywhere, gives up for a while) */
 		if (!brain->goal_direct_since)
 			brain->goal_direct_since = now;
+		else if (brain->goal_reason == _bots_reason_vehicle && distance < 6.f && !brain->vehicle_over_failed &&
+			brain->push_ticks > BOTS_TICKS_PER_SECOND)
+		{
+			/* (v1.229) pushing at its vehicle (going over it didn't work: too high, or no room on it): round it now, on
+			its side, rather than off to a waypoint and back (bots_vehicle_update) */
+			brain->vehicle_over_failed = TRUE;
+			brain->push_ticks = 0;
+			brain->goal_direct_since = now;
+		}
 		else if (now - brain->goal_direct_since > BOTS_GOAL_DIRECT_TICKS || brain->push_ticks > BOTS_TICKS_PER_SECOND)
 		{
 			brain->goal_blocked_until = now + BOTS_GOAL_BLOCKED_TICKS;
+#if defined(OXBOX_BOT_MOVE_COUNT)
+			if (brain->goal_reason == _bots_reason_vehicle)
+				bots_move_counts.vehicle_blocked++;
+#endif
 			brain->goal_direct_since = 0;
 			return FALSE;
 		}
@@ -6698,12 +7019,17 @@ static boolean bots_goal_walk(
 	brain->progress_time = now;
 	brain->route_count = 0;
 	brain->path_valid = FALSE;
+	brain->wants_search = FALSE;
 	di = toward->x - position->x;
 	dj = toward->y - position->y;
 	length = (real)sqrt(di * di + dj * dj);
 	/* (at its place while holding: stands there, within a stride of it; full speed to within 0.05 overshot and
-	stepped back and forth) */
-	if (length < 0.05f || (toward == &brain->hold_point && length < 0.6f))
+	stepped back and forth. (v1.229) At a seat's entrance: still, within half a unit of it: the game offers a seat
+	only to a player standing still, and a bot that kept stepping about the spot was never offered it) */
+	if (length < 0.05f || (toward == &brain->hold_point && length < 0.6f) ||
+		(brain->goal_reason == _bots_reason_vehicle && brain->goal_kind == _bots_goal_touch && brain->vehicle_at_entrance &&
+			length < 0.5f &&
+			(real)fabs(brain->goal_point.z - position->z) < 1.5f))
 	{
 		/* (a guard at its place looks about slowly, a sweep either side of facing away from its flag, ten seconds a
 		sweep: where it looks eased round to (bots_act), not snapped from one way to another) */
@@ -6795,6 +7121,22 @@ static void bots_move_skills(
 		else
 			brain->push_ticks = 0;
 	}
+	/* (v1.229: off a wall it's near, a little, for a few ticks after a look saw it: the length kept) */
+	if (brain->nudge_ticks > 0)
+	{
+		brain->nudge_ticks--;
+		if (move_length >= 0.3f && !brain->target_visible)
+		{
+			real i = brain->move_i + brain->nudge_i * move_length, j = brain->move_j + brain->nudge_j * move_length;
+			real nudged = (real)sqrt(i * i + j * j);
+
+			if (nudged > 0.01f)
+			{
+				brain->move_i = i / nudged * move_length;
+				brain->move_j = j / nudged * move_length;
+			}
+		}
+	}
 	if (move_length < 0.3f || now < brain->probe_time)
 		return;
 	cycles = bots_cycles();
@@ -6811,12 +7153,47 @@ static void bots_move_skills(
 	vector.i = di * length;
 	vector.j = dj * length;
 	vector.k = 0.f;
+	/* (v1.229: getting into a parked Warthog or Ghost whose seat is past it: it's seen, so the look-ahead jumps onto it
+	and over, as a player does; restored at the end) */
+	if (brain->vehicle_object != NONE && !brain->vehicle_over_failed && bots_vehicle_jumpable(brain->vehicle_object) &&
+		bots_distance2d(&feet, &object_get(brain->vehicle_object)->object.position) < 6.f)
+	{
+		bots_probe_flags = BOTS_PROBE_FLAGS | FLAG(_collision_test_objects_vehicles_bit);
+	}
 	origin = feet;
 	origin.z += BOTS_KNEE_HEIGHT;
 	plane.n.k = 0.f;
 	t_knee = bots_ray(&origin, &vector, unit_index, &plane);
 	/* (looking every 3 ticks; every tick with something close ahead, or over a gap) */
 	brain->probe_time = now + (t_knee < 1.f || brain->gap_hop ? 1 : 3);
+	/* (v1.229) walls alongside: a whisker at the waist 50 degrees either side of the way it walks; a wall nearer on one
+	side than the other steers it off a little (bots_move_skills' start), so it doesn't scrape along walls and round
+	their corners. Not over a gap, up a ladder or fighting */
+	if (!brain->gap_hop && !brain->target_visible && !brain->straight)
+	{
+		real reach = body.radius + 0.45f;
+		real_point3d waist = feet;
+		real_vector3d whisker;
+		real t_left, t_right;
+
+		waist.z += 0.55f;
+		whisker.k = 0.f;
+		whisker.i = (di * 0.643f - dj * 0.766f) * reach;
+		whisker.j = (di * 0.766f + dj * 0.643f) * reach;
+		t_left = bots_ray(&waist, &whisker, unit_index, NULL);
+		whisker.i = (di * 0.643f + dj * 0.766f) * reach;
+		whisker.j = (-di * 0.766f + dj * 0.643f) * reach;
+		t_right = bots_ray(&waist, &whisker, unit_index, NULL);
+		if (t_left < 1.f || t_right < 1.f)
+		{
+			/* (to its right: (dj, -di); the side with more room) */
+			real push = (t_right - t_left) * 0.6f;
+
+			brain->nudge_i = dj * push;
+			brain->nudge_j = -di * push;
+			brain->nudge_ticks = 3;
+		}
+	}
 	/* (a jump link: at the gap's edge, no ground just ahead, a running jump) */
 	if (brain->gap_hop && !brain->jump && !brain->jump_time && now >= brain->jump_wait_until)
 	{
@@ -6934,17 +7311,40 @@ static void bots_move_skills(
 	else if (t_knee >= 1.f)
 	{
 		/* nothing at the knees: something at the head? Crouch, if a crouched biped fits */
+		real_plane3d head_plane;
+
 		origin = feet;
 		origin.z += body.standing - 0.03f;
-		t_head = bots_ray(&origin, &vector, unit_index, NULL);
+		head_plane.n.i = head_plane.n.j = head_plane.n.k = 0.f;
+		t_head = bots_ray(&origin, &vector, unit_index, &head_plane);
 		if (t_head < 1.f && body.crouching < body.standing - 0.05f)
 		{
+			/* (v1.229) something to go under, not a wall leaning over the way: at a crouch's height the way is clear a
+			stride past the look-ahead. Under a wall that leans out it isn't (its foot is further on): steered off it
+			instead, where it doesn't crouch along it */
+			real_vector3d further;
+			real scale = (length + 1.f) / length;
+
+			further.i = vector.i * scale;
+			further.j = vector.j * scale;
+			further.k = 0.f;
 			origin.z = feet.z + body.crouching - 0.03f;
-			if (bots_ray(&origin, &vector, unit_index, NULL) >= 1.f)
+			if (bots_ray(&origin, &further, unit_index, NULL) >= 1.f)
 			{
 				if (brain->crouch_ticks <= 0)
 					bots_route.crouches++;
 				brain->crouch_ticks = 20;
+			}
+			else
+			{
+				real across = (real)sqrt(head_plane.n.i * head_plane.n.i + head_plane.n.j * head_plane.n.j);
+
+				if (across > 0.1f)
+				{
+					brain->nudge_i = head_plane.n.i / across * 0.7f;
+					brain->nudge_j = head_plane.n.j / across * 0.7f;
+					brain->nudge_ticks = 4;
+				}
 			}
 		}
 	}
@@ -6959,6 +7359,7 @@ static void bots_move_skills(
 		if (bots_ray(&origin, &vector, unit_index, NULL) < 1.f)
 			brain->crouch_ticks = 10;
 	}
+	bots_probe_flags = BOTS_PROBE_FLAGS;
 	bots_route.probe_cycles += bots_cycles() - cycles;
 }
 
@@ -7223,6 +7624,9 @@ void bots_update(
 	bots_test_update();
 #endif
 	bots_report();
+#if defined(OXBOX_BOT_MOVE_COUNT)
+	bots_move_report();
+#endif
 	network_game_server_set_bot_mode(BOTS_SETTING(bots_globals.mode, bots_globals.difficulty));
 	if (network_game_server_bots_held())
 		return;
@@ -7428,6 +7832,9 @@ boolean bots_player_action(
 				if (brain->seat_kind == _bots_seat_none)
 					bots_move_skills(brain, player->unit_index);
 				bots_act(brain, action);
+#if defined(OXBOX_BOT_MOVE_COUNT)
+				bots_move_count(brain, player->unit_index, now);
+#endif
 				fight_end = bots_cycles();
 				if (fight_start - walk_start > bots_route.walk_cycles_maximum)
 					bots_route.walk_cycles_maximum = fight_start - walk_start;
