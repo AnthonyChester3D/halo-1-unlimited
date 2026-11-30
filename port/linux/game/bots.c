@@ -488,7 +488,9 @@ static struct
 	long goal_counts[10];                   /* bots after each kind of goal (the 10-second report) */
 	long vehicle_entries, vehicle_exits, driving_ticks, gunning_ticks, vehicle_reverses;
 	long vehicle_firing_ticks, crew_waits, scouts, evades, weapon_switches, weapon_switches_done, reloads;
-	long crew_gave_up, seat_misses, went_around;
+	long crew_gave_up, seat_misses, went_around, slow_exits;
+	long objective_dismounts, turn_reverses;    /* (v1.230) out of a vehicle for an objective; reversed round onto a point */
+	long fight_drives;                          /* (v1.230) drives toward the nearest enemy */
 	struct { long vehicle, until; } crewless[8];  /* vehicles whose driver waited for a gunner in vain */
 	long items_taken, retreats, regroups;
 	unsigned long long search_cycles_maximum, fight_cycles_maximum, walk_cycles_maximum;
@@ -690,11 +692,34 @@ struct bots_brain
 	boolean vehicle_over_failed;
 	boolean vehicle_at_entrance;            /* (v1.229) its goal is the seat's entrance itself, not a way round the vehicle:
 	                                           stands still there, for the game to offer the seat */
+	long spawn_time;                        /* (v1.230) when its unit came (bots_brain_reset): a wider look for a vehicle
+	                                           a while after (bots_find_vehicle) */
+	boolean drive_park;                     /* (v1.230) this tick: the driver stops, its goal as near as a vehicle gets */
+	long drive_turn_until;                  /* (v1.230) reversing round onto a point too near, and too far to the side, to
+	                                           drive at (bots_act) */
+	real walk_distance;                     /* (v1.230) this tick: how far the point it walks or drives at is */
+	short drive_parked_ticks;               /* (v1.230) parked for this many ticks in a row (to the last tick) */
+	long drive_look_time;                   /* (v1.230) a driver's next look along its route (bots_walk) */
+	boolean drive_pushing;                  /* (v1.230) this tick: a driver for an objective with its target off its way:
+	                                           steering on (bots_fight, bots_act) */
+	long fetch_skip_unit;                   /* (v1.230) a teammate who didn't get in when picked up: not again until */
+	long fetch_skip_until;
+	long headway_time;                      /* (v1.230) a driver's headway window: when it began, the goal's distance
+	                                           then, windows in a row without headway (bots_vehicle_update) */
+	real headway_distance;
+	short headway_misses;
+	long vehicle_skip_object;               /* (v1.230) a vehicle it got out of for no headway: not again until */
+	long vehicle_skip_until;
 #if defined(OXBOX_BOT_MOVE_COUNT)
 	/* (lab: the movement counts, bots_move_count) */
 	boolean lab_blind;                      /* this tick: straight at the hop's waypoint, with no corners */
 	real lab_move_i, lab_move_j;            /* the way it walked at the last sample */
 	long lab_sample_time;
+	/* (lab: a driver's turning in 5 seconds, and from where: orbits, bots_move_count) */
+	long lab_orbit_time;
+	real lab_orbit_turned, lab_orbit_heading;
+	real_point3d lab_orbit_point;
+	boolean lab_carrying;
 #endif
 };
 
@@ -710,6 +735,11 @@ enum
 };
 
 #define BOTS_DRIVE_ARRIVAL 3.f                  /* a driving bot's at a waypoint this close */
+#define BOTS_DRIVE_TURN_REACH 7.f               /* (v1.230) a point this near, well to the side: reversed round onto */
+#define BOTS_DRIVE_LOOK 60.f                    /* (v1.230) a driver heads straight for a waypoint it sees this near, */
+#define BOTS_DRIVE_LOOK_HOPS 6                  /* ... of the next this many on its route */
+#define BOTS_DRIVE_PARK_FAR 40.f                /* (v1.230) an objective this near, where its vehicle's route ends: parked,
+                                                   the crew walk (bots_dismount_wanted) */
 
 enum
 {
@@ -745,6 +775,8 @@ struct bots_seats
 };
 static void bots_vehicle_seats(long vehicle_index, struct bots_seats *seats);
 static boolean bots_vehicle_jumpable(long vehicle_index);
+static real bots_angle_difference(real to, real from);
+static struct object_datum *bots_vehicle_of(long unit_index);
 static long bots_unit_team(long unit_index);
 short vehicle_bot_type(long vehicle_index);  /* vehicles.c's (port: the bots') */
 static boolean bots_goal_walk(struct bots_brain *brain, real_point3d const *position, long now);
@@ -2108,10 +2140,9 @@ static void bots_learned_save(
 	length = halo_linux_snprintf(text, BOTS_LEARNED_FILE_MAXIMUM,
 		"# What the bots learned on %s (bots.c); deleting this file forgets it.\r\n"
 		"# node <x y z>: a waypoint (the map's spawns, weapons, flags and bot nodes)\r\n"
-		"# link <from x y z> <to x y z>: g walked, b unusable, j a jump over a gap, J a jump that failed, c walked straight\r\n"
-		"#   (no search), v vehicle types that don't fit\r\n"
-		"# ladder <foot x y z> <top x y z> <facing i j>: climbed facing the ladder till the feet pass the top, then off\r\n"
-		"# trained <seconds with a bot playing> <games> <things learned>: how much the bots have trained here\r\n"
+		"# link <from x y z> <to x y z>: g walked, b unusable, j gap jump, J failed jump, c straight, v vehicles that don't fit\r\n"
+		"# ladder <foot x y z> <top x y z> <facing i j>: climbed facing it till the feet pass the top\r\n"
+		"# trained <bot-seconds> <games> <facts learned>\r\n"
 		"trained %ld %ld %ld\r\n",
 		bots_route.map, bots_route.trained_ticks / BOTS_TICKS_PER_SECOND, bots_route.trained_games,
 		bots_route.learned_facts);
@@ -2189,6 +2220,10 @@ static void bots_brain_reset(
 	brain->hop_closest = REAL_MAX;
 	brain->yaw = -1.f;
 	brain->arrival_time = game_time_get();
+	/* (v1.230) a new unit: a vehicle at once, if one's worth it (its last time out was 0 = the game's start: none for
+	the game's first 10 seconds, the time a game's bots stand by their base's vehicles) */
+	brain->spawn_time = game_time_get();
+	brain->vehicle_left_time = brain->spawn_time - 60 * BOTS_TICKS_PER_SECOND;
 	brain->target = NONE;
 	brain->target_unit = NONE;
 	brain->wanted_weapon = NONE;
@@ -2650,6 +2685,62 @@ static short bots_explore(
 	return at;
 }
 
+/* (v1.230) a driver's destination with nothing else to do: the waypoint nearest the nearest enemy, at least
+BOTS_DESTINATION_MINIMUM away (NONE: none). Its drives went from one item's spot to the next, those being the
+waypoints a map's bots know first */
+static short bots_drive_toward_fight(
+	struct bots_brain const *brain,
+	real_point3d const *position)
+{
+	long team = bots_unit_team(brain->unit_index);
+	real_point3d enemy_position;
+	real best_distance = REAL_MAX;
+	short best = NONE;
+	long index;
+
+	if (team == NONE)
+		return NONE;
+	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	{
+		struct player_datum *other = bots_player_at(index);
+		real_point3d origin;
+		real distance;
+
+		if (!other || other->unit_index == NONE || other->unit_index == brain->unit_index ||
+			!object_try_and_get(other->unit_index) ||
+			TEST_FLAG(object_get(other->unit_index)->object.damage_flags, _object_dead_bit) ||
+			!game_team_is_enemy((short)team, (short)other->team_index))
+		{
+			continue;
+		}
+		object_get_origin(other->unit_index, &origin);
+		distance = bots_distance2d(position, &origin);
+		if (distance < best_distance)
+		{
+			best_distance = distance;
+			enemy_position = origin;
+		}
+	}
+	if (best_distance == REAL_MAX)
+		return NONE;
+	best_distance = REAL_MAX;
+	for (index = 0; index < bots_route.waypoint_count; index++)
+	{
+		struct bots_waypoint const *waypoint = &bots_route.waypoints[index];
+		real distance;
+
+		if (waypoint->teleport_source || bots_distance2d(position, &waypoint->point) < BOTS_DESTINATION_MINIMUM)
+			continue;
+		distance = bots_weighted_distance(&enemy_position, &waypoint->point);
+		if (distance < best_distance)
+		{
+			best = (short)index;
+			best_distance = distance;
+		}
+	}
+	return best;
+}
+
 /* a destination the bot can reach that nobody has been to for a while (with a little chance), and the route
 there; FALSE when there is none */
 static boolean bots_pick_destination(
@@ -2671,6 +2762,17 @@ static boolean bots_pick_destination(
 	/* (an objective first: the route to the waypoint nearest it) */
 	if (brain->goal_kind && brain->goal_waypoint != NONE && bots_route_to(brain, position, brain->goal_waypoint, now))
 		return TRUE;
+	/* ((v1.230) a driver with nothing else to do: toward the nearest enemy) */
+	if (brain->driving && !brain->goal_kind)
+	{
+		short toward = bots_drive_toward_fight(brain, position);
+
+		if (toward != NONE && bots_route_to(brain, position, toward, now))
+		{
+			bots_route.fight_drives++;
+			return TRUE;
+		}
+	}
 	/* (team games with nothing else to do: now and then, toward a teammate, a person first) */
 	if (!brain->goal_kind && game_engine_get_variant() && game_engine_get_variant()->universal_variant.teams &&
 		bots_random() % 10 < 4)
@@ -3285,6 +3387,9 @@ static struct
 	unsigned long report_time;
 	long walking, pushing, blind, crouched, samples, near35, near60, vehicle_ticks, vehicle_reversals, vehicle_blocked;
 	long vehicle_stood;
+	/* (v1.230: drivers' ticks, parked; 5-second windows a driver turned a full circle and more within 12 units of where
+	it began (a Warthog's, and anyone's); vehicles chosen just after spawning; flags or balls picked up by bots) */
+	long driving, parked, orbits, orbits_jeep, windows, spawn_choices, grabs;
 } bots_move_counts;
 
 static void bots_move_count(
@@ -3294,6 +3399,48 @@ static void bots_move_count(
 {
 	real move = (real)sqrt(brain->move_i * brain->move_i + brain->move_j * brain->move_j);
 
+	{
+		struct unit_datum *unit = (struct unit_datum *)object_try_and_get(unit_index);
+		boolean carrying = unit && bots_carries_objective(unit);
+
+		if (carrying && !brain->lab_carrying)
+			bots_move_counts.grabs++;
+		brain->lab_carrying = carrying;
+		if (brain->driving && unit && unit->object.parent_object_index != NONE &&
+			object_try_and_get(unit->object.parent_object_index))
+		{
+			struct object_datum *vehicle = object_get(unit->object.parent_object_index);
+			real heading = (real)atan2(vehicle->object.forward.j, vehicle->object.forward.i);
+
+			bots_move_counts.driving++;
+			if (brain->drive_park)
+				bots_move_counts.parked++;
+			if (!brain->lab_orbit_time)
+			{
+				brain->lab_orbit_time = now;
+				brain->lab_orbit_turned = 0.f;
+				brain->lab_orbit_point = vehicle->object.position;
+			}
+			else
+				brain->lab_orbit_turned += (real)fabs(bots_angle_difference(heading, brain->lab_orbit_heading));
+			brain->lab_orbit_heading = heading;
+			if (now - brain->lab_orbit_time >= 5 * BOTS_TICKS_PER_SECOND)
+			{
+				bots_move_counts.windows++;
+				if (brain->lab_orbit_turned > 2.f * BOTS_PI && bots_distance2d(&vehicle->object.position, &brain->lab_orbit_point) < 12.f)
+				{
+					bots_move_counts.orbits++;
+					if (brain->vehicle_type == 1 /* (a jeep: BOTS_VEHICLE_TYPE_JEEP) */)
+						bots_move_counts.orbits_jeep++;
+				}
+				brain->lab_orbit_time = now;
+				brain->lab_orbit_turned = 0.f;
+				brain->lab_orbit_point = vehicle->object.position;
+			}
+		}
+		else
+			brain->lab_orbit_time = 0;
+	}
 	if (brain->driving || brain->seat_kind != _bots_seat_none)
 		return;
 	if (brain->vehicle_object != NONE && move < 0.3f && object_try_and_get(brain->vehicle_object) &&
@@ -3419,6 +3566,49 @@ static void bots_move_report(
 			bots_move_counts.vehicle_ticks, bots_move_counts.vehicle_reversals, bots_move_counts.vehicle_blocked,
 			bots_move_counts.vehicle_stood);
 	}
+	{
+		/* (v1.230: where the bots are now, by seat; drivers' 10 seconds; the teams' scores) */
+		short seated[4] = { 0, 0, 0, 0 };
+		short index;
+
+		for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+		{
+			struct bots_brain const *brain = &bots_brains[index];
+
+			if (brain->unit_index != NONE && object_try_and_get(brain->unit_index) && brain->seat_kind >= 0 &&
+				brain->seat_kind < 4 && bots_player_at(index) && bots_player_at(index)->unit_index == brain->unit_index)
+			{
+				seated[brain->driving ? 1 : brain->seat_kind]++;
+			}
+		}
+		for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+		{
+			/* (each driver: where, its goal, its route) */
+			struct bots_brain const *brain = &bots_brains[index];
+			struct object_datum *vehicle = brain->driving ? bots_vehicle_of(brain->unit_index) : NULL;
+			struct bots_seats seats;
+
+			if (!vehicle)
+				continue;
+			bots_vehicle_seats(object_get(brain->unit_index)->object.parent_object_index, &seats);
+			bots_log("bots driver: slot %d type %d at (%.1f %.1f %.1f) speed %.2f, crew %d/%d; goal kind %d reason %d (%.1f %.1f %.1f) "
+				"%.1f away, park %d; route %d of %d to %d, from %d",
+				(int)index, (int)brain->vehicle_type, vehicle->object.position.x, vehicle->object.position.y,
+				vehicle->object.position.z, (real)sqrt(vehicle->object.translational_velocity.i * vehicle->object.translational_velocity.i +
+					vehicle->object.translational_velocity.j * vehicle->object.translational_velocity.j),
+				seats.gunner_unit != NONE, seats.passenger_unit != NONE, (int)brain->goal_kind, (int)brain->goal_reason,
+				brain->goal_point.x, brain->goal_point.y, brain->goal_point.z,
+				bots_distance2d(&vehicle->object.position, &brain->goal_point), (int)brain->drive_parked_ticks,
+				(int)brain->route_position, (int)brain->route_count, (int)brain->destination, (int)brain->from_waypoint);
+		}
+		bots_log("bots vehicles: at %ld s: %d on foot, %d driving, %d gunning, %d riding; %.1f bot-s driving, %.1f parked, "
+			"%ld circles of %ld windows (%ld Warthogs'); %ld chosen after spawning; %ld grabs; score %ld:%ld",
+			(long)(game_time_get() / BOTS_TICKS_PER_SECOND), (int)seated[_bots_seat_none], (int)seated[1],
+			(int)seated[_bots_seat_gunner], (int)seated[_bots_seat_other],
+			(double)bots_move_counts.driving / BOTS_TICKS_PER_SECOND, (double)bots_move_counts.parked / BOTS_TICKS_PER_SECOND,
+			bots_move_counts.orbits, bots_move_counts.windows, bots_move_counts.orbits_jeep, bots_move_counts.spawn_choices,
+			bots_move_counts.grabs, game_engine_get_team_score(0), game_engine_get_team_score(1));
+	}
 	csmemset(&bots_move_counts, 0, sizeof(bots_move_counts));
 	bots_move_counts.report_time = now;
 }
@@ -3531,13 +3721,13 @@ static void bots_report(
 #endif
 		bots_log("bots 10s:%d planless, %d waiting for a search, %d without corners, %d stuck; "
 			"longest since a waypoint %ld s", planless, waiting, straight, stuck, slowest / BOTS_TICKS_PER_SECOND);
-		bots_log("bots 10s:fighting: %ld sightings, %ld ticks firing, %ld grenades, %ld melee, %ld weapon pickups; "
-			"longest walk %.2f ms (search %.2f ms), longest fight %.2f ms",
+		bots_log("bots 10s:fighting: %ld sightings, %ld ticks firing, %ld grenades, %ld melee, %ld pickups; "
+			"longest walk %.2f ms (search %.2f), fight %.2f",
 			bots_route.sightings, bots_route.firing_ticks, bots_route.grenades, bots_route.melees, bots_route.pickups,
 			(double)bots_route.walk_cycles_maximum / 733000.0, (double)bots_route.search_cycles_maximum / 733000.0,
 			(double)bots_route.fight_cycles_maximum / 733000.0);
 		bots_log("bots 10s:moving: %ld jumps (%ld crouch), %ld over, %ld crouched; "
-			"straight hops: %ld up, %ld down, %ld done; %ld under ramps; look-ahead %.2f ms/tick",
+			"straight: %ld up, %ld down, %ld done; %ld under ramps; look-ahead %.2f ms/tick",
 			bots_route.jumps, bots_route.crouch_jumps, bots_route.jumps_landed, bots_route.crouches,
 			bots_route.straight_up, bots_route.straight_down, bots_route.straight_done, bots_route.overhangs,
 			(double)bots_route.probe_cycles / 733000.0 / (double)bots_route.ticks);
@@ -3546,30 +3736,32 @@ static void bots_report(
 			long const *counts = bots_route.goal_counts;
 
 			/* (a count a third of a second: bot-s x 3) */
-			bots_log("bots 10s:objectives (bot-s): %ld carrying, %ld taking, %ld returning, %ld hunting a carrier, "
-				"%ld escorting, %ld defending, %ld on the hill or a race's flag, %ld with none",
+			bots_log("bots 10s:objectives (bot-s): %ld carry, %ld take, %ld return, %ld hunt a carrier, %ld escort, "
+				"%ld defend, %ld hill or race, %ld none",
 				counts[_bots_reason_carry] / 3, counts[_bots_reason_take] / 3, counts[_bots_reason_return] / 3,
 				counts[_bots_reason_hunt] / 3, counts[_bots_reason_escort] / 3, counts[_bots_reason_defend] / 3,
 				counts[_bots_reason_hill] / 3, counts[_bots_reason_none] / 3);
 		}
-		bots_log("bots 10s:%s: %ld bot-s after power items (%ld taken), %ld backed off hurt, %ld headed for a teammate",
+		bots_log("bots 10s:%s: %ld bot-s after power items (%ld taken), %ld retreats, %ld regroups",
 			bots_skill()->name, bots_route.goal_counts[_bots_reason_item] / 3, bots_route.items_taken, bots_route.retreats,
 			bots_route.regroups);
 		bots_route.items_taken = bots_route.retreats = bots_route.regroups = 0;
-		bots_log("bots 10s:vehicles: %ld got in, %ld got out, %.1f bot-s driving, %.1f gunning, %ld reversed; "
-			"%ld bot-s going for one", bots_route.vehicle_entries, bots_route.vehicle_exits,
+		bots_log("bots 10s:vehicles: %ld in, %ld out (%ld for an objective), %.1f bot-s driving, %.1f gunning, "
+			"%ld reversed (%ld to turn), %ld to a fight; %ld bot-s going for one", bots_route.vehicle_entries,
+			bots_route.vehicle_exits, bots_route.objective_dismounts,
 			(double)bots_route.driving_ticks / BOTS_TICKS_PER_SECOND, (double)bots_route.gunning_ticks / BOTS_TICKS_PER_SECOND,
-			bots_route.vehicle_reverses, bots_route.goal_counts[_bots_reason_vehicle] / 3);
+			bots_route.vehicle_reverses, bots_route.turn_reverses, bots_route.fight_drives,
+			bots_route.goal_counts[_bots_reason_vehicle] / 3);
 		bots_route.vehicle_entries = bots_route.vehicle_exits = bots_route.driving_ticks = bots_route.gunning_ticks = 0;
-		bots_route.vehicle_reverses = 0;
-		bots_log("bots 10s:%.1f bot-s firing from vehicles, %ld drivers waited for a crew (%ld in vain); %ld weapon "
-			"switches (%ld done), %ld reloads; %ld sniper looks; %ld got out of a vehicle's way",
+		bots_route.vehicle_reverses = bots_route.objective_dismounts = bots_route.turn_reverses = bots_route.fight_drives = 0;
+		bots_log("bots 10s:%.1f bot-s firing in vehicles, %ld crew waits (%ld in vain); %ld weapon switches (%ld done), "
+			"%ld reloads; %ld sniper looks; %ld dodged vehicles",
 			(double)bots_route.vehicle_firing_ticks / BOTS_TICKS_PER_SECOND, bots_route.crew_waits, bots_route.crew_gave_up,
 			bots_route.weapon_switches, bots_route.weapon_switches_done, bots_route.reloads, bots_route.scouts,
 			bots_route.evades);
-		bots_log("bots 10s:%ld seats not got in time; %ld went round a parked vehicle", bots_route.seat_misses,
-			bots_route.went_around);
-		bots_route.crew_gave_up = bots_route.seat_misses = bots_route.went_around = 0;
+		bots_log("bots 10s:%ld seats not got in time; %ld went round a parked vehicle; %ld left a slow one",
+			bots_route.seat_misses, bots_route.went_around, bots_route.slow_exits);
+		bots_route.crew_gave_up = bots_route.seat_misses = bots_route.went_around = bots_route.slow_exits = 0;
 		bots_route.vehicle_firing_ticks = bots_route.crew_waits = bots_route.weapon_switches = bots_route.reloads = 0;
 		bots_route.weapon_switches_done = 0;
 		bots_route.scouts = bots_route.evades = 0;
@@ -3580,15 +3772,14 @@ static void bots_report(
 		bots_route.walk_cycles_maximum = bots_route.search_cycles_maximum = bots_route.fight_cycles_maximum = 0;
 		bots_route.sightings = bots_route.firing_ticks = bots_route.grenades = bots_route.melees = bots_route.pickups = 0;
 #if defined(OXBOX_TEST_BOTS)
-		bots_log("bots 10s:failed searches: %ld no path, %ld ledges, %ld no closer; %ld bots stepped onto teleporters; "
-			"%ld steps kept off a death cliff", bots_route.failed_no_path, bots_route.failed_ledge, bots_route.failed_stall,
+		bots_log("bots 10s:failed searches: %ld no path, %ld ledges, %ld no closer; %ld onto teleporters; "
+			"%ld kept off a cliff", bots_route.failed_no_path, bots_route.failed_ledge, bots_route.failed_stall,
 			bots_route.teleport_hops, bots_route.edge_stops);
 		bots_route.failed_no_path = bots_route.failed_ledge = bots_route.failed_stall = bots_route.teleport_hops = 0;
 		bots_route.edge_stops = 0;
 #endif
 		if (bots_route.gap_hops || bots_route.gap_links_found || bots_route.vehicle_links_learned)
-			bots_log("bots 10s:gaps: %ld jump links found, %ld hops over one, %ld jumps at the edge; %ld links a vehicle "
-				"didn't fit", bots_route.gap_links_found, bots_route.gap_hops, bots_route.gap_jumps,
+			bots_log("bots 10s:gaps: %ld jump links found, %ld hops over, %ld edge jumps; %ld vehicle misfits", bots_route.gap_links_found, bots_route.gap_hops, bots_route.gap_jumps,
 				bots_route.vehicle_links_learned);
 		bots_route.gap_links_found = bots_route.gap_hops = bots_route.gap_jumps = bots_route.vehicle_links_learned = 0;
 	}
@@ -3652,6 +3843,17 @@ static boolean bots_teleport_hop(
 		return FALSE;
 	link = bots_link_index(brain->from_waypoint, brain->route[brain->route_position]);
 	return link != NONE && TEST_FLAG(bots_route.waypoints[brain->from_waypoint].teleport_links, link);
+}
+
+
+/* (v1.230) the vehicle a unit is in (NULL: none) */
+static struct object_datum *bots_vehicle_of(
+	long unit_index)
+{
+	struct object_datum *unit = unit_index != NONE ? (struct object_datum *)object_try_and_get(unit_index) : NULL;
+
+	return unit && unit->object.parent_object_index != NONE ?
+		(struct object_datum *)object_try_and_get(unit->object.parent_object_index) : NULL;
 }
 
 /* at the hop's waypoint: its link walked, and the next hop (FALSE: nowhere to go on to, for now) */
@@ -3729,6 +3931,7 @@ static void bots_walk(
 
 	brain->move_i = brain->move_j = 0.f;
 	brain->walk_has_yaw = FALSE;
+	brain->walk_distance = REAL_MAX;
 	object_get_origin(unit_index, &position);
 	if (brain->unit_index != unit_index)
 	{
@@ -3802,6 +4005,54 @@ static void bots_walk(
 	/* (a teleporter's hop: onto its way in, the waypoint the bot just reached) */
 	teleport_hop = bots_teleport_hop(brain);
 	hop_point = teleport_hop ? &bots_route.waypoints[brain->from_waypoint].point : &waypoint->point;
+
+	/* (v1.230) a driver: straight at the furthest of the next few waypoints on its route it sees (a vehicle's height
+	clear, within BOTS_DRIVE_LOOK), the hops before it skipped; none seen, Halo's search as before. A person's
+	waypoints round a base kept a vehicle against its walls, and the search's path took it round corners too tight
+	for it: drivers crept about their own base */
+	if (brain->driving && !brain->flying && !teleport_hop && now >= brain->drive_look_time)
+	{
+		short last = brain->route_position + BOTS_DRIVE_LOOK_HOPS < brain->route_count ?
+			brain->route_position + BOTS_DRIVE_LOOK_HOPS : brain->route_count - 1;
+		short seen = NONE, k;
+
+		brain->drive_look_time = now + BOTS_TICKS_PER_SECOND / 3;
+		for (k = last; k >= brain->route_position && seen == NONE; k--)
+		{
+			real_point3d const *point = &bots_route.waypoints[brain->route[k]].point;
+			real_point3d from = position;
+			real_vector3d way;
+
+			if (bots_distance2d(&position, point) > BOTS_DRIVE_LOOK)
+				continue;
+			from.z += 1.f;
+			way.i = point->x - from.x;
+			way.j = point->y - from.y;
+			way.k = point->z + 1.f - from.z;
+			if (bots_ray(&from, &way, unit_index, NULL) >= 1.f)
+				seen = k;
+		}
+		if (seen != NONE)
+		{
+			if (seen > brain->route_position)
+			{
+				/* (no link learned from the skip: from no waypoint) */
+				brain->route_position = seen;
+				brain->from_waypoint = NONE;
+				brain->hop_deadline = 0;
+				brain->hop_closest = REAL_MAX;
+				brain->hop_stalls = 0;
+				waypoint = &bots_route.waypoints[brain->route[brain->route_position]];
+				hop_point = &waypoint->point;
+			}
+			bots_go_straight(brain, &position, hop_point);
+		}
+		else if (brain->straight)
+		{
+			brain->straight = FALSE;
+			bots_want_search(brain, now);
+		}
+	}
 
 	/* a hop that takes too long (bots pushing each other, or a path the bot can't follow): given up */
 	if (!brain->hop_deadline)
@@ -3996,6 +4247,7 @@ static void bots_walk(
 	length = (real)sqrt(move_i * move_i + move_j * move_j);
 	if (length < 0.01f)
 		return;
+	brain->walk_distance = length;
 	move_i /= length;
 	move_j /= length;
 	desired_yaw = (real)atan2(move_j, move_i);
@@ -5055,8 +5307,16 @@ static void bots_fight(
 	bots_scout(brain, unit, weapon_index, distance, now);
 	action->desired_zoom_level = brain->zoom;
 
+	/* (v1.230) a driver whose guns are its own (a Ghost, a Scorpion) on its way to an objective (the enemy flag, its
+	own, or home with one): an enemy well off its way isn't turned to; one ahead it fires on as it goes. Ghosts stopped
+	short of the enemy base, fighting whoever was there, and nobody took the flag */
+	brain->drive_pushing = brain->target_visible && brain->driving && brain->driver_aims && brain->walk_has_yaw &&
+		brain->goal_kind == _bots_goal_touch && (brain->goal_reason == _bots_reason_take ||
+			brain->goal_reason == _bots_reason_return || brain->goal_reason == _bots_reason_carry) &&
+		(real)fabs(bots_angle_difference((real)atan2(brain->target_position.y - eye.y, brain->target_position.x - eye.x),
+			brain->walk_yaw)) > 0.7f;
 	/* aiming and firing (not a Warthog's driver: it steers; nor a bot up a ladder: it looks up the ladder) */
-	if (brain->target_visible && (!brain->driving || brain->driver_aims) &&
+	if (brain->target_visible && (!brain->driving || brain->driver_aims) && !brain->drive_pushing &&
 		!(brain->ladder_plus_one && !brain->ladder_topped))
 	{
 		struct object_datum *target_object = object_get(brain->target_unit);
@@ -5821,7 +6081,21 @@ waypoint's height plus 2. Stuck for 3 seconds: reverse for 1.5; stuck twice, or
 the vehicle on its side: out. Gunning (a Warthog's gun, a turret): the fight's
 aiming and firing, no walking; out when the Warthog has had no driver for 5
 seconds, or a turret has had nothing to shoot for 15. A passenger seat: out at
-once. */
+once.
+
+v1.230: just spawned (a game's start, or back from a death), a bot looks
+further for 12 seconds: within 40 by its route, any trip counting as long, with
+a teammate within 30 to man a Warthog's gun (a game's bots had stood by their
+base's vehicles for its first 10 seconds, then walked off past them). A teammate
+on the way to a Warthog's wheel makes its gun worth the walk, and a gunner in
+first waits for the driver. Drivers park (braked to a stop) at a spot to hold
+and at a goal a vehicle can't take, rather than going round and round it; the
+crew gets out there for the flag, the ball, or home with the flag (the driver
+only when alone). A lone Warthog's driver in CTF picks up a teammate on foot
+within 60, else parks at home and waits; with its crew out, it parks by them.
+With nothing else to do (Slayer), drivers head for the nearest enemy, not from
+one item's spot to the next. A waypoint passed close by counts as reached, and
+a point too near, too far to the side, is reversed round onto. */
 
 #define BOTS_VEHICLE_RANGE 15.f
 #define BOTS_SEAT_RANGE 25.f                    /* a teammate's free gun this far away */
@@ -5832,9 +6106,13 @@ once. */
 #define BOTS_VEHICLE_LOOK_TICKS (2 * BOTS_TICKS_PER_SECOND)
 #define BOTS_VEHICLE_TRY_TICKS (10 * BOTS_TICKS_PER_SECOND)
 #define BOTS_VEHICLE_REST_TICKS (15 * BOTS_TICKS_PER_SECOND)     /* after a seat it didn't get: none for a while */
+#define BOTS_SPAWN_VEHICLE_TICKS (12 * BOTS_TICKS_PER_SECOND)   /* (v1.230) just spawned: a wider look for a vehicle */
+#define BOTS_SPAWN_VEHICLE_RANGE 40.f           /* ... this far (by its route, when that's further than BOTS_VEHICLE_RANGE) */
+#define BOTS_SPAWN_MATE_RANGE 30.f              /* ... with a teammate this near it to man a Warthog's gun */
 
 /* vehicles.c's (port: the bots') */
 short vehicle_bot_type(long vehicle_index);
+#define BOTS_VEHICLE_TYPE_TANK 0
 #define BOTS_VEHICLE_TYPE_JEEP 1
 #define BOTS_VEHICLE_TYPE_ALIEN_SCOUT 4
 #define BOTS_VEHICLE_TYPE_ALIEN_FIGHTER 5
@@ -6042,6 +6320,30 @@ static short bots_seat_takers(
 	return count;
 }
 
+/* (v1.230) how many other bots of a team are going for a vehicle's seat of a kind (a teammate on the way to a
+Warthog's wheel: its gun's worth going for before the driver's in) */
+static short bots_team_seat_takers(
+	struct bots_brain const *brain,
+	long vehicle_index,
+	short seat_kind,
+	long team)
+{
+	short count = 0;
+	long index;
+
+	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	{
+		struct bots_brain const *other = &bots_brains[index];
+
+		if (other != brain && other->unit_index != NONE && other->vehicle_object == vehicle_index &&
+			other->vehicle_seat == seat_kind && bots_unit_team(other->unit_index) == team)
+		{
+			count++;
+		}
+	}
+	return count;
+}
+
 #define BOTS_CREWLESS_TICKS (30 * BOTS_TICKS_PER_SECOND)
 
 static void bots_crewless_add(
@@ -6082,45 +6384,103 @@ static boolean bots_crewless(
 	return FALSE;
 }
 
-/* whether a teammate on foot (not the bot itself, not one guarding or carrying an objective) is within a distance:
-someone to man a gun */
-static boolean bots_teammate_near(
+/* a teammate on foot (not the bot itself, not one guarding or carrying an objective, holding a hill, or ((v1.230)) on
+the way to a vehicle) within a distance: someone to man a gun, or for a lone Warthog's driver to pick up. The nearest;
+(v1.230) a bot before a person, who may not want in. NONE: none */
+static long bots_teammate_near(
 	long absolute_player_index,
 	struct player_datum const *player,
 	real_point3d const *position,
-	real range)
+	real range,
+	long skip_unit)
 {
+	real best_score = REAL_MAX;
+	long best = NONE;
 	long index;
 
 	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
 	{
 		struct player_datum *other = index != absolute_player_index ? bots_player_at(index) : NULL;
+		struct bots_brain const *mate = &bots_brains[index];
 		struct unit_datum *unit;
 		real_point3d origin;
+		real distance;
 
-		if (!other || other->team_index != player->team_index || other->unit_index == NONE ||
+		if (!other || other->team_index != player->team_index || other->unit_index == NONE || other->unit_index == skip_unit ||
 			!(unit = (struct unit_datum *)object_try_and_get(other->unit_index)) ||
-			unit->object.parent_object_index != NONE || TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
+			unit->object.parent_object_index != NONE || TEST_FLAG(unit->object.damage_flags, _object_dead_bit) ||
+			bots_carries_objective(unit))
 		{
 			continue;
 		}
-		if (bots_brains[index].unit_index == other->unit_index &&
-			(bots_brains[index].goal_reason == _bots_reason_carry || bots_brains[index].goal_reason == _bots_reason_defend ||
-				bots_brains[index].goal_reason == _bots_reason_hill ||
-				(bots_brains[index].vehicle_object != NONE && bots_brains[index].vehicle_seat == _bots_seat_driver)))
+		if (mate->unit_index == other->unit_index &&
+			(mate->goal_reason == _bots_reason_defend || mate->goal_reason == _bots_reason_hill ||
+				mate->vehicle_object != NONE))
 		{
 			continue;
 		}
 		object_get_origin(other->unit_index, &origin);
-		if (bots_distance3d(position, &origin) < range)
-			return TRUE;
+		distance = bots_distance3d(position, &origin);
+		if (distance >= range)
+			continue;
+		if (mate->unit_index != other->unit_index)
+			distance += 20.f;
+		if (distance < best_score)
+		{
+			best = other->unit_index;
+			best_score = distance;
+		}
 	}
-	return FALSE;
+	return best;
+}
+
+/* (v1.230) how far a vehicle is by the bot's route: to the waypoint nearest it, and on (REAL_MAX: no route there).
+The waypoints' costs are found once a look (explored) */
+static real bots_vehicle_route_distance(
+	struct bots_brain const *brain,
+	real_point3d const *position,
+	real_point3d const *point,
+	long now,
+	boolean *explored)
+{
+	real *cost = bots_scratch.cost;
+	real best_distance = 12.f;
+	short best = NONE;
+	short index;
+
+	if (!*explored)
+	{
+		bots_explore(brain, position, now, cost, bots_scratch.previous);
+		*explored = TRUE;
+	}
+	for (index = 0; index < bots_route.waypoint_count; index++)
+	{
+		struct bots_waypoint const *waypoint = &bots_route.waypoints[index];
+		real distance;
+
+		if (cost[index] == REAL_MAX || (real)fabs(waypoint->point.z - point->z) > 3.f)
+			continue;
+		distance = bots_distance2d(&waypoint->point, point);
+		if (distance < best_distance)
+		{
+			best = index;
+			best_distance = distance;
+		}
+	}
+	return best == NONE ? REAL_MAX : cost[best] + best_distance;
 }
 
 /* a vehicle worth getting into (NONE: none), and the seat: a teammate's free gun first (a Warthog's no use without
 its gunner), an empty vehicle to drive on a long trip, a turret after a fight, a teammate's passenger seat (a
-Scorpion's sides) last */
+Scorpion's sides) last. (v1.230) Just spawned (a game's start, or back from a death): one further off, by its
+route (on another floor too), and any trip counts as long: a game's bots had walked off past their base's
+vehicles, only one within 15 on the same floor, for a trip of 25 or more, being worth it */
+#define BOTS_HEADWAY_FAR 25.f                   /* (v1.230) a driver this far from its goal ... */
+#define BOTS_HEADWAY_TICKS (6 * BOTS_TICKS_PER_SECOND) /* ... getting no nearer it by this in each of two windows
+                                                   this long gets out, and leaves the vehicle a while: */
+#define BOTS_HEADWAY_GAIN 6.f
+#define BOTS_HEADWAY_SKIP_TICKS (30 * BOTS_TICKS_PER_SECOND)
+
 static long bots_find_vehicle(
 	struct bots_brain *brain,
 	struct player_datum const *player,
@@ -6132,9 +6492,38 @@ static long bots_find_vehicle(
 	struct object_iterator iterator;
 	boolean teams = game_engine_get_variant() && game_engine_get_variant()->universal_variant.teams;
 	boolean fighting = brain->target != NONE && now - brain->target_seen_time < 5 * BOTS_TICKS_PER_SECOND;
+	boolean fresh = now - brain->spawn_time < BOTS_SPAWN_VEHICLE_TICKS;
+	real drive_range = fresh ? BOTS_SPAWN_VEHICLE_RANGE : BOTS_VEHICLE_RANGE;
+	short engine = game_engine_get_variant() ? game_engine_get_variant()->game_engine_index : 0;
+	real seat_range = fresh ? BOTS_SPAWN_VEHICLE_RANGE : BOTS_SEAT_RANGE;
+	boolean explored = FALSE;
 	real best_score = 0.f;
 	long best = NONE;
 
+	if (fresh)
+		long_trip = TRUE;
+	/* (v1.230) an objective game (the flag, the ball, the hill): a third of a team's bots in vehicles at most, the rest on
+	foot for it (a flag carrier aside: its ride home). With every bot that could driving, nobody took the flag */
+	if (teams && (engine == game_engine_ctf || engine == game_engine_oddball || engine == game_engine_king) &&
+		!(engine == game_engine_ctf && brain->unit_index != NONE && object_try_and_get(brain->unit_index) &&
+			bots_carries_objective((struct unit_datum *)object_get(brain->unit_index))))
+	{
+		short riding = 0;
+		long index;
+
+		for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+		{
+			struct bots_brain const *other = &bots_brains[index];
+
+			if (other != brain && other->unit_index != NONE && (other->seat_kind != _bots_seat_none ||
+				other->vehicle_object != NONE) && bots_unit_team(other->unit_index) == player->team_index)
+			{
+				riding++;
+			}
+		}
+		if (riding * 3 >= bots_team_bots(player))
+			return NONE;
+	}
 	object_iterator_new(&iterator, _object_mask_vehicle, 0);
 	while (object_iterator_next(&iterator))
 	{
@@ -6142,18 +6531,24 @@ static long bots_find_vehicle(
 		boolean turret = vehicle_bot_type(iterator.index) == BOTS_VEHICLE_TYPE_TURRET;
 		boolean still = vehicle->object.translational_velocity.i * vehicle->object.translational_velocity.i +
 			vehicle->object.translational_velocity.j * vehicle->object.translational_velocity.j < 0.01f;
-		boolean mate_drives;
+		boolean mate_drives, mate_coming, enemy_aboard;
 		struct bots_seats seats;
-		real distance, score;
+		real distance, score, rise = (real)fabs(vehicle->object.position.z - position->z);
 
 		if (vehicle->object.parent_object_index != NONE || TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit) ||
-			(real)fabs(vehicle->object.position.z - position->z) > 2.f)
+			rise > (fresh ? 8.f : 2.f) || (iterator.index == brain->vehicle_skip_object && now < brain->vehicle_skip_until))
 		{
 			continue;
 		}
 		distance = bots_distance2d(position, &vehicle->object.position);
-		if (distance > BOTS_SEAT_RANGE)
+		if (distance > seat_range)
 			continue;
+		if (fresh && (distance > BOTS_VEHICLE_RANGE || rise > 2.f))
+		{
+			distance = bots_vehicle_route_distance(brain, position, &vehicle->object.position, now, &explored);
+			if (distance > seat_range)
+				continue;
+		}
 		bots_vehicle_seats(iterator.index, &seats);
 		if (vehicle->object.up.k < 0.6f)
 		{
@@ -6161,7 +6556,7 @@ static long bots_find_vehicle(
 			button: bots_vehicle_update) */
 			score = 2.f - distance / 30.f;
 			if (!turret && seats.driver != NONE && seats.driver_unit == NONE && seats.gunner_unit == NONE && long_trip &&
-				still && distance < BOTS_VEHICLE_RANGE && !bots_seat_takers(brain, iterator.index, _bots_seat_driver) &&
+				still && distance < drive_range && !bots_seat_takers(brain, iterator.index, _bots_seat_driver) &&
 				score > best_score)
 			{
 				best = iterator.index;
@@ -6171,6 +6566,13 @@ static long bots_find_vehicle(
 			continue;
 		}
 		mate_drives = teams && seats.driver_unit != NONE && bots_unit_team(seats.driver_unit) == player->team_index;
+		/* (v1.230) a teammate on the way to its wheel: its gun's worth the walk now (the driver waits for it), and the
+		vehicle isn't for driving with someone else's in it */
+		mate_coming = teams && seats.driver_unit == NONE &&
+			bots_team_seat_takers(brain, iterator.index, _bots_seat_driver, player->team_index) > 0;
+		enemy_aboard = teams &&
+			((seats.gunner_unit != NONE && bots_unit_team(seats.gunner_unit) != player->team_index) ||
+				(seats.passenger_unit != NONE && bots_unit_team(seats.passenger_unit) != player->team_index));
 		if (turret)
 		{
 			/* (a turret: manned when there's been a fight; its seat, the driver's or the gunner's) */
@@ -6178,7 +6580,7 @@ static long bots_find_vehicle(
 			long rider = seats.driver != NONE ? seats.driver_unit : seats.gunner_unit;
 
 			score = 3.f - distance / 30.f;
-			if (fighting && distance < BOTS_VEHICLE_RANGE && (seats.driver != NONE || seats.gunner != NONE) && rider == NONE &&
+			if (fighting && distance < drive_range && (seats.driver != NONE || seats.gunner != NONE) && rider == NONE &&
 				!bots_seat_takers(brain, iterator.index, NONE) && score > best_score)
 			{
 				best = iterator.index;
@@ -6187,9 +6589,9 @@ static long bots_find_vehicle(
 			}
 			continue;
 		}
-		/* a teammate's free gun (driving, or waiting for its gunner) */
+		/* a teammate's free gun (driving, or waiting for its gunner; (v1.230) or a teammate on the way to drive) */
 		score = 4.f - distance / 30.f;
-		if (seats.gunner != NONE && seats.gunner_unit == NONE && mate_drives &&
+		if (seats.gunner != NONE && seats.gunner_unit == NONE && (mate_drives || mate_coming) &&
 			!bots_seat_takers(brain, iterator.index, _bots_seat_gunner) && score > best_score)
 		{
 			best = iterator.index;
@@ -6200,9 +6602,10 @@ static long bots_find_vehicle(
 		/* an empty one to drive (one with a separate gun only in a team game, with a teammate near to man it, and
 		not one whose last driver waited for a gunner in vain) */
 		score = 2.f - distance / 30.f;
-		if (seats.driver != NONE && seats.driver_unit == NONE && long_trip && still && distance < BOTS_VEHICLE_RANGE &&
+		if (seats.driver != NONE && seats.driver_unit == NONE && long_trip && still && distance < drive_range && !enemy_aboard &&
 			(seats.gunner == NONE || (teams && !bots_crewless(iterator.index, now) &&
-				bots_teammate_near((long)(brain - bots_brains), player, &vehicle->object.position, 20.f))) &&
+				bots_teammate_near((long)(brain - bots_brains), player, &vehicle->object.position,
+					fresh ? BOTS_SPAWN_MATE_RANGE : 20.f, NONE) != NONE)) &&
 			!bots_seat_takers(brain, iterator.index, _bots_seat_driver) && score > best_score)
 		{
 			best = iterator.index;
@@ -6213,7 +6616,7 @@ static long bots_find_vehicle(
 		/* a teammate's passenger seat, close by */
 		score = 1.f - distance / 30.f;
 		if (seats.passengers_free > bots_seat_takers(brain, iterator.index, _bots_seat_other) && mate_drives &&
-			distance < BOTS_PASSENGER_RANGE && score > best_score)
+			distance < (fresh ? BOTS_PASSENGER_RANGE * 1.5f : BOTS_PASSENGER_RANGE) && score > best_score)
 		{
 			best = iterator.index;
 			best_score = score;
@@ -6223,6 +6626,9 @@ static long bots_find_vehicle(
 	return best;
 }
 
+#define BOTS_FETCH_RANGE 60.f                   /* (v1.230) a lone Warthog's driver picks up a teammate this near, */
+#define BOTS_FETCH_WAIT_TICKS (10 * BOTS_TICKS_PER_SECOND)  /* ... parked by them this long at most, */
+#define BOTS_FETCH_SKIP_TICKS (30 * BOTS_TICKS_PER_SECOND)  /* ... then not them again for this long */
 #define BOTS_CREW_LEFT_TICKS (40 * BOTS_TICKS_PER_SECOND)
 #define BOTS_CREW_LEFT_RANGE 40.f
 #define BOTS_HOME_RANGE 15.f
@@ -6253,6 +6659,45 @@ static boolean bots_crew_left_near(
 
 boolean game_engine_ctf_bot_flag(long team_index, real_point3d *spot, long *weapon_index, boolean *at_home);
 
+#define BOTS_DISMOUNT_RANGE 15.f                /* (v1.230) out of a vehicle for an objective this near (a base's flag
+                                                   is inside it, past where a vehicle goes) */
+#define BOTS_DISMOUNT_SPEED 0.15f               /* ... the vehicle this slow (world units a tick) */
+
+/* (v1.230) whether a bot in a vehicle gets out for its objective: one a vehicle can't take (the enemy flag or the
+ball, its own flag to bring back, home with the flag to score) a short walk off, and the vehicle slow (parked
+there, bots_goal_walk, or stuck). (A Warthog's crew went
+round and round the enemy flag: nobody got out for it.) A driver only with nobody else aboard: its gunner gets
+out for it while the driver waits (bots_goal_driver) */
+static boolean bots_dismount_wanted(
+	struct bots_brain const *brain,
+	struct object_datum const *vehicle)
+{
+	real_vector3d const *velocity = &vehicle->object.translational_velocity;
+	real_point3d position;
+
+	object_get_origin(brain->unit_index, &position);
+	/* (a defender: out at its flag, stopped there, to guard it on foot: one sat in a parked Ghost all game) */
+	if (brain->goal_kind == _bots_goal_hold && brain->goal_reason == _bots_reason_defend)
+	{
+		return bots_distance2d(&position, &brain->goal_point) < brain->goal_radius + 6.f &&
+			velocity->i * velocity->i + velocity->j * velocity->j < 0.04f * 0.04f;
+	}
+	if (brain->goal_kind != _bots_goal_touch ||
+		(brain->goal_reason != _bots_reason_take && brain->goal_reason != _bots_reason_return &&
+			brain->goal_reason != _bots_reason_carry))
+	{
+		return FALSE;
+	}
+	if (velocity->i * velocity->i + velocity->j * velocity->j >= BOTS_DISMOUNT_SPEED * BOTS_DISMOUNT_SPEED ||
+		(real)fabs(position.z - brain->goal_point.z) >= 4.f)
+	{
+		return FALSE;
+	}
+	/* (near, or (parked where the vehicle can get no nearer) within BOTS_DRIVE_PARK_FAR and stopped: on foot from there) */
+	return bots_distance2d(&position, &brain->goal_point) <
+		(velocity->i * velocity->i + velocity->j * velocity->j < 0.04f * 0.04f ? BOTS_DRIVE_PARK_FAR : BOTS_DISMOUNT_RANGE);
+}
+
 /* the bot's vehicle, this tick: in one (what to do there), or going for one (a goal) */
 static void bots_vehicle_update(
 	struct bots_brain *brain,
@@ -6267,8 +6712,15 @@ static void bots_vehicle_update(
 	brain->driving = FALSE;
 	brain->flying = FALSE;
 	brain->drive_hold = FALSE;
+	brain->drive_parked_ticks = brain->drive_park && brain->drive_parked_ticks < 0x7000 ? brain->drive_parked_ticks + 1 : 0;
+	brain->drive_park = FALSE;
 	brain->press_action = FALSE;
 	brain->seat_kind = _bots_seat_none;
+	/* (v1.230) a unit new to the brain (its first tick: bots_walk makes it the brain's after this): nothing yet. A
+	seat's entrance is found for the brain's unit (unit_get_seat_entrance_point): the last life's, or none at a game's
+	start, crashed once bots looked for a vehicle at once */
+	if (brain->unit_index != player->unit_index)
+		return;
 	if (vehicle && !TEST_FLAG(_object_mask_vehicle, vehicle->object.type))
 		vehicle = NULL;
 	if (vehicle)
@@ -6315,6 +6767,42 @@ static void bots_vehicle_update(
 			{
 				brain->press_action = TRUE;
 				break;
+			}
+			/* (v1.230) headway: a driver far from its goal and getting no nearer it (a Warthog creeping round, a
+			Scorpion that never got going: CTF bots sat in them while the flag stayed home) gets out and leaves that
+			vehicle a while: on foot is faster. Not while it waits for its crew or parks */
+			{
+				real_point3d const *aim = brain->goal_kind ? &brain->goal_point :
+					brain->route_position < brain->route_count ?
+						&bots_route.waypoints[brain->route[brain->route_count - 1]].point : NULL;
+				real away = aim ? bots_distance2d(&vehicle->object.position, aim) : 0.f;
+
+				if (away < BOTS_HEADWAY_FAR || brain->crew_wait_since || brain->drive_parked_ticks)
+				{
+					brain->headway_time = 0;
+					brain->headway_misses = 0;
+				}
+				else if (!brain->headway_time)
+				{
+					brain->headway_time = now;
+					brain->headway_distance = away;
+				}
+				else if (now - brain->headway_time >= BOTS_HEADWAY_TICKS)
+				{
+					brain->headway_misses = brain->headway_distance - away < BOTS_HEADWAY_GAIN ? brain->headway_misses + 1 : 0;
+					brain->headway_time = now;
+					brain->headway_distance = away;
+					if (brain->headway_misses >= 2)
+					{
+						brain->headway_time = 0;
+						brain->headway_misses = 0;
+						brain->vehicle_skip_object = vehicle_index;
+						brain->vehicle_skip_until = now + BOTS_HEADWAY_SKIP_TICKS;
+						bots_route.slow_exits++;
+						brain->press_action = TRUE;
+						break;
+					}
+				}
 			}
 			{
 				/* the crew first: a Warthog waits for its gunner (20 seconds, then out: nobody's coming), and any
@@ -6363,7 +6851,7 @@ static void bots_vehicle_update(
 					}
 					if (need_gunner && (now - brain->crew_wait_since > BOTS_CREW_WAIT_TICKS ||
 						(!coming && now - brain->crew_wait_since > 6 * BOTS_TICKS_PER_SECOND &&
-							!bots_teammate_near((long)(brain - bots_brains), player, &vehicle->object.position, 25.f))))
+							bots_teammate_near((long)(brain - bots_brains), player, &vehicle->object.position, 25.f, NONE) == NONE)))
 					{
 						/* (nobody's coming: out, and the vehicle left a while) */
 						bots_crewless_add(vehicle_index, now);
@@ -6386,6 +6874,13 @@ static void bots_vehicle_update(
 				else
 				{
 					brain->crew_wait_since = 0;
+				}
+				/* (v1.230) alone at its objective: out for it */
+				if (seats.gunner_unit == NONE && seats.passenger_unit == NONE && bots_dismount_wanted(brain, vehicle))
+				{
+					bots_route.objective_dismounts++;
+					brain->press_action = TRUE;
+					break;
 				}
 			}
 			if (now - brain->drive_progress_time >= 3 * BOTS_TICKS_PER_SECOND && now >= brain->reverse_until)
@@ -6422,10 +6917,17 @@ static void bots_vehicle_update(
 				if (unit_seat_is_driver(vehicle_index, seat) && unit_seat_filled(vehicle_index, seat))
 					driver = TRUE;
 			}
-			if (driver || brain->target_visible)
+			/* ((v1.230) a teammate on the way to drive: waited for) */
+			if (driver || brain->target_visible || bots_seat_takers(brain, vehicle_index, _bots_seat_driver) > 0)
 				brain->idle_since = now;
 			if (now - since > 5 * BOTS_TICKS_PER_SECOND)
 				brain->press_action = TRUE;
+			/* (v1.230) at its objective: out for it */
+			else if (bots_dismount_wanted(brain, vehicle))
+			{
+				bots_route.objective_dismounts++;
+				brain->press_action = TRUE;
+			}
 			break;
 		}
 		default:
@@ -6439,6 +6941,12 @@ static void bots_vehicle_update(
 				brain->idle_since = now;
 			if (now - since > 3 * BOTS_TICKS_PER_SECOND || vehicle->object.up.k < 0.3f)
 				brain->press_action = TRUE;
+			/* (v1.230) at its objective: out for it */
+			else if (bots_dismount_wanted(brain, vehicle))
+			{
+				bots_route.objective_dismounts++;
+				brain->press_action = TRUE;
+			}
 			break;
 		}
 		}
@@ -6461,9 +6969,13 @@ static void bots_vehicle_update(
 	{
 		struct object_datum *target = object_try_and_get(brain->vehicle_object);
 
+		/* ((v1.230) a vehicle chosen just after spawning may be further) */
+		real range = (now - brain->spawn_time < BOTS_SPAWN_VEHICLE_TICKS + BOTS_VEHICLE_TRY_TICKS ?
+			BOTS_SPAWN_VEHICLE_RANGE : BOTS_SEAT_RANGE) + 5.f;
+
 		if (!target || !TEST_FLAG(_object_mask_vehicle, target->object.type) || now > brain->vehicle_until ||
 			(target->object.up.k < 0.6f && brain->vehicle_seat != _bots_seat_driver) ||
-			bots_distance2d(&position, &target->object.position) > BOTS_SEAT_RANGE + 5.f)
+			bots_distance2d(&position, &target->object.position) > range)
 		{
 			if (now > brain->vehicle_until)
 			{
@@ -6488,10 +7000,14 @@ static void bots_vehicle_update(
 			brain->press_action = TRUE;
 		}
 	}
+	/* ((v1.230) the enemy flag in hand: a vehicle home, as players take one (the flag doesn't stop driving or riding);
+	at once, though it just got out (for the flag)) */
 	if (brain->vehicle_object == NONE && now >= brain->vehicle_time &&
-		now - brain->vehicle_left_time > 10 * BOTS_TICKS_PER_SECOND && !bots_carries_objective(unit) &&
+		((bots_carries_objective(unit) && game_engine_get_variant() &&
+			game_engine_get_variant()->game_engine_index == game_engine_ctf) ||
+		(now - brain->vehicle_left_time > 10 * BOTS_TICKS_PER_SECOND && !bots_carries_objective(unit) &&
 		brain->goal_reason != _bots_reason_hill && brain->goal_reason != _bots_reason_defend &&
-		brain->goal_reason != _bots_reason_carry)
+		brain->goal_reason != _bots_reason_carry)))
 	{
 		/* a look for one: a long trip (its goal, or its route's destination, far) */
 		real trip = 0.f;
@@ -6507,6 +7023,18 @@ static void bots_vehicle_update(
 		brain->vehicle_over_failed = FALSE;
 		brain->vehicle_until = now + BOTS_VEHICLE_TRY_TICKS + (brain->vehicle_seat == _bots_seat_gunner ?
 			5 * BOTS_TICKS_PER_SECOND : 0);
+		if (brain->vehicle_object != NONE)
+		{
+			/* ((v1.230) one further off: the walk's time too, two thirds of a second a unit past 10) */
+			real far = bots_distance2d(&position, &object_get(brain->vehicle_object)->object.position) - 10.f;
+
+			if (far > 0.f)
+				brain->vehicle_until += (long)(far * 0.67f * BOTS_TICKS_PER_SECOND);
+#if defined(OXBOX_BOT_MOVE_COUNT)
+			if (now - brain->spawn_time < BOTS_SPAWN_VEHICLE_TICKS)
+				bots_move_counts.spawn_choices++;
+#endif
+		}
 	}
 	if (brain->vehicle_object != NONE)
 	{
@@ -6681,12 +7209,50 @@ static void bots_goal_driver(
 	}
 	if (bots_crew_left_near(brain, position, now))
 	{
-		/* (the crew who got out: alongside them, flag or not) */
+		/* (the crew who got out: alongside them, flag or not; (v1.230) parked by them (bots_goal_walk), not round and
+		round them as a spot to hold, a new place in it every 2 seconds) */
 		object_get_origin(brain->crew_left_unit, &flag_point);
-		bots_set_goal(brain, _bots_goal_hold, _bots_reason_escort, &flag_point, 6.f, brain->crew_left_unit);
+		bots_set_goal(brain, _bots_goal_touch, _bots_reason_escort, &flag_point, 0.f, brain->crew_left_unit);
 		return;
 	}
-	bots_set_goal(brain, _bots_goal_hold, _bots_reason_defend, &spots[team], 8.f, NONE);
+	/* (v1.230) a teammate on foot with the enemy flag: picked up (the flag doesn't stop riding), parked by them till
+	they're in (bots_vehicle_update: a carrier looks for a seat at once) */
+	if (flags[1 - team] != NONE)
+	{
+		long carrier = bots_carrier(flags[1 - team]);
+		struct player_datum *mate = carrier != NONE ? bots_player_at(carrier) : NULL;
+		struct unit_datum *mate_unit = mate && mate->team_index == team && mate->unit_index != NONE ?
+			(struct unit_datum *)object_try_and_get(mate->unit_index) : NULL;
+
+		if (mate_unit && mate_unit->object.parent_object_index == NONE)
+		{
+			object_get_origin(mate->unit_index, &flag_point);
+			if (bots_distance3d(position, &flag_point) < BOTS_FETCH_RANGE)
+			{
+				bots_set_goal(brain, _bots_goal_touch, _bots_reason_escort, &flag_point, 0.f, mate->unit_index);
+				return;
+			}
+		}
+	}
+	/* (v1.230) no crew: a teammate on foot to pick up, parked by them till they're in (their look for a seat finds a
+	teammate's free gun); else home, parked there, where it waits for one (bots_vehicle_update). It held a spot about
+	home before, round and round it */
+	if (brain->goal_reason == _bots_reason_escort && brain->goal_object != NONE &&
+		brain->drive_parked_ticks > BOTS_FETCH_WAIT_TICKS)
+	{
+		/* (parked by them a while, and they didn't get in (a person, perhaps): someone else) */
+		brain->fetch_skip_unit = brain->goal_object;
+		brain->fetch_skip_until = now + BOTS_FETCH_SKIP_TICKS;
+	}
+	crew = bots_teammate_near((long)(brain - bots_brains), player, position, BOTS_FETCH_RANGE,
+		now < brain->fetch_skip_until ? brain->fetch_skip_unit : NONE);
+	if (crew != NONE)
+	{
+		object_get_origin(crew, &flag_point);
+		bots_set_goal(brain, _bots_goal_touch, _bots_reason_escort, &flag_point, 0.f, crew);
+		return;
+	}
+	bots_set_goal(brain, _bots_goal_touch, _bots_reason_defend, &spots[team], 0.f, NONE);
 }
 
 static void bots_objective(
@@ -6702,12 +7268,14 @@ static void bots_objective(
 #if defined(OXBOX_BOT_TUNING)
 	/* (OXBOX_BOT_TUNING) carrying a flag or a ball: home with it and nothing else. A weapon it was walking to before
 	it picked the flag up, an item, a vehicle: forgotten (the pickup's switch to its worse weapon would even have
-	dropped the flag) */
+	dropped the flag). ((v1.230) Not a vehicle with the flag: the flag doesn't stop a player driving or riding, and a
+	vehicle's the quick way home) */
 	if (bots_carries_objective(unit))
 	{
 		brain->pickup_object = NONE;
 		brain->item_object = NONE;
-		brain->vehicle_object = NONE;
+		if (engine != game_engine_ctf)
+			brain->vehicle_object = NONE;
 	}
 #endif
 	if (now < brain->goal_update_time)
@@ -6810,6 +7378,31 @@ static boolean bots_route_to(
 	return TRUE;
 }
 
+/* (v1.230) how near a driver's goal it parks: a spot to hold, within it; with a teammate or home, 8; at an objective
+for its crew to get out for (the flag, the ball, home with the flag), 12: a base's flag is inside it, and a driver
+heading straight for one (in sight, near) drove into the base's walls. 0: driven through (a carrier it's after:
+run down; a race's flag) */
+static real bots_drive_park_distance(
+	struct bots_brain const *brain)
+{
+	if (brain->goal_kind == _bots_goal_hold)
+		return brain->goal_radius > 3.f ? brain->goal_radius : 3.f;
+	if (brain->goal_kind != _bots_goal_touch)
+		return 0.f;
+	switch (brain->goal_reason)
+	{
+	case _bots_reason_escort:
+	case _bots_reason_defend:
+		return 8.f;
+	case _bots_reason_take:
+	case _bots_reason_return:
+	case _bots_reason_carry:
+		return 12.f;
+	default:
+		return 0.f;
+	}
+}
+
 /* walking for the goal: straight for it when it's near (or holding a spot), TRUE; else the route's for it, FALSE */
 static boolean bots_goal_walk(
 	struct bots_brain *brain,
@@ -6817,13 +7410,41 @@ static boolean bots_goal_walk(
 	long now)
 {
 	real_point3d const *toward;
-	real distance, rise, di, dj, length;
+	real distance, rise, di, dj, length, park;
 	boolean at_waypoint;
 
 	if (!brain->goal_kind || !bots_route.waypoint_count)
 		return FALSE;
 	distance = bots_distance2d(position, &brain->goal_point);
 	rise = (real)fabs(brain->goal_point.z - position->z);
+	park = bots_drive_park_distance(brain);
+	if (brain->driving && !brain->flying && rise < 4.f &&
+		(distance < park || (park > 0.f && brain->goal_no_route && distance < BOTS_DRIVE_PARK_FAR)))
+	{
+		/* (v1.230) driving, and as near its goal as a vehicle gets (near it, or where its vehicle's route ends, within
+		BOTS_DRIVE_PARK_FAR): parked, facing it (bots_act brakes). It went round and round a spot to hold, a new place in
+		it every 2 seconds, and round a flag it couldn't pick up. Not stuck while parked (bots_vehicle_update's check) */
+		struct object_datum *vehicle = bots_vehicle_of(brain->unit_index);
+
+		brain->drive_park = TRUE;
+		brain->walk_has_yaw = distance > 0.5f;
+		if (brain->walk_has_yaw)
+			brain->walk_yaw = (real)atan2(brain->goal_point.y - position->y, brain->goal_point.x - position->x);
+		brain->walk_distance = distance;
+		brain->goal_direct_since = 0;
+		brain->arrival_time = now;
+		brain->progress_point = *position;
+		brain->progress_time = now;
+		brain->route_count = 0;
+		brain->path_valid = FALSE;
+		brain->wants_search = FALSE;
+		if (vehicle)
+		{
+			brain->drive_progress_time = now;
+			brain->drive_progress_point = vehicle->object.position;
+		}
+		return TRUE;
+	}
 	if (brain->goal_kind == _bots_goal_hold && distance < brain->goal_radius && rise < 1.5f)
 	{
 		/* holding: about the spot, a new place in it every 2 or 3 seconds, waiting there till then (a new place the
@@ -6936,6 +7557,9 @@ static boolean bots_goal_walk(
 							nearest_distance = weighted;
 						}
 					}
+					/* (a driver too: across open ground it gets there, where a vehicle's own route kept it about its base
+					(v1.230, tried and dropped); it parks within 12 of an objective, short of the base's walls, and its
+					crew walk on: bots_goal_walk) */
 					if (nearest != NONE && nearest != at && nearest != best &&
 						(best == NONE || best == at || best_distance > nearest_distance + 10.f))
 					{
@@ -6960,7 +7584,8 @@ static boolean bots_goal_walk(
 				brain->goal_waypoint = best;
 				/* (v1.229) no waypoint nearer the goal than the bot's own: no route there, so straight for it next time
 				(it stood still, a Ghost's seat 3 units off, until its try ran out) */
-				brain->goal_no_route = best == NONE || best == at;
+				brain->goal_no_route = best == NONE || best == at ||
+					(brain->driving && bots_distance2d(position, &bots_route.waypoints[best].point) < 6.f);
 				if (best != NONE && best != at && (brain->destination != best || brain->route_position >= brain->route_count))
 					bots_route_to(brain, position, best, now);
 			}
@@ -7043,6 +7668,7 @@ static boolean bots_goal_walk(
 	}
 	brain->move_i = di / length;
 	brain->move_j = dj / length;
+	brain->walk_distance = length;
 	/* (a guard about its own flag walks, as a guard would: under half speed, the stick part way) */
 	if (toward == &brain->hold_point && brain->goal_reason == _bots_reason_defend)
 	{
@@ -7141,8 +7767,7 @@ static void bots_move_skills(
 	if (!bots_route.body_logged && bots_log_enabled())
 	{
 		bots_route.body_logged = TRUE;
-		bots_log("bots: a bot's body: radius %.3f, height %.3f standing, %.3f crouched; jumps %.3f, crouch-jumps %.3f; "
-			"falls %.2f safely", body.radius, body.standing, body.crouching, body.jump, body.crouch_jump, body.safe_drop);
+		bots_log("bots: body: radius %.3f, height %.3f, crouched %.3f; jumps %.3f, crouch-jumps %.3f; safe fall %.2f", body.radius, body.standing, body.crouching, body.jump, body.crouch_jump, body.safe_drop);
 	}
 	di = brain->move_i / move_length;
 	dj = brain->move_j / move_length;
@@ -7497,20 +8122,57 @@ static void bots_act(
 	{
 		/* (a vehicle steers toward where the camera faces: the route's way, unless its driver aims its guns; the
 		throttle forward, slower into a sharp turn, back when stuck) */
+		struct object_datum *vehicle = bots_vehicle_of(brain->unit_index);
+		long now = game_time_get();
 		real turn;
 
-		if (!brain->driver_aims || !brain->target_visible)
+		if (!brain->driver_aims || !brain->target_visible || brain->drive_pushing)
 		{
 			if (brain->walk_has_yaw)
 				brain->yaw += PIN(bots_angle_difference(brain->walk_yaw, brain->yaw), -BOTS_TURN_PER_TICK, BOTS_TURN_PER_TICK);
 			action->desired_facing.yaw = brain->yaw;
 		}
-		turn = (real)fabs(bots_angle_difference(brain->walk_yaw, brain->yaw));
-		action->throttle.i = brain->walk_has_yaw || brain->target_visible ? (turn > 1.2f ? 0.4f : 1.f) : 0.f;
+		/* ((v1.230) the turn still to make is the vehicle's own, its nose to the way it's going: the camera's, which
+		turns quickly, had it full speed into every turn, round and round a point inside its turning circle) */
+		if (vehicle && brain->walk_has_yaw)
+			turn = (real)fabs(bots_angle_difference(brain->walk_yaw,
+				(real)atan2(vehicle->object.forward.j, vehicle->object.forward.i)));
+		else
+			turn = (real)fabs(bots_angle_difference(brain->walk_yaw, brain->yaw));
+		action->throttle.i = brain->walk_has_yaw || brain->target_visible ? (turn > 1.4f ? 0.5f : 1.f) : 0.f;
+		/* (v1.230) a point too near and too far to the side to drive round onto: reversed round onto it (backing up
+		swings the nose toward where the camera faces: vehicles.c), then on. A Warthog's and a Scorpion's; a Ghost turns
+		on the spot, a Banshee flies */
+		if (vehicle && brain->walk_has_yaw && !brain->flying && !(brain->driver_aims && brain->target_visible) &&
+			(brain->vehicle_type == BOTS_VEHICLE_TYPE_JEEP || brain->vehicle_type == BOTS_VEHICLE_TYPE_TANK))
+		{
+			if (now < brain->drive_turn_until)
+			{
+				if (turn < 0.5f)
+					brain->drive_turn_until = now;
+				else
+					action->throttle.i = -1.f;
+			}
+			else if (turn > 1.4f && brain->walk_distance < BOTS_DRIVE_TURN_REACH && !brain->drive_park && !brain->drive_hold &&
+				now > brain->drive_turn_until + BOTS_TICKS_PER_SECOND)
+			{
+				brain->drive_turn_until = now + 2 * BOTS_TICKS_PER_SECOND;
+				bots_route.turn_reverses++;
+				action->throttle.i = -1.f;
+			}
+		}
+		if (brain->drive_park && vehicle)
+		{
+			/* ((v1.230) parked: braked to a stop) */
+			real speed = vehicle->object.translational_velocity.i * vehicle->object.forward.i +
+				vehicle->object.translational_velocity.j * vehicle->object.forward.j;
+
+			action->throttle.i = speed > 0.08f ? -1.f : speed < -0.08f ? 1.f : 0.f;
+		}
 		if (brain->drive_hold)
 			action->throttle.i = 0.f;
 		action->throttle.j = 0.f;
-		if (game_time_get() < brain->reverse_until)
+		if (now < brain->reverse_until)
 			action->throttle.i = -1.f;
 		if (brain->flying && !brain->target_visible && brain->route_position < brain->route_count)
 		{
