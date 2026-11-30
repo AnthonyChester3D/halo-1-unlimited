@@ -67,8 +67,9 @@ enum
 	XBOX_PICTURE_HEIGHT = 58,
 	XBOX_ICON_WIDTH = 38,
 	XBOX_ICON_HEIGHT = 20,
-	/* milliseconds: rows scrolled while up or down is held, one each */
-	SCROLL_REPEAT = 180,
+	/* milliseconds: rows scrolled while up or down is held, one each. (v1.230) Halo's own repeat in its lists
+	(ui_widget.c DPAD_EVENT_REPEAT_MILLISECONDS): at 180 a tap a little long scrolled two rows past the list's end */
+	SCROLL_REPEAT = 250,
 	/* (milliseconds) a reached host's row shown before it is joined (oxbox_online_join_reached) */
 	JOIN_SETTLE = 600,
 	/* the menus' button events (input.h's d-pad, then the left stick's directions) */
@@ -1070,7 +1071,30 @@ void oxbox_online_join_reached(struct widget_instance *list)
 event posted from the list's data input would be lost: the menus flush the events once they have taken theirs */
 void hmp_online_event(struct widget_instance *root, struct event_record *event)
 {
-	if (!online.join_due || !root || event->type != 0 || !name_is(root, SERVER_LIST_SCREEN))
+	if (!root || event->type != 0 || !name_is(root, SERVER_LIST_SCREEN))
+		return;
+	{
+		/* (v1.230) the list's last two rows (server_list_item7, item8): ui.map has their text box's string list index,
+		horizontal and vertical offsets (0x12E-0x132) one short along, 10 5 0 where the other rows have 0 10 5, so their
+		names were drawn 5 left and 5 up (retail's too, seldom seen: nine games listed). Put right while the list's up;
+		the text box reads them as it draws */
+		struct widget_instance *list, *item;
+
+		for (list = root->child; list && list->type != 3; list = list->next)
+			;
+		for (item = list ? list->child : NULL; item; item = item->next)
+		{
+			short *fields = (short *)((char *)tag_get('DeLa', item->definition_tag_index) + 0x12E);
+
+			if (fields[0] == 10 && fields[1] == 5 && fields[2] == 0)
+			{
+				fields[0] = 0;
+				fields[1] = 10;
+				fields[2] = 5;
+			}
+		}
+	}
+	if (!online.join_due)
 		return;
 	online.join_due = FALSE;
 	event->type = 3;
