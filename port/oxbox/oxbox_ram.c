@@ -41,6 +41,8 @@ extern void (*oxbox_ram_put)(unsigned long kind, unsigned long source, unsigned 
 	unsigned long size, void const *data);
 extern void *(*oxbox_ram_bounce_take)(unsigned long size);
 extern void (*oxbox_ram_bounce_give)(void *bounce);
+extern unsigned char **(*oxbox_ram_lend)(unsigned long bytes, long *count);   /* (v1.246: oxbox_sdk.c's) */
+extern void (*oxbox_ram_lend_back)(void);
 struct cache_ram_request { unsigned long source; void *dest; };   /* (cache_files_windows.c's) */
 extern struct cache_ram_request *oxbox_ram_requests;
 
@@ -57,7 +59,8 @@ enum
 	RAM_BOUNCES = 4,                       /* bounce buffers for reads bound for the texture cache (write-combined: */
 	RAM_BOUNCE_SIZE = 1u << 20,            /* reading it back to keep it would be slow): 4 at once, up to 1 MB each */
 	RAM_EMPTY = -1,
-	RAM_GONE = -2
+	RAM_GONE = -2,
+	RAM_READS_KEPT = 4u << 20              /* (v1.246: the reads' part keeps this much while lending to a screenshot) */
 };
 
 struct ram_entry
@@ -91,6 +94,7 @@ static unsigned long ram_last_report;
 static struct cache_ram_request ram_requests[512];   /* (MAXIMUM_SIMULTANEOUS_CACHE_REQUESTS) */
 static unsigned char *ram_bounces[RAM_BOUNCES];
 static unsigned char ram_bounce_busy[RAM_BOUNCES];
+static long ram_lent;                      /* (v1.246: pieces lent to a big screenshot, from the pool's end) */
 
 static unsigned long ram_hash(unsigned long kind, unsigned long source, unsigned long offset, unsigned long size)
 {
@@ -302,6 +306,49 @@ static void ram_bounce_give(void *bounce)
 	ram_leave(ram_lock);
 }
 
+/* (v1.246) a big screenshot's picture (port/oxbox/oxbox_shot.c): the reads' part of the pool lends its last pieces,
+the entries in them dropped (the oldest first, up to the newest in them), keeping RAM_READS_KEPT; its pieces (64 KB
+each), NULL when there isn't room. Given back by ram_lend_back, empty: the cache fills them again */
+static unsigned char **ram_lend(unsigned long bytes, long *count)
+{
+	struct ram_ring *r = &ram_rings[1];
+	long n = (long)((bytes + RAM_PIECE - 1) / RAM_PIECE), k, e, last = -1;
+	unsigned long keep, region;
+
+	if (ram_lent || n <= 0 || (unsigned long)n * RAM_PIECE + RAM_READS_KEPT > r->size)
+		return NULL;
+	ram_enter(ram_lock);
+	keep = r->size - (unsigned long)n * RAM_PIECE;
+	region = r->base + keep;
+	/* (the newest entry in the lent part, in the order they came: it and all older go) */
+	for (k = 0, e = r->oldest; k < r->count; k++, e = (e + 1) % r->most)
+	{
+		struct ram_entry *entry = &ram_entries[r->first + e];
+
+		if (entry->at + entry->size > region)
+			last = k;
+	}
+	for (k = 0; k <= last; k++)
+		ram_drop_oldest(r);
+	if (ram_gone > RAM_SLOTS / 4)
+		ram_reindex();
+	r->size = keep;
+	if (r->head > keep)
+		r->head = 0;
+	ram_lent = n;
+	ram_leave(ram_lock);
+	*count = n;
+	return &ram_pieces[ram_piece_count - n];
+}
+
+static void ram_lend_back(void)
+{
+	ram_enter(ram_lock);
+	ram_rings[1].size += (unsigned long)ram_lent * RAM_PIECE;
+	ram_lent = 0;
+	ram_leave(ram_lock);
+}
+
 /* the pool made and the hooks set (oxbox_sdk.c oxbox_ram_frame, once, the boot's work done): FALSE when there's no
 room */
 int oxbox_ram_start(void)
@@ -397,6 +444,8 @@ int oxbox_ram_start(void)
 	oxbox_ram_bounce_take = ram_bounce_take;
 	oxbox_ram_bounce_give = ram_bounce_give;
 	oxbox_ram_put = ram_put;
+	oxbox_ram_lend = ram_lend;
+	oxbox_ram_lend_back = ram_lend_back;
 	oxbox_ram_get = ram_get;   /* (last: the cache code looks at it to know the cache is on) */
 	return TRUE;
 }
