@@ -1238,7 +1238,11 @@ void oxbox_launch_title(char const *launch)
 	platform_log("starting %s", (char *)page + 8);
 	{
 		void oxbox_quiesce_devices(void);   /* (oxbox_entry.c: the network card and USB stopped writing, v1.171) */
+		void oxbox_log_flush(void);
 
+		/* (v1.234: the log to the disk first: written out every 2 seconds, its last lines were lost when OPTIONS > SEND
+		LOGS started the installer, and with them what had just gone wrong) */
+		oxbox_log_flush();
 		oxbox_quiesce_devices();
 	}
 	reboot(2);                                                                   /* (the quick reboot) */
