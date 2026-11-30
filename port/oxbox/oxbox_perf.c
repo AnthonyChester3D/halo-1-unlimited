@@ -286,7 +286,6 @@ static struct
 	__int64 last_frame_end;
 	struct perf_counters frame_start;
 	boolean started;
-	__int64 shot;                    /* (v1.239: a sweep screenshot's save this frame, taken out of its time) */
 
 	/* the map session */
 	boolean active;
@@ -3742,108 +3741,6 @@ static boolean sweep_mark(
 	return !unmark;
 }
 
-/* (v1.230) Black in a sweep's run (showcase.c showcase_screenshot; main_present_frame calls this before the frame is
-presented): the frame drawn saved as screenshots\<the key's last part>_<day>-<hhmmss>.bmp beside the XBE (v1.239: was
-perf\shots\), 24 bits a pixel, bottom row first. A widescreen frame (drawn squeezed into 640 by 480) is stretched to
-854 wide, as a TV shows it. Its writes (about 1.2 MB) hold up that frame half a second or so on a console: v1.239 takes
-that time out of the frame's (perf_frame: perf.shot) and out of the game's clock (main.c main_update_time), so a
-screenshot changes neither the run's numbers nor its ticks */
-static boolean sweep_screenshot(
-	char const *key)
-{
-	byte buffer[16384];
-	char path[96], leaf[24];
-	char const *from = key;
-	D3DSurface *surface = NULL;
-	D3DSURFACE_DESC description;
-	D3DLOCKED_RECT locked;
-	boolean saved = FALSE;
-	SYSTEMTIME time;
-	HANDLE file;
-	long k, y, used = 0, width, height, row;
-	unsigned long put;
-	LARGE_INTEGER start, end;
-
-	for (k = 0; key[k]; k++)
-		if (key[k] == '/' || key[k] == '\\')
-			from = key + k + 1;
-	for (k = 0; from[k] && k < (long)sizeof(leaf) - 4; k++)
-		leaf[k] = strchr("<>:\"|?*+, ", from[k]) ? '_' : from[k];
-	leaf[k] = 0;
-	QueryPerformanceCounter(&start);
-	_snprintf(path, sizeof(path), "%c:\\screenshots", sweep.drive ? sweep.drive : 'D');
-	path[sizeof(path) - 1] = 0;
-	CreateDirectoryA(path, NULL);
-	GetSystemTime(&time);
-	_snprintf(path, sizeof(path), "%c:\\screenshots\\%s_%02d-%02d%02d%02d.bmp", sweep.drive ? sweep.drive : 'D', leaf,
-		time.wDay, time.wHour, time.wMinute, time.wSecond);
-	path[sizeof(path) - 1] = 0;
-	if (!global_d3d_device || IDirect3DDevice8_GetBackBuffer(global_d3d_device, 0, D3DBACKBUFFER_TYPE_MONO, &surface) < 0 ||
-		!surface)
-	{
-		return FALSE;
-	}
-	IDirect3DSurface8_GetDesc(surface, &description);
-	if (description.Size == description.Width * description.Height * 4 &&
-		IDirect3DSurface8_LockRect(surface, &locked, NULL, D3DLOCK_TILED | D3DLOCK_READONLY) >= 0 && locked.pBits)
-	{
-		extern int oxbox_widescreen(void);
-
-		height = (long)description.Height;
-		width = oxbox_widescreen() ? ((long)description.Width * 4 + 2) / 3 : (long)description.Width;
-		row = (width * 3 + 3) & ~3;
-		file = CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-		if (file != INVALID_HANDLE_VALUE)
-		{
-			/* (the file's header and its bitmap's: 54 bytes) */
-			unsigned long size = 54 + (unsigned long)(row * height);
-			unsigned long head[14] = { 0, size, 0, 54, 40, (unsigned long)width, (unsigned long)height, 1 | (24 << 16), 0,
-				(unsigned long)(row * height), 2835, 2835, 0, 0 };
-
-			buffer[0] = 'B';
-			buffer[1] = 'M';
-			csmemcpy(buffer + 2, (byte *)head + 4, 52);
-			used = 54;
-			saved = TRUE;
-			for (y = height - 1; y >= 0 && saved; y--)
-			{
-				byte const *source = (byte const *)locked.pBits + y * locked.Pitch;
-				byte *out;
-				long x;
-
-				if (used + row > (long)sizeof(buffer))
-				{
-					saved = WriteFile(file, buffer, (unsigned long)used, &put, NULL) && put == (unsigned long)used;
-					used = 0;
-				}
-				out = buffer + used;
-				for (x = 0; x < width; x++)
-				{
-					byte const *pixel = source + (x * (long)description.Width / width) * 4;
-
-					out[0] = pixel[0];
-					out[1] = pixel[1];
-					out[2] = pixel[2];
-					out += 3;
-				}
-				for (x = width * 3; x < row; x++)
-					*out++ = 0;
-				used += row;
-			}
-			if (saved && used)
-				saved = WriteFile(file, buffer, (unsigned long)used, &put, NULL) && put == (unsigned long)used;
-			CloseHandle(file);
-		}
-		IDirect3DSurface8_UnlockRect(surface);
-	}
-	IDirect3DSurface8_Release(surface);
-	QueryPerformanceCounter(&end);
-	perf.shot += end.QuadPart - start.QuadPart;
-	platform_log("perf sweep: %s %s (%.0f ms, not counted)", saved ? "screenshot saved as" : "the screenshot wasn't saved:",
-		path, ticks_to_ms(end.QuadPart - start.QuadPart));
-	return saved;
-}
-
 /* the map at the cursor: its runs, and which have rows */
 /* v1.168: a list line's spot, "<key> bsp <index> at <x> <y> <z> yaw <radians>": the line cut where it starts (the
 key left); FALSE when it isn't one */
@@ -5851,9 +5748,15 @@ static void perf_frame(
 	frame = now - perf.last_frame_end;
 	previous_frame_end = perf.last_frame_end;
 	perf.last_frame_end = now;
-	/* (v1.239: a sweep screenshot saved in this frame's present step: its time isn't the frame's, nor its second's) */
-	shot = perf.shot < frame ? perf.shot : frame;
-	perf.shot = 0;
+	/* (v1.239: a screenshot taken in this frame (v1.240: main.c screenshot_render's big ones, in its drawing): its time
+	isn't the frame's, nor its second's; main.c leaves it out of the game's clock at the next frame's start) */
+	{
+		extern unsigned long main_screenshot_milliseconds;
+
+		shot = (__int64)main_screenshot_milliseconds * perf.frequency / 1000;
+	}
+	if (shot > frame)
+		shot = frame;
 	frame -= shot;
 	perf.second_start += shot;
 	if (sweep.second_start)
@@ -5893,8 +5796,8 @@ static void perf_frame(
 	sample.ticks = marks[_mark_ticks] - marks[_mark_network_end];
 	sample.drawing = marks[_mark_drawing] - marks[_mark_camera];
 	sample.vsync = marks[_mark_gpu_wait] - marks[_mark_drawing];
+	sample.drawing = sample.drawing > shot ? sample.drawing - shot : 0;
 	sample.present = marks[_mark_present] - marks[_mark_gpu_wait];
-	sample.present = sample.present > shot ? sample.present - shot : 0;
 	sample.other = frame - sample.ticks - sample.drawing - sample.vsync - sample.present;
 	if (sample.other < 0)
 		sample.other = 0;
@@ -6110,7 +6013,6 @@ struct oxbox_perf_hooks *oxbox_perf_start(
 		perf_hooks.sweep_spawn_shots = sweep_spawn_shots;
 		perf_hooks.sweep_fatal = sweep_fatal;
 		perf_hooks.sweep_mark = sweep_mark;
-		perf_hooks.screenshot = sweep_screenshot;
 		/* (v1.237: only a pass of its own: the master table's rows stay the showcase's game types) */
 		if (sweep.ffa && sweep.pass)
 		{

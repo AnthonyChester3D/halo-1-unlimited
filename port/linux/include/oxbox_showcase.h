@@ -47,10 +47,13 @@ void showcase_render(void);
 
 /* (v1.221) White pressed on any controller (oxbox_diagnostics.c): in a perf sweep's run, the map marked for a look
 later (perf\sweep_marks.txt) and "Marked: <its name>" shown, the run not interrupted (Llama, 2026-11-28: one button,
-as both thumbsticks clicked would move a stick); TRUE then */
+as both thumbsticks clicked would move a stick); TRUE then. (v1.240) In the screensaver, its name shown. Black: a big
+screenshot (3 x 3 tiles, a PNG in screenshots\), in a sweep's run or the screensaver, taken by main.c's next frame
+(showcase_screenshot_taken, from screenshot_render) */
+struct render_window;
 boolean showcase_mark(boolean held);
 boolean showcase_screenshot(void);
-unsigned long showcase_screenshot_frame(void);
+unsigned long showcase_screenshot_taken(struct render_window *windows);
 
 /* no title music now: it's between its maps (ui_widget.c ui_start_main_menu_music) */
 boolean showcase_quiet(void);

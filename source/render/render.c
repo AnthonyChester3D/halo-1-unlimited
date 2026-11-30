@@ -627,6 +627,21 @@ static void render_player_frame(
 				(real)(tile_count - screenshot_combined_index->y - 1) * tile_height + frustum_bounds.y0;
 			adjusted_bounds.x1 = adjusted_bounds.x0 + tile_width;
 			adjusted_bounds.y1 = adjusted_bounds.y0 + tile_height;
+#if defined(HALO_XBOX_TARGET)
+			/* oxbox (v1.240): widescreen widens each frustum by 4/3 about its own center (render_cameras.c
+			render_camera_build_frustum): a tile's center moves out by as much, so the tiles meet */
+			{
+				extern int oxbox_widescreen(void);
+
+				if (oxbox_widescreen())
+				{
+					real shift = (adjusted_bounds.x0 + adjusted_bounds.x1) * (0.5f / 3.0f);
+
+					adjusted_bounds.x0 += shift;
+					adjusted_bounds.x1 += shift;
+				}
+			}
+#endif
 			frustum_bounds = adjusted_bounds;
 		}
 	}

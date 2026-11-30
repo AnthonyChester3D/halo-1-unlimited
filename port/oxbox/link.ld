@@ -4,12 +4,12 @@ INCLUDE ovl.ld   /* OpenCE .bss over the retail game's unused code and globals (
 SECTIONS {
   . = 0x3B9000;
   __oxbox_image_start = .;
-  .text : { *(.text.oxbox_entry) *(EXCLUDE_FILE(*oxbox_perf.o *oxbox_ftp.o *oxbox_update.o *mbedtls/library/*.o *oxbox_menus.o *oxbox_ram.o) .text .text.*) }
-  .rodata : { *(EXCLUDE_FILE(*oxbox_perf.o *oxbox_ftp.o *oxbox_update.o *mbedtls/library/*.o *oxbox_menus.o *oxbox_ram.o) .rodata .rodata.*) }
-  .data : { *(EXCLUDE_FILE(*oxbox_perf.o *oxbox_ftp.o *oxbox_update.o *mbedtls/library/*.o *oxbox_menus.o *oxbox_ram.o) .data .data.*) }
+  .text : { *(.text.oxbox_entry) *(EXCLUDE_FILE(*oxbox_perf.o *oxbox_ftp.o *oxbox_update.o *mbedtls/library/*.o *oxbox_menus.o *oxbox_ram.o *oxbox_shot.o *third_party/zlib/deflate.o *third_party/zlib/trees.o) .text .text.*) }
+  .rodata : { *(EXCLUDE_FILE(*oxbox_perf.o *oxbox_ftp.o *oxbox_update.o *mbedtls/library/*.o *oxbox_menus.o *oxbox_ram.o *oxbox_shot.o *third_party/zlib/deflate.o *third_party/zlib/trees.o) .rodata .rodata.*) }
+  .data : { *(EXCLUDE_FILE(*oxbox_perf.o *oxbox_ftp.o *oxbox_update.o *mbedtls/library/*.o *oxbox_menus.o *oxbox_ram.o *oxbox_shot.o *third_party/zlib/deflate.o *third_party/zlib/trees.o) .data .data.*) }
   .init_array : { __oxbox_init_start = .; KEEP(*(.init_array*)) __oxbox_init_end = .; }
   __oxbox_image_end = .;
-  .bss (NOLOAD) : { __oxbox_bss_start = .; *(EXCLUDE_FILE(*oxbox_perf.o *oxbox_ftp.o *oxbox_update.o *mbedtls/library/*.o *oxbox_menus.o *oxbox_ram.o) .bss .bss.* COMMON)
+  .bss (NOLOAD) : { __oxbox_bss_start = .; *(EXCLUDE_FILE(*oxbox_perf.o *oxbox_ftp.o *oxbox_update.o *mbedtls/library/*.o *oxbox_menus.o *oxbox_ram.o *oxbox_shot.o *third_party/zlib/deflate.o *third_party/zlib/trees.o) .bss .bss.* COMMON)
                     __oxbox_bss_end = .; }
   /* the developers' perf log (port/oxbox/oxbox_perf.c), code, data and buffers, in its own XBE section (OXPERF, tools/mkxbe.py)
      after the image: not loaded at boot, only when opence.ini says perf_log = 1 or perf_sweep = 1 (oxbox_sdk.c
@@ -52,6 +52,17 @@ SECTIONS {
   __oxram_load_end = .;
   .oxram.bss (NOLOAD) : { *oxbox_ram.o(.bss .bss.* COMMON) }
   __oxram_end = .;
+  /* big screenshots (port/oxbox/oxbox_shot.c) and zlib's deflate under them, likewise: OXSHOT, loaded for a shot and
+     unloaded after it (oxbox_sdk.c oxbox_big_screenshot) */
+  . = ALIGN(0x1000);
+  __oxshot_start = .;
+  .oxshot : { *oxbox_shot.o(.text .text.* .rodata .rodata.* .data .data.*)
+              *third_party/zlib/deflate.o(.text .text.* .rodata .rodata.* .data .data.*)
+              *third_party/zlib/trees.o(.text .text.* .rodata .rodata.* .data .data.*) }
+  __oxshot_load_end = .;
+  .oxshot.bss (NOLOAD) : { *oxbox_shot.o(.bss .bss.* COMMON) *third_party/zlib/deflate.o(.bss .bss.* COMMON)
+                           *third_party/zlib/trees.o(.bss .bss.* COMMON) }
+  __oxshot_end = .;
   /DISCARD/ : { *(.comment) *(.note*) *(.eh_frame*) *(.gnu*) }
 }
 /* the overlay's .bss parts oxbox_entry zeroes (ovl.ld defines those it has) */

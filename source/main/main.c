@@ -1248,8 +1248,9 @@ void set_window_camera_values(
 }
 
 #if defined(OXBOX_SHOWCASE)
-/* oxbox (v1.239): a perf sweep screenshot's save, milliseconds the next main_update_time leaves out */
-static unsigned long main_screenshot_milliseconds;
+/* oxbox (v1.239): a screenshot's time (v1.240: screenshot_render's big ones), milliseconds the next main_update_time
+leaves out of the game's clock; the perf log (port/oxbox/oxbox_perf.c perf_frame) leaves it out of the frame's */
+unsigned long main_screenshot_milliseconds;
 #endif
 
 void main_present_frame(
@@ -1258,15 +1259,6 @@ void main_present_frame(
 	struct file_reference reference;
 	char path[512];
 
-#if defined(OXBOX_SHOWCASE)
-	{
-		/* oxbox (v1.230): Black in a perf sweep's run: this frame saved before it's shown (port/linux/game/showcase.c);
-		v1.239: the save's time kept out of the game's clock (main_update_time) */
-		unsigned long showcase_screenshot_frame(void);
-
-		main_screenshot_milliseconds += showcase_screenshot_frame();
-	}
-#endif
 	render_frame_present(NULL, main_globals.movie);
 	if (global_screenshot_count.count <= 0 && main_globals.movie)
 	{
@@ -3049,6 +3041,15 @@ static void main_reset_map_private(
 static void screenshot_render(
 	struct render_window *windows)
 {
+#if defined(OXBOX_SHOWCASE)
+	/* oxbox (v1.240): Black in a perf sweep's run or the showcase screensaver (port/linux/game/showcase.c): the view
+	as 3 x 3 tiles (render_frame's, as below) into a PNG, a tile at a time (port/oxbox/oxbox_shot.c): this one's
+	picture, all in memory, wouldn't fit. Its time isn't the game's (main_update_time) */
+	unsigned long showcase_screenshot_taken(struct render_window *windows);
+
+	main_screenshot_milliseconds += showcase_screenshot_taken(windows);
+	global_screenshot_count.count = 0;
+#else
 	char path[512];
 	struct file_reference reference;
 	point2d screenshot_page_index;
@@ -3127,6 +3128,7 @@ static void screenshot_render(
 	}
 
 	global_screenshot_count.count = 0;
+#endif
 	return;
 }
 
