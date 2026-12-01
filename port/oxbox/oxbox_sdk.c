@@ -815,6 +815,26 @@ void oxbox_boot_frame(int game_map)
 
 	oxbox_boot_heartbeat++;
 	oxbox_bink_unload_due(now);
+#if defined(OXBOX_TEST_EAT_FREE_KB)
+	/* lab: free memory taken down to OXBOX_TEST_EAT_FREE_KB once, 5 s after the boot's release, and kept (release 8's
+	download freeze: Llama's 64 MB console had ~120-360 KB free in ONLINE PLAY when a map download began) */
+	{
+		static unsigned long eat_at;
+
+		if (oxbox_boot_done && !eat_at)
+			eat_at = now | 1;
+		if (eat_at > 2 && now - eat_at >= 5000)
+		{
+			void *(__stdcall *allocate)(unsigned long) = (void *(__stdcall *)(unsigned long))oxbox_kernel_export(165);
+			unsigned long pieces = 0;
+
+			while (free_kb() > OXBOX_TEST_EAT_FREE_KB && allocate && allocate(4096))
+				pieces++;
+			platform_log("lab: took %lu KB: %lu KB free", pieces * 4, free_kb());
+			eat_at = 2;
+		}
+	}
+#endif
 	if (oxbox_boot_done)
 		return;
 	if (!oxbox_boot_first_frame)
@@ -1029,12 +1049,16 @@ static void oxbox_masters_frame(int menus)
 	int p2p_lobby_browsing(void);
 	int hmp_online_list_shown(void);
 	void hmp_online_browse_idle(void);
+	short game_connection(void);
 	extern int oxbox_online;
 	unsigned long now = GetTickCount();
 	int wanted;
 
 	hmp_online_browse_idle();
-	wanted = menus && oxbox_online && p2p_lobby_browsing() && hmp_online_list_shown();
+	/* (not once a game is joined or hosted: the list may still be drawn under the join's box, and OXUPD's ~200 KB
+	and its lists' tables were what a joining console's map download and a host's lobby went without: release 8 on
+	Llama's console stopped dead, the masters still fetching) */
+	wanted = menus && oxbox_online && p2p_lobby_browsing() && hmp_online_list_shown() && !game_connection();
 
 	if (!oxbox_masters.loaded)
 	{

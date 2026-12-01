@@ -196,6 +196,11 @@ static u32 host_rtt(void) { return 0; }   /* (the client's own measure: its conn
 #define PIECE 4096                          /* the host reads and sends a block in pieces this size (memory per connection) */
 #define PEND 6                              /* connections the host is waiting on to say what they want */
 #define HOST_BUDGET 48                      /* sends per worker pass per connection (a block is a header, 4 pieces, a CRC) */
+#define HOST_MEMORY_LEAST_KB 192            /* no new piece sent while the console has less free than this: lwIP takes no
+                                               notice of a send buffer's size (oxbox_lwip_ws.c), so each connection to an
+                                               internet play client could hold ~35 KB of network memory in its two
+                                               loopback ends; six held a console hosting two downloads to its last
+                                               (release 8, Llama's logs 2026-12-01) */
 #define FLUSH_BLOCKS 256                    /* flush the partial map to disk every 4 MB */
 #define STALL_MS 10000                      /* no progress for this long: drop the transfer (Halo gives up on a silent peer at 15 s) */
 #define BEAT_MS 5000                        /* progress line in the log while a transfer runs */
@@ -785,6 +790,8 @@ static int st_send(struct slot *c, struct hst *t, u32 now) {
     for (k = 0; k < HOST_BUDGET; k++) {
         int want;
         if (t->bpos >= t->blen) {
+            extern unsigned long oxbox_free_kb(void);
+            if (oxbox_free_kb() < HOST_MEMORY_LEAST_KB) break;
             r = st_fill(c, t);
             if (r < 0) return -2;
             if (!r) break;
@@ -878,7 +885,7 @@ static void next_maps(const char *host_map) {
         for (j = 0; j < g_next.count && ieq(g_next.keys[j], key); j++) ;
         if (j == g_next.count) scpy(g_next.keys[g_next.count++], key);
     }
-    if (g_next.count) lg("host: %s may switch to %d level%s: map sharing sends them ahead to consoles that ask", host_map,
+    if (g_next.count) lg("host: %s may switch to %d level%s: sent ahead to consoles that ask", host_map,
         g_next.count, g_next.count == 1 ? "" : "s");
 }
 static int next_map(const char *key) {
@@ -1934,7 +1941,7 @@ static void cl_reply(u32 now) {
             cl_give_up(now, 0, "the host's is another build", 0); return;
         }
         if (g_cl.upgrade && ((stock->name[0] && !shared_here(stock, 1)) || !pack->name[0] || !shared_here(pack, 0))) {
-            lg("client: the host's %s draws on %s.shared (%x), not here in that version: keeping the full-size copy", g_cl.key,
+            lg("client: the host's %s draws on %s.shared (%x), not here: keeping the full-size copy", g_cl.key,
                pack->name[0] ? pack->name : stock->name, pack->name[0] ? pack->chk : stock->chk);
             cl_close(); g_cl.state = CL_OK; g_status_on = 0; return;
         }
@@ -2418,7 +2425,7 @@ static void machines_tick(u32 now) {
            failed (the damaged disc error) */
         if (c->state == 2 && !c->orphan && c->machine < 0 && c->addr && (m = machine_by_address(c->addr)) >= 0) {
             c->machine = m;
-            lg("host: the console downloading the map is machine #%d (it asked before it had joined)", m);
+            lg("host: the downloading console is machine #%d (asked before joining)", m);
         }
         /* (sending, or all sent but not all received yet: the console hangs up once it has the map. Taken for done at
            the last byte sent, its held player was let in with seconds of the map still on the way, and the console,
@@ -2571,7 +2578,7 @@ static void upgrade_check(struct network_game_client *client, const char *map) {
     g_cl.upgrade = 1;
     g_cl.state = CL_START;
     g_dl_root = hmp_root_c(i);
-    lg("client: this console's %s is full size, with a pack's shared file beside it: asking the host for its small copy", map);
+    lg("client: %s is full size, its pack's shared file here: asking the host for the small copy", map);
 }
 
 /* a game left: the copies map sharing chose for it (an older version from a host, say) give way to the newer ones
