@@ -354,6 +354,10 @@ static void hud_show_action_response(
 	short respawn_failure = players_get_respawn_failure();
 	short item_name_index;
 
+	/* port (v1.251): a dead network co-op player gets the campaign's "Waiting to respawn..." (coop_spectate.c) */
+	if (player->unit_index == NONE && coop_spectating())
+		respawn_failure = coop_spectate_respawn_failure(render.local_player_index);
+
 	if (respawn_failure != _player_respawn_failure_none &&
 		player->unit_index == NONE)
 	{

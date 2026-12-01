@@ -42,6 +42,7 @@ address (lwIP's, in the builds with OXBOX_NET_LWIP). Changes are logged (oxbox_l
 #include "text/draw_string.h"
 #include "text/text_group.h"
 #include "hmp.h"
+#include "network_coop.h"
 #include "oxbox_net_status.h"
 
 void platform_log(char const *format, ...);
@@ -103,8 +104,8 @@ start), and its name for the log */
 static char const *const net_status_messages[NUMBER_OF_NET_STATUS_MESSAGES] =
 {
 	"",
-	"No network connection.\r\nOther Xboxes' games\r\ncan't show up: check\r\nthe network cable.",
-	"No network connection.\r\nOnline games can't\r\nshow up: check the\r\nnetwork cable.",
+	"Check network\r\nconnection.",
+	"Check network\r\nconnection.",
 	"Connecting to the\r\nnetwork...",
 	"No router answered, so\r\nthis Xbox can't reach\r\nthe internet.",
 	"Connecting to the\r\nonline servers...",
@@ -146,7 +147,8 @@ static boolean usable(short status)
 /* a system link game this console hosts for others, under way: its players are told on the HUD */
 static boolean hosting_system_link_game(void)
 {
-	if (!game_engine || !global_network_game_server_get() || network_game_is_splitscreen_local())
+	/* (and a network co-op game's host: a campaign map has no game engine) */
+	if ((!game_engine && !network_coop_active()) || !global_network_game_server_get() || network_game_is_splitscreen_local())
 		return FALSE;
 #if defined(OXBOX_SHOWCASE)
 	if (showcase_active())
@@ -174,7 +176,7 @@ static void net_status_changed(short was, short status)
 	platform_log("net status: %s (was %s)", net_status_names[status], net_status_names[was]);
 	if (linked != was_linked && hosting_system_link_game())
 	{
-		hud_message(linked ? L"Network connected" : L"Network connection lost: other Xboxes can't reach this game");
+		hud_message(linked ? L"Network connected" : L"Network connection lost");
 	}
 	if (usable(status) && !usable(was))
 	{

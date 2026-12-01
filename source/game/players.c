@@ -3535,7 +3535,7 @@ static void players_coop_show_host_wait(
 		if (*time != 0 && game_time_get() - *time < COOP_HOST_WAIT_MESSAGE_TICKS)
 			continue;
 		*time = game_time_get();
-		hud_print_message(local_player_index, L"Waiting for the host to cross");
+		hud_print_message(local_player_index, L"Waiting for host");
 	}
 }
 
