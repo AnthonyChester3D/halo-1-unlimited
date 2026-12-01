@@ -798,11 +798,12 @@ static int listed_rows(int known_count, void **known)
 		else
 			row_name(row->game_name, NUMBEROF(row->game_name), game->failed ? "(failed) " : "", game->name);
 #if defined(OXBOX_CROSSPLAY)
-		/* (v1.224: a PC game on a map the library has: "[GET] ", how far its download is; got: joined) */
+		/* (v1.224: a PC game on a map the library has: "[GET] ", how far its download is; got: joined. v1.254: an Xbox
+		game's folder map too (H1U servers, consoles): the library's GitHub copy, not the host's slow upload) */
 		{
 			extern int (*oxbox_library_row)(unsigned char const *, char const *, unsigned short *, int);
 
-			if (!game->on_xbox && oxbox_library_row &&
+			if ((!game->on_xbox || game->map[0] == '+') && oxbox_library_row &&
 				oxbox_library_row(game->identifier, game->map, (unsigned short *)row->game_name, NUMBEROF(row->game_name)) == 2)
 				library_row = row;
 		}
@@ -1228,7 +1229,8 @@ boolean oxbox_online_row_join(void const *server)
 	{
 		extern int (*oxbox_library_join)(char const *map, unsigned char const *identifier);
 
-		if (!memcmp(game->identifier, row->identifier, sizeof(row->identifier)) && !game->on_xbox && oxbox_library_join &&
+		if (!memcmp(game->identifier, row->identifier, sizeof(row->identifier)) &&
+			(!game->on_xbox || game->map[0] == '+') && oxbox_library_join &&
 			oxbox_library_join(game->map, row->identifier))
 			return TRUE;
 	}

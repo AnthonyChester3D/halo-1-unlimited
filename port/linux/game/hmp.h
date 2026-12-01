@@ -246,4 +246,7 @@ void hmp_log(char const *format, ...);
 /* hands work to the background thread (TRUE = it runs) */
 boolean hmp_worker_running(void);
 
+/* (v1.253) hmp_share.c: the visits (maps\~visit, hosts' other builds for one game) deleted; 1 if there were any */
+int hmp_share_visits_clear(void);
+
 #endif
