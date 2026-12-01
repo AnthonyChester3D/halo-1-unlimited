@@ -3150,6 +3150,22 @@ static void multiplayer_game_directions(
 		}
 	}
 
+#if defined(HALO_XBOX_TARGET)
+	/* oxbox: not while the countdown bar shows this console's download ("Game ready in:" on its left, "Downloading X"
+	on its right: hmp_share.c) or map sharing's other lines, as Halo leaves them out while its countdown runs: all
+	three were drawn over each other in a team game's lobby (Llama, release 8) */
+	{
+		extern long hmp_share_download_eta(void);
+		extern boolean map_share_status_showing(void);
+
+		if (hmp_share_download_eta() >= 0 || map_share_status_showing())
+		{
+			widget->visible = FALSE;
+			return;
+		}
+	}
+#endif
+
 	if (game &&
 		game->variant.universal_variant.teams == TRUE &&
 		network_game_client_get_seconds_to_game_start(global_network_game_client_get()) < 0)
