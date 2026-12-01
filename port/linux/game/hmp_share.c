@@ -1797,7 +1797,7 @@ static void cl_connect(u32 now) {
             if (have != 0xffffffff && use >= CHUNK) {
                 q.resume_size = rs.size; q.resume_chk = rs.chk; q.resume_offset = use - use % CHUNK;
                 if (fresh) lg("client: %u bytes of an earlier download are here; asking to resume", q.resume_offset);
-                else lg("client: %u bytes of an earlier download are here (%u of them flushed to disk); asking to resume",
+                else lg("client: %u bytes of an earlier download here (%u on disk); asking to resume",
                         have, q.resume_offset);
             }
         }
@@ -1888,7 +1888,7 @@ static void cl_reply(u32 now) {
     }
     if (g_cl.r.magic == REP_MAGIC && g_cl.r.status == REP_UNAVAILABLE && g_cl.r.streams == WHY_CHECKING && g_cl.notyet < 60) {
         g_cl.notyet++;                                /* the host's copy is still loading on the host (up to 5 minutes) */
-        if (g_cl.notyet == 1) lg("client: the host is checking %s (loading its own copy) before it sends it; asking every 5 s", g_cl.key);
+        if (g_cl.notyet == 1) lg("client: the host is checking %s before it sends it; asking every 5 s", g_cl.key);
         status("Map: the host is checking it", -1, 0);
         cl_close();
         g_cl.state = CL_WAIT; g_cl.retry_at = now + 5000;
@@ -1941,12 +1941,12 @@ static void cl_reply(u32 now) {
             cl_give_up(now, 0, "the host's is another build", 0); return;
         }
         if (g_cl.upgrade && ((stock->name[0] && !shared_here(stock, 1)) || !pack->name[0] || !shared_here(pack, 0))) {
-            lg("client: the host's %s draws on %s.shared (%x), not here: keeping the full-size copy", g_cl.key,
+            lg("client: the host's %s needs %s.shared (%x), not here: full-size copy kept", g_cl.key,
                pack->name[0] ? pack->name : stock->name, pack->name[0] ? pack->chk : stock->chk);
             cl_close(); g_cl.state = CL_OK; g_status_on = 0; return;
         }
         if (stock->name[0] && !shared_here(stock, 1)) {
-            lg("client: %s draws on %s.shared (%x), which this console hasn't: nothing can send it; run the installer", g_cl.key, stock->name, stock->chk);
+            lg("client: %s needs %s.shared (%x), not here and not sendable: run the installer", g_cl.key, stock->name, stock->chk);
             cl_close();
             g_cl.state = CL_NOSTOCK;
             cl_nostock_text();

@@ -1848,7 +1848,7 @@ void saved_game_files_delete_all_custom_profiles(
 {
 #if defined(HALO_XBOX_TARGET)
 	/* oxbox: the saves are retail Halo's (its title ID): a script never deletes every one of them */
-	error(_error_silent, "saved_game_files_delete_all_custom_profiles: not on this build (the saves are retail Halo's)");
+	error(_error_silent, "saved_game_files_delete_all_custom_profiles: not on this build");
 	if (1)
 		return;
 #endif

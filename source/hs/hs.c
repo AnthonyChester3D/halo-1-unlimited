@@ -15761,7 +15761,7 @@ boolean hs_scenario_postprocess(
 	if (scenario->hs_globals.count<0 ||
 		scenario->hs_globals.count>MAXIMUM_HS_GLOBALS-hs_external_global_count)
 	{
-		error(_error_silent, "the scenario has %ld script globals, more than the %d there is room for; its scripts won't run",
+		error(_error_silent, "the scenario has %ld script globals, over the %d there's room for: its scripts won't run",
 			scenario->hs_globals.count,
 			MAXIMUM_HS_GLOBALS-hs_external_global_count);
 		hs_scenario_scripts_disable(scenario);

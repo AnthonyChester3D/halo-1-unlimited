@@ -1069,7 +1069,7 @@ static boolean crossplay_settings_to_xbox(struct network_game *game)
 	if (machine_count < 0 || machine_count > HALO_PORT_MAXIMUM_NETWORK_MACHINES ||
 		player_count < 0 || player_count > HALO_PORT_MAXIMUM_NETWORK_PLAYERS)
 	{
-		network_event("crossplay experiment: the PC game has %d machines and %d players: more than the Xbox's %d",
+		network_event("crossplay: the PC game has %d machines and %d players: over the Xbox's %d",
 			machine_count, player_count, HALO_PORT_MAXIMUM_NETWORK_PLAYERS);
 		return FALSE;
 	}
@@ -1081,7 +1081,7 @@ static boolean crossplay_settings_to_xbox(struct network_game *game)
 		if (as_player->machine_index >= HALO_PORT_MAXIMUM_NETWORK_MACHINES ||
 			as_player->player_list_index >= HALO_PORT_MAXIMUM_NETWORK_PLAYERS)
 		{
-			network_event("crossplay experiment: a PC player's machine or list index (%d, %d) is past the Xbox's %d",
+			network_event("crossplay: a PC player's machine or list index (%d, %d) past the Xbox's %d",
 				as_player->machine_index, as_player->player_list_index, HALO_PORT_MAXIMUM_NETWORK_PLAYERS);
 			return FALSE;
 		}

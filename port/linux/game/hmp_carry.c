@@ -170,7 +170,7 @@ static void carry_record_player(struct carry_player *p, struct unit_datum *unit,
 		p->vehicle_body = vehicle->object.body_vitality;
 		p->vehicle_shield = vehicle->object.shield_vitality;
 	}
-	platform_log("hmp carry: player (console %d, controller %d) recorded: %d weapons (number %d in hand), %s%s",
+	platform_log("hmp carry: player (console %d, controller %d): %d weapons (%d in hand), %s%s",
 		(int)machine_index, (int)controller_index, (int)p->weapon_count, (int)p->in_hand, p->vehicle[0] ? "in " : "on foot",
 		p->vehicle);
 }

@@ -1422,7 +1422,7 @@ static int oxbox_shared_cache_drive(unsigned long size)
 	if (GetFileAttributesExA("q:\\cache006.map", GetFileExInfoStandard, &existing))
 		room += existing.nFileSizeLow;
 	ready = room >= size;
-	platform_log("shared: cache drive %c: (partition %d) is the second cache drive%s: %lu MB free for cache006.map%s",
+	platform_log("shared: second cache drive %c: (partition %d)%s: %lu MB free for cache006.map%s",
 		"XYZ"[drive], 3 + drive, claimed ? " (taken now, wiped)" : "", (unsigned long)(room >> 20),
 		ready ? "" : " (too little: not used)");
 	return ready;

@@ -2096,7 +2096,7 @@ static void bots_learned_load(
 	bots_route.learned_dirty = FALSE;
 	bots_route.trained_saved = bots_route.trained_ticks;
 	if ((baked || learned) && bots_log_enabled())
-		bots_log("bots: %s: %ld links known from the map's bots.txt, %ld learned in earlier games, %d ladders",
+		bots_log("bots: %s: %ld links from bots.txt, %ld learned before, %d ladders",
 			bots_route.map, baked, learned, (int)bots_route.ladder_count);
 }
 
@@ -2138,10 +2138,10 @@ static void bots_learned_save(
 	if (!(text = (char *)malloc(BOTS_LEARNED_FILE_MAXIMUM)))
 		return;
 	length = halo_linux_snprintf(text, BOTS_LEARNED_FILE_MAXIMUM,
-		"# What the bots learned on %s (bots.c); deleting this file forgets it.\r\n"
-		"# node <x y z>: a waypoint (the map's spawns, weapons, flags and bot nodes)\r\n"
-		"# link <from x y z> <to x y z>: g walked, b unusable, j gap jump, J failed jump, c straight, v vehicles that don't fit\r\n"
-		"# ladder <foot x y z> <top x y z> <facing i j>: climbed facing it till the feet pass the top\r\n"
+		"# What the bots learned on %s; deleting this file forgets it.\r\n"
+		"# node <x y z>: a waypoint\r\n"
+		"# link <from> <to>: g walked, b unusable, j gap jump, J failed jump, c straight, v too narrow for vehicles\r\n"
+		"# ladder <foot> <top> <facing i j>\r\n"
 		"# trained <bot-seconds> <games> <facts learned>\r\n"
 		"trained %ld %ld %ld\r\n",
 		bots_route.map, bots_route.trained_ticks / BOTS_TICKS_PER_SECOND, bots_route.trained_games,
@@ -3299,7 +3299,7 @@ static void bots_stuck_log_write(
 	short count;
 
 	length = halo_linux_snprintf(text, sizeof(text),
-		"Spots where bots gave up and turned elsewhere, most first (2 world units apart; a unit is about 3 m).\r\n\r\n"
+		"Where bots gave up and turned elsewhere, most first (2 world units, ~6 m, apart).\r\n\r\n"
 		"map                              times    spot (x y z)                heading for (x y z)\r\n");
 	csmemset(written, 0, sizeof(written));
 	for (count = 0; count < bots_route.stuck_spot_count; count++)

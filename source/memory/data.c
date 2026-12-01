@@ -686,8 +686,7 @@ static boolean data_usable(
 	}
 	if (reported_count < (long)NUMBEROF(reported))
 		reported[reported_count++] = data;
-	platform_log("data: %.32s gives out no datum: signature %08lx, %s, next identifier %04x, count %d of %d "
-		"(asked from %p)",
+	platform_log("data: %.32s gave no datum: signature %08lx, %s, next %04x, count %d of %d (from %p)",
 		data->signature == 'd@t@' ? data->name : "(not an array)", (unsigned long)data->signature,
 		data->valid ? "valid" : "not valid", (unsigned short)data->next_identifier, data->count,
 		data->maximum_count, caller);

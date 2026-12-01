@@ -2303,7 +2303,7 @@ void network_objects_host_tick(
 				short slot, carried = 0;
 
 				for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++) carried += unit->unit.weapon_object_indices[slot] != NONE;
-				platform_log("netobj: host:   unit %08lx %s player %ld, %d weapons (first %08lx), %s%s, sent to all at %ld (now %ld)",
+				platform_log("netobj: host:   unit %08lx %s player %ld, %d weapons (first %08lx), %s%s, sent at %ld (now %ld)",
 					units.index, TEST_FLAG(_object_mask_vehicle, unit->object.type) ? "vehicle" : "biped",
 					(long)unit->unit.player_index, carried, unit->unit.weapon_object_indices[0],
 					distributed_object_networked(units.index) ? "networked" : "NOT networked",
@@ -2618,7 +2618,7 @@ static void distributed_client_create(
 			return;
 		}
 		/* something else in its place: gone */
-		OBJECTS_DIAGNOSTIC(("netobj: host object %08lx (definition %08lx): %08lx (definition %08lx, %s) in its place, deleted",
+		OBJECTS_DIAGNOSTIC(("netobj: host object %08lx (def %08lx): %08lx (def %08lx, %s) in its place, deleted",
 			change->object_index, change->definition_index, existing_index,
 			existing ? existing->definition_index : NONE,
 			objects_client_has[absolute_index] == existing_index ? "the host's" : "this machine's"));
@@ -3282,7 +3282,7 @@ static void distributed_client_apply_inventory(
 		objects_client_inventory_counts.not_here++;
 		if (objects_client_inventory_counts.refusals_logged++ < 12)
 		{
-			platform_log("netobj: host's inventory of unit %08lx not taken: at its place here %08lx (type %d), the host's there %08lx; %s",
+			platform_log("netobj: host inventory of %08lx not taken: here %08lx (type %d), host's %08lx; %s",
 				inventory->unit_index, header ? (((long)header->identifier << 16) | absolute) : NONE,
 				header ? header->type : NONE, in_range ? objects_client_has[absolute] : NONE,
 				objects_client_synchronized ? "synchronized" : "not synchronized");
@@ -3348,7 +3348,7 @@ static void distributed_client_apply_inventory(
 					char pool[64];
 
 					objects_diagnostic_pool(pool);
-					OBJECTS_DIAGNOSTIC(("netobj: own unit %08lx still waits for weapon %08lx (here at its place: %08lx, the host's: %08lx; %s; %s)",
+					OBJECTS_DIAGNOSTIC(("netobj: own unit %08lx waits for weapon %08lx (here %08lx, host's %08lx; %s; %s)",
 						inventory->unit_index, wanted_index,
 						absolute >= 0 && absolute < MAXIMUM_TRACKED_OBJECTS && object_try_and_get(wanted_index) ? wanted_index : NONE,
 						absolute >= 0 && absolute < MAXIMUM_TRACKED_OBJECTS ? objects_client_has[absolute] : NONE,
@@ -3900,16 +3900,16 @@ void network_objects_client_tick(
 				}
 				else if ((game_time_get() - empty_since[local_player_index]) % (30 * TICKS_PER_SECOND) == 3 * TICKS_PER_SECOND)
 				{
-					OBJECTS_DIAGNOSTIC(("netobj: own unit %08lx (local player %d, tick %ld) has no weapons at all; host's inventories of own units taken so far: %ld",
+					OBJECTS_DIAGNOSTIC(("netobj: own unit %08lx (player %d, tick %ld): no weapons; own inventories taken %ld",
 						unit_index, local_player_index, game_time_get(), objects_client_own_inventories_received));
-					OBJECTS_DIAGNOSTIC(("netobj:   inventories this game: %ld messages, %ld entries, %ld taken, %ld of units not here, %ld of dead ones; own unit here %s, host's at its place %08lx",
+					OBJECTS_DIAGNOSTIC(("netobj:   inventories: %ld messages, %ld entries, %ld taken, %ld absent, %ld dead; own unit %s, host's %08lx",
 						objects_client_inventory_counts.messages, objects_client_inventory_counts.entries,
 						objects_client_inventory_counts.taken, objects_client_inventory_counts.not_here,
 						objects_client_inventory_counts.dead, network_objects_client_has(unit_index) ? "the host's" : "NOT the host's",
 						objects_client_has[DATUM_INDEX_TO_ABSOLUTE_INDEX(unit_index)]));
 					{
 						long *u = objects_client_inventory_counts.last_units;
-						OBJECTS_DIAGNOSTIC(("netobj:   latest inventories were of units %08lx %08lx %08lx %08lx %08lx %08lx %08lx %08lx; own unit's player %ld (local %d)",
+						OBJECTS_DIAGNOSTIC(("netobj:   last inventories: %08lx %08lx %08lx %08lx %08lx %08lx %08lx %08lx; player %ld (local %d)",
 							u[0], u[1], u[2], u[3], u[4], u[5], u[6], u[7], (long)unit->unit.player_index,
 							unit->unit.player_index != NONE && distributed_player_is_local(unit->unit.player_index)));
 					}
@@ -3932,7 +3932,7 @@ void network_objects_client_tick(
 				char text[512];
 
 				unit_oxbox_weapon_diagnostic(unit_index, text, sizeof(text));
-				OBJECTS_DIAGNOSTIC(("netobj: own unit %08lx (local player %d, tick %ld) carries weapons, none in hand: %s; player control's %08lx; game engine %d",
+				OBJECTS_DIAGNOSTIC(("netobj: own unit %08lx (player %d, tick %ld): none in hand: %s; control %08lx; engine %d",
 					unit_index, local_player_index, game_time_get(), text,
 					player_control_get_desired_weapon(local_player_index, unit_index),
 					game_engine_get_variant() ? (int)game_engine_get_variant()->game_engine_index : -1));

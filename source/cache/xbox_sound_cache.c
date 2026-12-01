@@ -918,7 +918,7 @@ void oxbox_sound_data_check(
 		void platform_log(char const *format, ...);
 		char const *cache_files_loaded_map_name(void);
 
-		platform_log("sound: %s (%s) in %s isn't sound: %ld%% of its blocks can't be (a broken map: check_maps.py)",
+		platform_log("sound: %s (%s) in %s isn't sound: %ld%% of its blocks can't be",
 			tag_get_name(sound->cache_tag_index), sound->name, cache_files_loaded_map_name(),
 			bad[1] * 100 / MAX(blocks[1], 1));
 	}
