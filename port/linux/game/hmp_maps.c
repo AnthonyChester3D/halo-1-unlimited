@@ -175,7 +175,9 @@ static struct
 	wchar_t key_name[32];
 } hmp_maps_globals;
 
-static char const *const maps_roots[2] = { "d:\\maps\\", "T:\\maps\\" };
+/* (v1.253) the second root is a visit: a host's other build for one game, deleted when the game is left and at boot
+(hmp_share.c hmp_share_visits_clear); it was T:\maps, kept for good */
+static char const *const maps_roots[2] = { "d:\\maps\\", "d:\\maps\\~visit\\" };
 
 /* the stock levels' names, in the list's stock order (the Xbox's 13; event_handler_functions' multiplayer_levels) */
 static char const *const default_stock_levels[HMP_STOCK_LEVELS] =
@@ -757,7 +759,7 @@ static int map_compare(struct hmp_map const *a, struct hmp_map const *b)
 static long count_root(short root)
 {
 	struct _WIN32_FIND_DATAA *find = &hmp_maps_globals.find[0], *inner = &hmp_maps_globals.find[2];
-	HANDLE handle = FindFirstFileA(root ? "T:\\maps\\*.*" : "d:\\maps\\*.*", find), handle2;
+	HANDLE handle = FindFirstFileA(root ? "d:\\maps\\~visit\\*.*" : "d:\\maps\\*.*", find), handle2;
 	long n = 0;
 	if (handle == INVALID_FILE) return 0;
 	do
@@ -778,7 +780,7 @@ static long count_root(short root)
 static void scan_root(short root, long maximum)
 {
 	struct _WIN32_FIND_DATAA *find = &hmp_maps_globals.find[0], *inner = &hmp_maps_globals.find[2];
-	HANDLE handle = FindFirstFileA(root ? "T:\\maps\\*.*" : "d:\\maps\\*.*", find), handle2;
+	HANDLE handle = FindFirstFileA(root ? "d:\\maps\\~visit\\*.*" : "d:\\maps\\*.*", find), handle2;
 	long i, first;
 	boolean series;
 	if (handle == INVALID_FILE) return;
@@ -799,7 +801,8 @@ static void scan_root(short root, long maximum)
 		}
 #endif
 #endif
-		if (!is_folder(find) || strlen(name) > MAXIMUM_FOLDER_NAME || hmp_maps_globals.map_count >= maximum) continue;
+		if (!is_folder(find) || strlen(name) > MAXIMUM_FOLDER_NAME || hmp_maps_globals.map_count >= maximum ||
+			name[0] == '~') continue;
 		if (add_folder(root, name, NULL)) continue;
 		first = hmp_maps_globals.map_count;          /* no .map: a pack */
 		series = FALSE;
@@ -1394,7 +1397,14 @@ void hmp_maps_scan(void)
 	struct hmp_map *old_maps = hmp_maps_globals.maps;
 	char *old_names = hmp_maps_globals.names;
 	unsigned long start = GetTickCount(), listed = 0;
+	static boolean visits_cleared;
 #if defined(HALO_XBOX_TARGET)
+	/* (v1.253: last session's visits, left by a power cut or a crash, go before the first scan) */
+	if (!visits_cleared)
+	{
+		visits_cleared = TRUE;
+		hmp_share_visits_clear();
+	}
 	extern char const *volatile oxbox_boot_step, *volatile oxbox_boot_detail;   /* (the boot's watch: oxbox_sdk.c) */
 	char const *step_before = oxbox_boot_step;
 
@@ -1508,7 +1518,7 @@ void hmp_maps_scan(void)
 	for (i = 0; i < HMP_STOCK_LEVELS; i++) hmp_stats_seen(hmp_maps_stock_name(i));
 	for (i = 0; i < hmp_maps_globals.map_count; i++) hmp_stats_seen(MAP_KEY(i));
 	MEMORY_STEP("scan: stats");
-	hmp_log("maps: %d folder maps (%d in T:\\maps, %d in both), %d KB of names, in %d ms (folders %d ms, %d headers read)",
+	hmp_log("maps: %d folder maps (%d visiting, %d in both), %d KB of names, in %d ms (folders %d ms, %d headers read)",
 		hmp_maps_globals.map_count, hmp_maps_globals.scan_t, hmp_maps_globals.scan_both,
 		(hmp_maps_globals.names_capacity + 1023) / 1024, GetTickCount() - start, listed, misses);
 #if defined(HALO_XBOX_TARGET)
@@ -2470,7 +2480,7 @@ long hmp_campaigns_count(void)
 			char path[96], *p;
 			long n = key_prefix(key) - 2;
 			ascii_wide(menu->campaign_name[c], 40, key + 1, n);
-			p = scpy(path, hmp_maps_globals.maps[i].root & 1 ? "T:\\campaigns\\" : "d:\\campaigns\\");
+			p = scpy(path, "d:\\campaigns\\");
 			memcpy(p, key + 1, n);
 			scpy(p + n, "\\campaign.txt");
 			campaign_name_target = menu->campaign_name[c];

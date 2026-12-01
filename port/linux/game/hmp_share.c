@@ -255,8 +255,8 @@ static char g_p1[128], g_p2[128], g_p3[128];
 
 /* The maps folders: the game's (d:\maps) and T:\maps (E:\TDATA\4c4a4855\maps: the game's own storage on the hard drive),
    where downloads go when the game's can't be written (a disc). Test build 19. */
-static const char *const k_root[2] = { "d:\\maps\\", "T:\\maps\\" };
-static const char *const k_root_name[2] = { "maps", "T:\\maps" };   /* (for the log) */
+static const char *const k_root[2] = { "d:\\maps\\", "d:\\maps\\~visit\\" };   /* (v1.253: a visit, not T:\maps) */
+static const char *const k_root_name[2] = { "maps", "maps\\~visit" };   /* (for the log) */
 static int g_dl_root;                       /* where downloads go (decided at the first frame) */
 /* "<root><name>[suffix][\file]" (a pack's map: name = "pack/folder" -> "<root>pack\folder...") */
 static char *mpath(char *buf, int r, const char *name, const char *suffix, const char *file) {
@@ -552,7 +552,8 @@ static char *src_path(char *buf, int r, const char *folder, const char *file) {
 static u32 free_bytes(int r) {
     ULARGE_INTEGER avail, total, tfree;
     if (g_cfg_free_mb) return g_cfg_free_mb << 20;
-    if (!GetDiskFreeSpaceExA(r ? "T:\\" : "d:\\maps\\", &avail, &total, &tfree)) return 0xffffffff;   /* (can't tell: try) */
+    (void)r;
+    if (!GetDiskFreeSpaceExA("d:\\maps\\", &avail, &total, &tfree)) return 0xffffffff;   /* (can't tell: try) */
     return avail.HighPart ? 0xffffffff : avail.LowPart;
 }
 /* a map's folder: "folder" or "pack/folder", 30 characters at most */
@@ -1562,15 +1563,9 @@ static void cl_finish(u32 now) {
     had = MoveFileA(fin, old);                   /* an older copy (or a folder without a map) steps aside */
     if (!MoveFileA(tmp, fin)) { if (had) MoveFileA(old, fin); cl_give_up(now, 1, "couldn't move the map into place", 0); return; }
     if (had) {
+        /* (v1.253: replaced only by a newer version, so the old goes: no .hmp_prev kept) */
         keep_genres(old, fin);
-        if (!g_cl.upgrade && !g_cl.visiting && g_cl.r.map_version <= g_cl.mine) {
-            /* the versions don't say the host's is newer (none, or the same): the replaced copy is kept as
-               <folder>.hmp_prev (one per map; the map list skips it), in case it was the newer one */
-            char *prev = mpath(g_p2, g_dl_root, g_cl.key + 1, ".hmp_prev", 0);
-            rm_folder(prev);
-            if (MoveFileA(old, prev)) { kept = 1; lg("client: kept the replaced copy as %s.hmp_prev", g_cl.key + 1); }
-            else rm_folder(old);
-        } else rm_folder(old);
+        rm_folder(old);
     }
     g_shared_seen.t = 0;
     if (cache_files_forget_cached_map(g_cl.key)) lg("client: dropped the old build from Halo's map cache");
@@ -1920,8 +1915,10 @@ static void cl_reply(u32 now) {
     if (k >= 0 && !g_cl.visiting) {
         int other = !hmp_root_c(k);
         g_cl.mine = hmp_maps_version(k);
-        if (g_cl.r.map_version < g_cl.mine) {
-            if (other == 1 || g_writable) {
+        /* (v1.253: not newer than ours (an older version, or another build of the same): a visit, in maps\~visit,
+           gone when the game is left; only a newer version replaces ours) */
+        if (g_cl.r.map_version <= g_cl.mine && other == 1) {
+            if (g_writable) {
                 g_cl.visiting = 1;
                 lg("client: host's %s v%u older than ours (%u): for this game only, in %s",
                    g_cl.key, g_cl.r.map_version, g_cl.mine, k_root_name[other]);
@@ -1995,7 +1992,7 @@ static void cl_reply(u32 now) {
         else lg("client: downloading %u files, %u bytes%s", g_cl.r.nfiles, g_cl.total, over);
     }
     if (!g_cl.r.start) rm_folder(tmp_dir(g_p1));  /* not resuming: start clean */
-    if (g_dl_root) CreateDirectoryA("T:\\maps", 0);
+    if (g_dl_root) CreateDirectoryA("d:\\maps\\~visit", 0);
     if (pack_dir(g_p1, g_dl_root, g_cl.key + 1, 0)) CreateDirectoryA(g_p1, 0);   /* a pack's map: the pack's folder first */
     CreateDirectoryA(tmp_dir(g_p1), 0);
     memset(&g_job, 0, sizeof g_job);
@@ -2581,6 +2578,42 @@ static void upgrade_check(struct network_game_client *client, const char *map) {
     lg("client: %s is full size, its pack's shared file here: asking the host for the small copy", map);
 }
 
+/* (v1.253) the visits (maps\~visit: hosts' other builds, for one game each) deleted, folders and all, three deep
+(pack, map, files); 1 if there were any. At boot (hmp_maps_scan's first) and when a game is left */
+static void rm_tree(char *path, int depth) {
+    char pat[160];
+    HANDLE h;
+    int restarts = 0;
+    char *end = path + slen(path);
+    scpy(scpy(pat, path), "\\*.*");
+    h = FindFirstFileA(pat, g_fd);
+    if (h != INVALID_HANDLE) {
+        do {
+            char *nm = g_fd + 0x2c;
+            if (nm[0] == '.' && (!nm[1] || (nm[1] == '.' && !nm[2]))) continue;
+            if (end - path + 1 + slen(nm) >= 150) continue;
+            scpy(scpy(end, "\\"), nm);
+            if (*(u32 *)g_fd & 0x10) {
+                /* (the search starts again after a folder: the find data is shared; a folder that won't go stops it) */
+                if (depth > 0 && restarts++ < 64) { CloseHandle(h); rm_tree(path, depth - 1); *end = 0; h = FindFirstFileA(pat, g_fd); if (h == INVALID_HANDLE) break; }
+            } else DeleteFileA(path);
+            *end = 0;
+        } while (FindNextFileA(h, g_fd));
+        if (h != INVALID_HANDLE) CloseHandle(h);
+    }
+    *end = 0;
+    RemoveDirectoryA(path);
+}
+int hmp_share_visits_clear(void) {
+    char path[160];
+    DWORD a = GetFileAttributesA("d:\\maps\\~visit");
+    if (a == 0xffffffff) return 0;
+    scpy(path, "d:\\maps\\~visit");
+    rm_tree(path, 3);
+    lg("visits: maps\\~visit deleted");
+    return 1;
+}
+
 /* a game left: the copies map sharing chose for it (an older version from a host, say) give way to the newer ones
    again, out of Halo's map cache too, so the menus and this console's own games use the newer */
 static int g_in_session;
@@ -2590,9 +2623,9 @@ static void session_tick(int on) {
     if (on) { g_in_session = 1; return; }
     if (!g_in_session) return;
     g_in_session = 0;
-    if ((n = hmp_maps_unpin_all(unpinned)) != 0) {
+    if ((n = hmp_maps_unpin_all(unpinned)) != 0 | hmp_share_visits_clear()) {
         hmp_maps_scan();
-        lg("game left: %d map%s back to this console's newest copy", (int)n, n == 1 ? "" : "s");
+        lg("game left: %d map%s back to this console's own copy", (int)n, n == 1 ? "" : "s");
     }
 }
 
