@@ -348,6 +348,26 @@ static void map_hard_drive_letters(void)
 			targets[k] };
 		create_link(&link, &target);
 	}
+	/* (v1.252) each partition's size, for testers' hard drives (Send logs): E: is 4.9 GB on a stock drive; F:/G: only
+	on bigger ones */
+	{
+		static char const roots[3][4] = { "E:\\", "F:\\", "G:\\" };
+		unsigned long mb[3][2];
+
+		for (k = 0; k < 3; k++)
+		{
+			ULARGE_INTEGER avail, total, free_total;
+
+			mb[k][0] = mb[k][1] = 0;
+			if (GetDiskFreeSpaceExA(roots[k], &avail, &total, &free_total))
+			{
+				mb[k][0] = (unsigned long)(total.QuadPart >> 20);
+				mb[k][1] = (unsigned long)(free_total.QuadPart >> 20);
+			}
+		}
+		platform_log("disk: E: %lu MB (%lu free), F: %lu (%lu), G: %lu (%lu)", mb[0][0], mb[0][1], mb[1][0], mb[1][1],
+			mb[2][0], mb[2][1]);
+	}
 }
 
 /* whether the game is on the hard drive's E: (Partition1), where room is precious (map sharing's KEEP DOWNLOADS UNDER:
