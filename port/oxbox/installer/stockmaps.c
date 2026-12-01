@@ -2072,7 +2072,8 @@ static int build_stock(char const *halo, char const *building_path, char const *
 		{
 			reader_close(&r);
 			say_text(say, 1, "(%s.map: its header isn't the retail map's)", retail->name);
-			text_print(error, 256, "%s.map isn't the retail map this knows: nothing changed.", retail->name);
+			text_print(error, 256, "Your Halo's %s.map isn't the one from Halo's disc (changed or damaged). Nothing was changed. Copy it from the disc "
+				"again, then try again.", retail->name);
 			file_close(stock);
 		pool_abandon();
 			return 1;
@@ -2168,7 +2169,8 @@ static int build_stock(char const *halo, char const *building_path, char const *
 				small_abandon(&s);
 				delete_file(cache_path);
 			}
-			text_print(error, 256, "%s.map isn't the retail map this knows: nothing changed.", retail->name);
+			text_print(error, 256, "Your Halo's %s.map isn't the one from Halo's disc (changed or damaged). Nothing was changed. Copy it from the disc "
+				"again, then try again.", retail->name);
 			file_close(stock);
 		pool_abandon();
 			return 1;
@@ -2234,7 +2236,8 @@ bad_map:
 			small_abandon(&s);
 			delete_file(cache_path);
 		}
-		text_print(error, 256, "%s.map doesn't unpack: nothing changed.", retail->name);
+		text_print(error, 256, "Your Halo's %s.map is damaged: it doesn't unpack. Nothing was changed. Copy that map (or all of Halo) "
+			"from its disc again, then try again.", retail->name);
 		return 1;
 bad_tags:
 		file_close(stock);
@@ -2244,7 +2247,8 @@ bad_tags:
 			small_abandon(&s);
 			delete_file(cache_path);
 		}
-		text_print(error, 256, "%s.map's tags don't read: nothing changed.", retail->name);
+		text_print(error, 256, "Your Halo's %s.map is damaged: its tags don't read. Nothing was changed. Copy that map (or all of "
+			"Halo) from its disc again, then try again.", retail->name);
 		return 1;
 	}
 	memset(stock_header, 0, HEADER);
@@ -2437,7 +2441,8 @@ static int convert(char const *halo, stockmaps_say_t say, char *error)
 			if (size != retail_maps[k].raw_size)
 			{
 				say_text(say, 1, "(%s.map: size %lu)", retail_maps[k].name, (unsigned long)size);
-				text_print(error, 256, "%s.map isn't the retail map this knows: nothing changed.", retail_maps[k].name);
+				text_print(error, 256, "Your Halo's %s.map isn't the one from Halo's disc (changed or damaged). Nothing was changed. Copy it from the disc "
+				"again, then try again.", retail_maps[k].name);
 				return 1;
 			}
 		}

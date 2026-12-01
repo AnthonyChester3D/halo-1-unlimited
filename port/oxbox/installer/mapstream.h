@@ -12,6 +12,7 @@ stream) read and written a piece at a time, and a map's blocks (a bitmap's pixel
 #undef FAR /* (zlib's, and windows.h's own) */
 #include <windows.h>
 #include <xboxkrnl/xboxkrnl.h>
+#include "xiso.h" /* (installer 83: a Halo read from a disc image goes through its file calls) */
 #endif
 
 #define HEADER 2048u

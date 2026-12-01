@@ -47,6 +47,7 @@ NAS's; with an allow_unsigned line in it, the test packages there (not signed) a
 #include "stockmaps.h"
 #include "consolidate.h"
 #include "text.h"
+#include "xiso.h" /* (installer 83: a Halo kept as a disc image, read in place: its file calls) */
 
 #include "keys.h"
 #include "notices.h"
@@ -58,7 +59,7 @@ into the next program's memory) */
 #define TITLE "Halo 1 Unlimited installer"
 /* the installer's version: a package carrying a higher one can update it (tools/mkpackage.py reads it from the mark) */
 #ifndef INSTALLER_VERSION
-#define INSTALLER_VERSION 82
+#define INSTALLER_VERSION 83
 #endif
 __attribute__((used)) static struct
 {
@@ -1012,6 +1013,7 @@ struct halo
 	int opence, up_to_date;
 	struct stockmaps_look stock;      /* its 13 multiplayer maps: retail, or small ones drawing on stock.shared */
 	int unfinished;                   /* (Halo 1 Unlimited's own folder being built: BUILDING_MARK in it) */
+	int iso;                          /* (installer 83) a disc image read in place (xiso.c): read only, never changed */
 	char note[40];
 	char detail[2][SCREEN_COLUMNS + 1];
 };
@@ -1452,11 +1454,46 @@ static int halo_in(char const *folder, int *has_main)
 }
 
 /* folder, if it has a Halo XBE in it (as default.xbe, or default_retail.xbe alone); 1 if it has a default.xbe */
+static int add_halo(char const *folder);
+
+/* (installer 83) a disc image's name: Halo kept as an .iso, usually with a launcher (an "attacher" default.xbe) beside it */
+static int image_name(char const *name)
+{
+	size_t n = strlen(name);
+	return n > 4 && !_stricmp(name + n - 4, ".iso");
+}
+
+/* the disc images in a folder that hold Halo, each added as a Halo of its own (read in place: xiso.c) */
+static void add_halo_images(char const *folder)
+{
+	WIN32_FIND_DATAA found;
+	char pattern[220], path[220];
+	HANDLE find;
+	text_print(pattern, sizeof(pattern), "%s\\*", folder);
+	find = FindFirstFileA(pattern, &found);
+	if (find == INVALID_HANDLE_VALUE)
+		return;
+	do
+	{
+		if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && image_name(found.cFileName) &&
+			strlen(folder) + strlen(found.cFileName) + 2 < sizeof(halos[0].path))
+		{
+			text_print(path, sizeof(path), "%s\\%s", folder, found.cFileName);
+			if (xiso_halo_image(path))
+				add_halo(path);
+		}
+	} while (FindNextFileA(find, &found));
+	FindClose(find);
+}
+
 static int add_halo(char const *folder)
 {
 	int i, has_main;
 	if (!halo_in(folder, &has_main))
 		return has_main;
+	/* (a Halo's folder may hold its disc image too: an attacher's does) */
+	if (!xiso_is_image(folder))
+		add_halo_images(folder);
 	for (i = 0; i < halo_count; i++)
 	{
 		if (!_stricmp(halos[i].path, folder))
@@ -1467,6 +1504,7 @@ static int add_halo(char const *folder)
 	scan_note(folder);
 	text_print(halos[halo_count].path, sizeof(halos[halo_count].path), "%s", folder);
 	to_device(folder, halos[halo_count].device, sizeof(halos[halo_count].device));
+	halos[halo_count].iso = xiso_is_image(folder);
 	examine(&halos[halo_count]);
 	halo_count++;
 	return 1;
@@ -1490,6 +1528,13 @@ static void scan(char const *folder, int depth)
 			text_print(path, sizeof(path), "%s\\%s", folder, found.cFileName);
 			if (!add_halo(path) && depth > 0)
 				scan(path, depth - 1);
+		}
+		else if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && image_name(found.cFileName))
+		{
+			/* (installer 83: a disc image holding Halo, with no launcher beside it) */
+			text_print(path, sizeof(path), "%s\\%s", folder, found.cFileName);
+			if (strlen(path) < sizeof(halos[0].path) && xiso_halo_image(path))
+				add_halo(path);
 		}
 	} while (FindNextFileA(find, &found));
 	FindClose(find);
@@ -1573,6 +1618,47 @@ static int packs_listed;                     /* (Map Packs' list is up to date: 
 then on the list is kept, and what the installer changes is looked at again by halo_changed */
 static struct halo *player_install(void);
 
+/* (installer 83) the package the Halo folders were looked at with (its build; 0 none; -1 not looked at): a retail Halo
+is known by the package's tables, so on a fresh install, where the drives were looked round before the package was
+downloaded, every Halo read as unknown and Install said there was none until the installer was started again
+(five testers' first runs) */
+static long halos_package = -1;
+
+static long package_now(void)
+{
+	return package_ok ? (long)package.build : 0;
+}
+
+/* each Halo folder's state in the log (what a player's Install screen will offer) */
+static void halos_log(void)
+{
+	static char const *const states[] = {"retail", "Halo 1 Unlimited", "another XBE", "no default.xbe", "unknown"};
+	char line[260];
+	int i;
+	for (i = 0; i < halo_count; i++)
+	{
+		text_print(line, sizeof(line), "halo: %s: %s%s%s", halos[i].path,
+			halos[i].state >= 0 && halos[i].state <= UNKNOWN ? states[halos[i].state] : "?", halos[i].note[0] ? ", " : "",
+			halos[i].note);
+		log_file(line);
+	}
+}
+
+/* the Halo folders looked at again when the package isn't the one they were looked at with */
+static void halos_recheck(void)
+{
+	int i;
+	if (halos_package == package_now() || halos_package < 0)
+		return;
+	halos_package = package_now();
+	for (i = 0; i < halo_count; i++)
+		examine(&halos[i]);
+	sort_halos();
+	scan_cache_save(SCAN_CACHE_PATH);
+	log_file("halos: looked at again with the package");
+	halos_log();
+}
+
 static void find_halos(void)
 {
 	static int looked;
@@ -1580,7 +1666,10 @@ static void find_halos(void)
 	unsigned long started = GetTickCount();
 	int i;
 	if (looked)
+	{
+		halos_recheck();
 		return;
+	}
 	looked = looking = 1;
 	halo_count = 0;
 	heading(NULL);
@@ -1601,6 +1690,8 @@ static void find_halos(void)
 	looking = 0;
 	sort_halos();
 	scan_cache_save(SCAN_CACHE_PATH);
+	halos_package = package_now();
+	halos_log();
 	{
 		unsigned long hits, misses;
 		char line[160];
@@ -1621,7 +1712,10 @@ static void find_install(void)
 	unsigned long started = GetTickCount();
 	int i;
 	if (halo_count)
+	{
+		halos_recheck();
 		return;
+	}
 	own_image(own, sizeof(own));
 	for (i = 0; i < 2 && (slash = strrchr(own, '\\')); i++)
 		*slash = 0;
@@ -1630,6 +1724,7 @@ static void find_install(void)
 	if (last_install[0])
 		add_halo(last_install);
 	sort_halos();
+	halos_package = package_now();
 	{
 		char line[160];
 		text_print(line, sizeof(line), "time: the install looked at: %d Halo folders in %lu ms", halo_count,
@@ -3157,7 +3252,7 @@ back:
 /* a folder whose maps can be imported: not an install of the game (its maps are the game's own) */
 static int can_import(struct halo const *h)
 {
-	return h->state != INSTALLED && !is_last_install(h);
+	return !h->iso && h->state != INSTALLED && !is_last_install(h);
 }
 
 static void packs_say(int warning, char const *text)
@@ -5801,8 +5896,14 @@ static void own_folder_on(char drive, char const *source, char *out, int size)
 	text_print(base, sizeof(base), "%c:\\Games", drive);
 	if (GetFileAttributesA(base) == INVALID_FILE_ATTRIBUTES)
 	{
-		/* (the folders the Halo is in, below its drive, its own name left off: "F:\HaloCE\Halo1Retail" -> "\HaloCE") */
-		slash = source && source[0] && source[1] == ':' ? strrchr(source, '\\') : NULL;
+		/* (the folders the Halo is in, below its drive, its own name left off: "F:\HaloCE\Halo1Retail" -> "\HaloCE"; a
+		disc image's folder's: "F:\HaloCE\Halo\Halo.iso" -> "\HaloCE") */
+		char folder[200];
+		text_print(folder, sizeof(folder), "%s", source ? source : "");
+		if (xiso_is_image(folder) && strrchr(folder, '\\'))
+			*strrchr(folder, '\\') = 0;
+		source = folder;
+		slash = source[0] && source[1] == ':' ? strrchr(source, '\\') : NULL;
 		if (slash && slash > source + 2)
 			text_print(base, sizeof(base), "%c:%.*s", drive, (int)(slash - (source + 2)), source + 2);
 		else
@@ -5994,10 +6095,26 @@ static int player_install_flow(void)
 	}
 	if (!n)
 	{
-		page("Install Halo 1 Unlimited",
-			"No copy of Halo was found on your Xbox's hard drive.\n\n"
-			"Copy Halo from its disc to E:, F: or G: (in a folder of its own, or in a Games folder), then start this "
-			"installer again.");
+		/* (installer 83: the Halo folders it found but can't build from, named: a modified XBE, or a disc image's
+		launcher) */
+		char text[900];
+		size_t used;
+		int shown = 0;
+		text_print(text, sizeof(text), "No copy of Halo that Halo 1 Unlimited can be built from was found on your Xbox's "
+			"hard drive.\n\n");
+		for (i = 0; i < halo_count && shown < 3; i++)
+		{
+			if (halos[i].state != UNKNOWN && halos[i].state != OTHER)
+				continue;
+			used = strlen(text);
+			text_print(text + used, sizeof(text) - used, "%s  %s\n", shown++ ? "" : "Found, but not a retail Halo:\n",
+				halos[i].path);
+		}
+		used = strlen(text);
+		text_print(text + used, sizeof(text) - used, "%sCopy Halo from its disc to E:, F: or G: (in a folder of its own, "
+			"or in a Games folder), then start this installer again.",
+			shown ? "(a changed default.xbe, or a launcher for a disc image)\n\n" : "");
+		page("Install Halo 1 Unlimited", text);
 		return 1;
 	}
 	/* one question at a time, each answer locked in (in grey) as the next is asked; B goes back a step: the Halo, the
@@ -6166,7 +6283,7 @@ static int player_install_flow(void)
 		done[count].about = NULL;
 		done[count].disabled = 0;
 		actions[count++] = DONE_PLAY;
-		if (original)
+		if (original && !original->iso)   /* (a disc image is the player's own to keep or delete) */
 		{
 			text_print(done[count].text, sizeof(done[count].text), "Remove your original Halo");
 			text_print(about, sizeof(about), "Frees about %lu MB. Halo 1 Unlimited can rebuild it exactly any time "
