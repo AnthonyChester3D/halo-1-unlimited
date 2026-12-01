@@ -49,7 +49,8 @@ What it does:
 /* ---------- constants */
 
 #define LINK_LINE_SIZE 400
-#define LINK_MAXIMUM 512
+#define LINK_MAXIMUM 4096                    /* link files a scan takes (v1.248: was 512, and Llama's console had more) */
+#define LINK_MEMORY_MAGIC 0x434C584Ful       /* "OXLC": links_scan.bin */
 /* the message a translated copy of the host's is made in: a whole one (message_header.h's MAXIMUM_MESSAGE_SIZE) */
 #define LINK_SCRATCH_SIZE 0x1010
 
@@ -70,17 +71,39 @@ struct link_entry
 	unsigned long metadata;                  /* ... its metadata SHA-256's (0: the link doesn't say) */
 	unsigned long file_hash;                 /* the link file's name (link_name_hash) */
 	short map_index;                         /* the folder map (hmp_maps.c) */
-	short kind;
+	short kind;                              /* (0 in links_scan.bin: a file that isn't a link) */
+};
+
+/* the links of the folder maps, as the last map scan found them: replaced whole, never changed (the games list's
+filter reads them on internet play's and the master servers' threads) */
+struct link_table
+{
+	long count;
+	struct link_entry entry[1];
+};
+
+/* (v1.248) a link file as a scan met it, and links_scan.bin's records (map_key not used there) */
+struct link_scanned
+{
+	long map_key;                            /* its folder map's key, as hmp_maps.c's scan holds it */
+	unsigned long key_hash, size, time_low, time_high;   /* its folder map's key, the file's size and last write */
+	struct link_entry entry;                 /* (file_hash: its name's) */
 };
 
 /* ---------- globals */
 
 static struct
 {
-	/* the links of the folder maps (built when first needed after a map scan) */
-	struct link_entry *entries;
-	long count;
-	long generation;                         /* hmp_maps_generation's when built (0: not built) */
+	/* the links of the folder maps (v1.248: built by the map scan, hmp_links_scan_end), and how many threads are reading
+	them (the old table is let go once none is: links_hold) */
+	struct link_table *volatile table;
+	volatile long readers;
+	/* a map scan's link files (hmp_links_scan_begin to _end), and links_scan.bin's, as read */
+	boolean scanning;
+	struct link_scanned *scanned;
+	long scanned_count, scanned_capacity, scanned_read;
+	struct link_scanned *memory;
+	long memory_count;
 	/* the game joined: its Xbox map's key, the link (none: active FALSE) */
 	boolean active;
 	char key[64];
@@ -101,7 +124,6 @@ static struct
 leaves the stack 8 bytes off) */
 void *__stdcall LocalAlloc(unsigned int flags, unsigned int bytes);
 void *__stdcall LocalFree(void *memory);
-long hmp_maps_generation(void);
 unsigned long hmp_share_map_version(char const *level_name);
 boolean hmp_map_file_path(char const *level_name, char *path, long size);
 
@@ -305,81 +327,194 @@ static boolean link_file_name(char const *name)
 	return TRUE;
 }
 
-/* the folder maps' links, listed again after a map scan */
-static void links_build(void)
+/* ---------- the link index (v1.248)
+
+The map scan (hmp_maps.c) lists every folder map's folder anyway: it hands each link file it meets here
+(hmp_links_scan_file), and the index is built as the scan ends, on the game's thread. Each link file's first lines are kept
+between boots in d:\links_scan.bin (none when the game's folder can't be written: read again each scan), by its folder map's key and its own name,
+size and last write: a file that changed is read again. Before, the index was built when a link was first looked for after a
+scan, folder by folder: 890 folder maps' listings again and 512 files read took 9.8 s on Llama's console, three to five times a
+session, on whichever thread asked (internet play's went silent for it), and it stopped at 512 links. */
+
+#define LINK_MEMORY_PATH "d:\\links_scan.bin"
+
+void hmp_links_scan_begin(void)
 {
-	long generation = hmp_maps_generation();
-	long map_count = hmp_maps_count();
-	long map_index;
-	unsigned long start = GetTickCount();
+	unsigned long head[2], got = 0;
+	HANDLE file = CreateFileA(LINK_MEMORY_PATH, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
 
-	if (links.generation == generation && generation)
+	links.scanning = TRUE;
+	links.scanned = links.memory = NULL;
+	links.scanned_count = links.scanned_capacity = links.scanned_read = links.memory_count = 0;
+	if (file == INVALID_HANDLE_VALUE)
 		return;
-	if (links.entries)
-		LocalFree(links.entries);
-	links.entries = NULL;
-	links.count = 0;
-	links.generation = generation;
-	for (map_index = 0; map_index < map_count; map_index++)
+	if (ReadFile(file, head, sizeof(head), &got, NULL) && got == sizeof(head) && head[0] == LINK_MEMORY_MAGIC &&
+		head[1] && head[1] <= LINK_MAXIMUM &&
+		(links.memory = (struct link_scanned *)LocalAlloc(0, head[1] * sizeof(*links.memory))) != NULL)
 	{
-		char pattern[300], folder[300], path[300];
-		char const *key = hmp_maps_key(map_index);
-		WIN32_FIND_DATAA find;
-		HANDLE handle;
-		char *slash;
-
-		if (!key || !hmp_map_folder_file(key, "*", pattern, sizeof(pattern)))
-			continue;
-		handle = FindFirstFileA(pattern, &find);
-		if (handle == INVALID_HANDLE_VALUE)
-			continue;
-		strcpy(folder, pattern);
-		slash = strrchr(folder, '\\');
-		if (slash)
-			*slash = 0;
-		do
-		{
-			struct link_header header;
-
-			if ((find.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || !link_file_name(find.cFileName) ||
-				strlen(folder) + strlen(find.cFileName) + 2 > sizeof(path))
-			{
-				continue;
-			}
-			sprintf(path, "%s\\%s", folder, find.cFileName);
-			memset(&header, 0, sizeof(header));
-			header.first = TRUE;
-			if (!link_lines(path, link_header_line, &header) || !header.valid || !header.pc_named ||
-				!header.xbox_named)
-			{
-				continue;
-			}
-			if (!links.entries)
-			{
-				links.entries = (struct link_entry *)LocalAlloc(LMEM_ZEROINIT, LINK_MAXIMUM * sizeof(struct link_entry));
-				if (!links.entries)
-				{
-					CloseHandle(handle);
-					return;
-				}
-			}
-			if (links.count >= LINK_MAXIMUM)
-				break;
-			header.entry.map_index = (short)map_index;
-			header.entry.file_hash = link_name_hash(find.cFileName);
-			links.entries[links.count++] = header.entry;
-		}
-		while (FindNextFileA(handle, &find));
-		CloseHandle(handle);
+		if (ReadFile(file, links.memory, head[1] * sizeof(*links.memory), &got, NULL) && got == head[1] * sizeof(*links.memory))
+			links.memory_count = (long)head[1];
 	}
-	hmp_log("links: %ld links to PC maps among %ld folder maps, in %lu ms", links.count, map_count,
-		GetTickCount() - start);
+	CloseHandle(file);
+}
+
+/* a link file the scan met in folder map map_key's folder (path: its whole path) */
+void hmp_links_scan_file(long map_key, char const *key, char const *path, char const *name, unsigned long size,
+	unsigned long time_low, unsigned long time_high)
+{
+	struct link_scanned *scanned;
+	long k;
+
+	if (!links.scanning || !link_file_name(name))
+		return;
+	if (links.scanned_count >= links.scanned_capacity)
+	{
+		long capacity = links.scanned_capacity ? links.scanned_capacity * 2 : links.memory_count + 64;
+		struct link_scanned *grown;
+
+		if (capacity > LINK_MAXIMUM)
+			capacity = LINK_MAXIMUM;
+		if (links.scanned_count >= capacity ||
+			!(grown = (struct link_scanned *)LocalAlloc(0, (unsigned int)capacity * sizeof(*grown))))
+		{
+			return;
+		}
+		if (links.scanned)
+		{
+			memcpy(grown, links.scanned, (size_t)links.scanned_count * sizeof(*grown));
+			LocalFree(links.scanned);
+		}
+		links.scanned = grown;
+		links.scanned_capacity = capacity;
+	}
+	scanned = &links.scanned[links.scanned_count++];
+	scanned->map_key = map_key;
+	scanned->key_hash = link_name_hash(key);
+	scanned->size = size;
+	scanned->time_low = time_low;
+	scanned->time_high = time_high;
+	scanned->entry.file_hash = link_name_hash(name);
+	for (k = 0; k < links.memory_count; k++)
+	{
+		struct link_scanned const *kept = &links.memory[k];
+
+		if (kept->key_hash == scanned->key_hash && kept->entry.file_hash == scanned->entry.file_hash &&
+			kept->size == size && kept->time_low == time_low && kept->time_high == time_high)
+		{
+			scanned->entry = kept->entry;
+			scanned->entry.map_index = NONE;
+			return;
+		}
+	}
+	{
+		struct link_header header;
+
+		memset(&header, 0, sizeof(header));
+		header.first = TRUE;
+		if (!link_lines(path, link_header_line, &header) || !header.valid || !header.pc_named || !header.xbox_named)
+			header.entry.kind = 0;
+		header.entry.file_hash = scanned->entry.file_hash;
+		header.entry.map_index = NONE;
+		scanned->entry = header.entry;
+	}
+	links.scanned_read++;
+}
+
+/* (a folder the scan looked in that wasn't a map after all: its link files dropped) */
+long hmp_links_scan_mark(void) { return links.scanned_count; }
+void hmp_links_scan_drop(long mark) { if (links.scanning && mark <= links.scanned_count) links.scanned_count = mark; }
+
+/* folder map map_index's place in the scan's list (its key as the scan held it): its links found */
+void hmp_links_scan_map(long map_index, long map_key)
+{
+	long k;
+
+	for (k = 0; k < links.scanned_count; k++)
+		if (links.scanned[k].map_key == map_key)
+			links.scanned[k].entry.map_index = (short)map_index;
+}
+
+/* the scan done: the index built and put in place, links_scan.bin written again when it learned something */
+void hmp_links_scan_end(long map_count)
+{
+	struct link_table *table;
+	long k, count = 0;
+
+	if (!links.scanning)
+		return;
+	links.scanning = FALSE;
+	for (k = 0; k < links.scanned_count; k++)
+		if (links.scanned[k].entry.kind && links.scanned[k].entry.map_index != NONE)
+			count++;
+	table = (struct link_table *)LocalAlloc(LMEM_ZEROINIT, sizeof(*table) + (unsigned int)count * sizeof(table->entry[0]));
+	if (table)
+	{
+		for (k = 0; k < links.scanned_count; k++)
+		{
+			struct link_scanned const *scanned = &links.scanned[k];
+
+			if (scanned->entry.kind && scanned->entry.map_index != NONE)
+				table->entry[table->count++] = scanned->entry;
+		}
+	}
+	{
+		struct link_table *old = links.table;
+
+		links.table = table;
+		__sync_synchronize();
+		while (links.readers)
+			Sleep(0);
+		if (old)
+			LocalFree(old);
+	}
+	if (links.scanned_read || links.scanned_count != links.memory_count)
+	{
+		unsigned long head[2], put;
+		HANDLE file = CreateFileA(LINK_MEMORY_PATH, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+
+		if (file != INVALID_HANDLE_VALUE)
+		{
+			head[0] = LINK_MEMORY_MAGIC;
+			head[1] = (unsigned long)links.scanned_count;
+			WriteFile(file, head, sizeof(head), &put, NULL);
+			WriteFile(file, links.scanned, head[1] * sizeof(*links.scanned), &put, NULL);
+			CloseHandle(file);
+		}
+	}
+	hmp_log("links: %ld of %ld folder maps (%ld files, %ld read)", table ? table->count : 0L, map_count,
+		links.scanned_count, links.scanned_read);
+	if (links.scanned)
+		LocalFree(links.scanned);
+	if (links.memory)
+		LocalFree(links.memory);
+	links.scanned = NULL;
+	links.memory = NULL;
+	links.scanned_count = links.scanned_capacity = links.memory_count = 0;
 }
 
 int oxbox_online_stock_map(char const *map);   /* (hmp_online.c: one of the Xbox's 13 multiplayer levels) */
 
 /* the link for a PC map (version 0: any version; mcc: the record's 64 bytes of MCC identity, or NULL); NULL for none */
+/* the table, held while it's read (any thread); links_let_go after */
+static struct link_table const *links_hold(void)
+{
+	__sync_fetch_and_add(&links.readers, 1);
+	return links.table;
+}
+static void links_let_go(void) { __sync_fetch_and_sub(&links.readers, 1); }
+
+static struct link_entry const *links_look(struct link_table const *table, char const *name, unsigned long version,
+	byte const *mcc);
 static struct link_entry const *links_find(char const *name, unsigned long version, byte const *mcc)
+{
+	struct link_entry const *entry = links_look(links_hold(), name, version, mcc);
+
+	links_let_go();
+	return entry;
+}
+
+static struct link_entry const *links_look(struct link_table const *table, char const *name, unsigned long version,
+	byte const *mcc)
 {
 	short kind = link_kind_of(name);
 	unsigned long name_hash;
@@ -387,13 +522,12 @@ static struct link_entry const *links_find(char const *name, unsigned long versi
 
 	/* (a name with no custom_maps\ or mcc_maps\: an online listing's, which carries the map's last part alone: any
 	link whose PC map ends so, for the games list; the join's settings name it whole, and decide) */
-	if (!kind && (version || !name || !name[0] || name[0] == '+' || oxbox_online_stock_map(name)))
+	if ((!kind && (version || !name || !name[0] || name[0] == '+' || oxbox_online_stock_map(name))) || !table)
 		return NULL;
-	links_build();
 	name_hash = link_match_hash(name, kind ? kind : _link_kind_mcc);
-	for (index = 0; index < links.count; index++)
+	for (index = 0; index < table->count; index++)
 	{
-		struct link_entry const *entry = &links.entries[index];
+		struct link_entry const *entry = &table->entry[index];
 
 		if (!kind)
 		{
@@ -580,7 +714,9 @@ int hmp_links_have(char const *map) { return map && map[0] != '+' && links_find(
 library has a port of: oxbox_library_listed) */
 boolean hmp_links_listed(char const *map)
 {
+	struct link_table const *table;
 	long map_index, index;
+	boolean listed = FALSE;
 
 	if (!map || map[0] != '+')
 		return links_find(map, 0, NULL) != NULL || (oxbox_library_listed && oxbox_library_listed(map));
@@ -588,11 +724,11 @@ boolean hmp_links_listed(char const *map)
 	map_index = hmp_maps_find(map);
 	if (map_index == NONE)
 		return FALSE;
-	links_build();
-	for (index = 0; index < links.count; index++)
-		if (links.entries[index].map_index == map_index)
-			return TRUE;
-	return FALSE;
+	table = links_hold();
+	for (index = 0; table && index < table->count && !listed; index++)
+		listed = table->entry[index].map_index == map_index;
+	links_let_go();
+	return listed;
 }
 
 /* the name the games list shows for a PC game's map: its Xbox port's key for a linked one (FALSE: as it is) */

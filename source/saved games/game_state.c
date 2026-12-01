@@ -1276,7 +1276,7 @@ void game_state_ai_pools_lay_out(
 		static char const *const names[NUMBER_OF_GAME_STATE_AI_POOL_SIZES] = {
 			"a campaign level's (all)", "a multiplayer map with encounters' (a quarter)", "a map without encounters' (a few)"};
 
-		platform_log("game state: the AI's pools at %s sizes: %ld of %ld KB, %ld KB left for the texture cache",
+		platform_log("game state: AI pools at %s sizes: %ld of %ld KB, %ld KB left for textures",
 			names[sizes], offset / 1024, (long)HALO_PORT_GAME_STATE_AI_POOLS_SIZE / 1024, *idle_size / 1024);
 		game_state_ai_pools.sizes = sizes;
 	}
@@ -1347,14 +1347,14 @@ void game_state_check_data_arrays(
 		if (allocation->good_time == NONE || allocation->reported)
 			continue;
 		allocation->reported = TRUE;
-		platform_log("game state: %.31s went wrong between ticks %ld and %ld of %.255s: signature %08lx, %s, "
-			"next identifier %04x, count %d (%d used, first free %d) of %d; last rewritten by %s at tick %ld",
+		platform_log("game state: %.31s broke between ticks %ld and %ld of %.255s: signature %08lx, %s, "
+			"next %04x, count %d (%d used, free %d) of %d; last written by %s at %ld",
 			data->name, allocation->good_time, now, game_state_globals.header->map_name,
 			(unsigned long)data->signature, data->valid ? "valid" : "not valid",
 			(unsigned short)data->next_identifier, data->count, data->actual_count,
 			data->first_free_absolute_index, data->maximum_count, game_state_last_event,
 			game_state_last_event_time);
-		error(_error_silent, "game state: %.31s went wrong between ticks %ld and %ld (last rewritten by %s at tick %ld)",
+		error(_error_silent, "game state: %.31s broke between ticks %ld and %ld (last written by %s at %ld)",
 			data->name, allocation->good_time, now, game_state_last_event, game_state_last_event_time);
 	}
 }

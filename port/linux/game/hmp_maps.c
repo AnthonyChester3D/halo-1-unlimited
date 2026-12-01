@@ -599,6 +599,17 @@ static void scan_memory_save(void)
 	scan_memory_count = 0;
 }
 
+#if defined(OXBOX_CROSSPLAY)
+/* (v1.248) each link file a scan meets goes to the link index (hmp_links.c): the scan's folder listing is the one it uses */
+void hmp_links_scan_begin(void);
+void hmp_links_scan_file(long map_key, char const *key, char const *path, char const *name, unsigned long size,
+	unsigned long time_low, unsigned long time_high);
+long hmp_links_scan_mark(void);
+void hmp_links_scan_drop(long mark);
+void hmp_links_scan_map(long map_index, long map_key);
+void hmp_links_scan_end(long map_count);
+#endif
+
 /* whether a .map is a campaign one: its header's scenario type (0 solo) */
 static char map_is_solo(char const *path)
 {
@@ -647,6 +658,15 @@ static boolean list_folder(struct hmp_map *map)
 		}
 		else if (!ieq(f, "preview.bin") && !find->nFileSizeHigh && find->nFileSizeLow == PREVIEW_SIZE) map->picture = 1;
 		else if (!ieq(f, "map.link")) link = TRUE;
+#if defined(OXBOX_CROSSPLAY)
+		else if (ends_with(f, ".h1ulink"))
+		{
+			char path[300];
+			key_path(path, map->root, map_string(map->key), f);
+			hmp_links_scan_file(map->key, map_string(map->key), path, f, find->nFileSizeLow, find->ftLastWriteTime.dwLowDateTime,
+				find->ftLastWriteTime.dwHighDateTime);
+		}
+#endif
 	}
 	while (FindNextFileA(handle, find));
 	CloseHandle(handle);
@@ -682,6 +702,9 @@ static boolean add_folder(short root, char const *top, char const *sub)
 	struct hmp_map *map = &hmp_maps_globals.maps[hmp_maps_globals.map_count];
 	char key[40], *p = scpy(key, "+");
 	long names_size = hmp_maps_globals.names_size;
+#if defined(OXBOX_CROSSPLAY)
+	long links_mark = hmp_links_scan_mark();
+#endif
 	p = scpy(p, top);
 	if (sub) { *p++ = '/'; scpy(p, sub); }
 	memset(map, 0, sizeof(*map));
@@ -691,6 +714,9 @@ static boolean add_folder(short root, char const *top, char const *sub)
 	if (map->key == NONE || !list_folder(map))
 	{
 		hmp_maps_globals.names_size = names_size;    /* (nothing kept for a folder that isn't a map) */
+#if defined(OXBOX_CROSSPLAY)
+		hmp_links_scan_drop(links_mark);
+#endif
 		return FALSE;
 	}
 	hmp_maps_globals.map_count++;
@@ -869,7 +895,17 @@ static boolean set_root(long i, short root)
 	if (map->root == root) return TRUE;
 	copy = *map;
 	copy.root = (char)root;
+#if defined(OXBOX_CROSSPLAY)
+	{
+		/* (its links: the ones the scan found for the copy it kept) */
+		long links_mark = hmp_links_scan_mark();
+		boolean listed = list_folder(&copy);
+		hmp_links_scan_drop(links_mark);
+		if (!listed) return FALSE;
+	}
+#else
 	if (!list_folder(&copy)) return FALSE;
+#endif
 	copy.series = (char)(in_pack(i) && pack_has_series(root, map_string(copy.key)));
 	copy.both = 1;
 	*map = copy;
@@ -1370,6 +1406,9 @@ void hmp_maps_scan(void)
 	hmp_maps_globals.scan_t = hmp_maps_globals.scan_both = 0;
 	n = count_root(0) + count_root(1);
 	if (n > MAXIMUM_FOLDER_MAPS) n = MAXIMUM_FOLDER_MAPS;
+#if defined(OXBOX_CROSSPLAY)
+	hmp_links_scan_begin();
+#endif
 	if (n && (hmp_maps_globals.maps = (struct hmp_map *)LocalAlloc(LMEM_ZEROINIT, (unsigned int)n * sizeof(struct hmp_map))) != NULL)
 	{
 		scan_memory_load();
@@ -1429,6 +1468,10 @@ void hmp_maps_scan(void)
 			}
 		}
 	}
+#if defined(OXBOX_CROSSPLAY)
+	for (i = 0; i < hmp_maps_globals.map_count; i++) hmp_links_scan_map(i, hmp_maps_globals.maps[i].key);
+	hmp_links_scan_end(hmp_maps_globals.map_count);
+#endif
 	misses = scan_memory_misses;
 	scan_memory_save();
 	if (old_maps) LocalFree(old_maps);

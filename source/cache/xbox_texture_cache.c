@@ -756,7 +756,7 @@ void texture_cache_lend(
 	{
 		void platform_log(char const *format, ...);
 
-		platform_log("texture cache: %ld KB of the tag cache and %ld KB of the game state lent for this map: %ld KB in all",
+		platform_log("texture cache: %ld KB of the tag cache and %ld KB of the game state lent: %ld KB in all",
 			(long)(texture_cache_lent.size / 1024), (long)(texture_cache_lent.size2 / 1024),
 			(long)((XBOX_TEXTURE_CACHE_PAGE_COUNT + lent_pages) * (XBOX_TEXTURE_CACHE_PAGE_SIZE / 1024)));
 	}

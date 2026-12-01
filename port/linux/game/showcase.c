@@ -1014,10 +1014,8 @@ static void showcase_playlist_write(
 		hmp_maps_scan();
 	count = hmp_maps_count();
 	length = halo_linux_snprintf(text, SHOWCASE_PLAYLIST_TEXT,
-		"# Halo 1 Unlimited: the showcase's maps, every map with showcase shots, by folder (the game writes this file once\r\n"
-		"# a boot, keeping what it says). \"off\" after a folder leaves all its maps out; in a folder that's on, \"off\"\r\n"
-		"# after a map leaves that map out. New maps come in on. The showcase and the bot trainer (opence.ini\r\n"
-		"# showcase_train = 1) play the maps that are on. Edit it on your PC and copy it back.\r\n");
+		"# Halo 1 Unlimited: the maps the showcase and the bot trainer play, by folder (rewritten each boot, keeping\r\n"
+		"# your edits). \"off\" after a folder or a map leaves it out; new maps come in on. Edit it on a PC, copy it back.\r\n");
 	section[0] = 0;
 	/* (stock first, then the folder maps by folder, in the order the maps folder lists them) */
 	for (pass = 0; pass < 2; pass++)
@@ -1355,7 +1353,7 @@ static void showcase_shot_check(
 		if (showcase.camera.location.cluster_index == NONE && showcase.outside_serial != showcase.shot_serial)
 		{
 			showcase.outside_serial = showcase.shot_serial;
-			platform_log("showcase: shot %d of %d (the file's shot %d) goes outside the map %.1f s in, at (%.2f %.2f %.2f)",
+			platform_log("showcase: shot %d of %d (file's %d) goes outside the map %.1f s in, at (%.2f %.2f %.2f)",
 				(int)showcase.shot_index + 1, (int)showcase.plan_count, (int)showcase.plan[showcase.shot_index] + 1,
 				showcase.shot_time, showcase.camera.position.x, showcase.camera.position.y, showcase.camera.position.z);
 		}
@@ -1365,7 +1363,7 @@ static void showcase_shot_check(
 	file_index = showcase.plan[showcase.shot_index];
 	if (showcase.camera.location.cluster_index == NONE)
 	{
-		platform_log("showcase: shot %d of %d (the file's shot %d) starts outside the map at (%.2f %.2f %.2f): skipped",
+		platform_log("showcase: shot %d of %d (file's %d) starts outside the map at (%.2f %.2f %.2f): skipped",
 			(int)showcase.shot_index + 1, (int)showcase.plan_count, (int)file_index + 1, showcase.camera.position.x,
 			showcase.camera.position.y, showcase.camera.position.z);
 		if (++showcase.skipped_in_row >= showcase.plan_count && showcase.sweep_kind == _oxbox_sweep_multiplayer &&

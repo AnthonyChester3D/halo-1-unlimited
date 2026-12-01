@@ -1787,7 +1787,7 @@ boolean network_game_client_game_has_started(
 			(hmp_maps_find(client->game.map.name) == NONE || hmp_share_fetching(client->game.map.name) ||
 				hmp_share_lacks_stock(client->game.map.name)))
 		{
-			network_event("the game started on %s, which this console hasn't got (or is still downloading): leaving it",
+			network_event("the game started on %s, which isn't here (or still downloading): leaving it",
 				client->game.map.name);
 			/* (no download finishes that: the installer makes stock.shared from the player's own maps) */
 			display_error_text_when_main_menu_loaded(hmp_share_lacks_stock(client->game.map.name) ?
@@ -3390,7 +3390,7 @@ boolean network_game_client_advertised_game_compatible(
 			if (tell)
 				oxbox_crossplay_joined_dedicated = (network_game_client_advertised_versions[game_index].flags &
 					OXBOX_ADVERTISED_DEDICATED_FLAG) != 0;
-			network_event("crossplay experiment: joining a host of network version %u anyway (this machine's is %u)",
+			network_event("crossplay: joining a host of network version %u anyway (this machine's is %u)",
 				theirs, ours);
 			return TRUE;
 		}
