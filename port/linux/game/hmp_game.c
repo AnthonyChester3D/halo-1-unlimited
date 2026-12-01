@@ -25,6 +25,8 @@ dialog opens after the menus are done with that event (hmp_game_after_dispatch),
 #include "game/game.h"
 #include "game/game_engine.h"
 #include "hmp.h"
+#include "networking/network_client_manager.h"
+#include "network_coop.h"
 
 /* (network_distributed.c: SWITCH TEAM, a dedicated server's client's) */
 boolean network_distributed_switch_team_offered(void);
@@ -47,7 +49,8 @@ enum
 	_string_key_done,                    /* =DONE */
 	_string_key_change,                  /* =CHANGE */
 	_string_switch_item,                 /* SWITCH TEAM (a dedicated server's client's, in END GAME's place) */
-	NUMBER_OF_GAME_STRINGS = 10,
+	_string_respawn_item,                /* (v1.250) RESPAWN (network co-op's pause menu, in RESTART LEVEL's row) */
+	NUMBER_OF_GAME_STRINGS = 11,
 	_string_options_text = HMP_STRING_BASE + NUMBER_OF_GAME_STRINGS   /* the options dialog's text (options_text) */
 };
 
@@ -111,7 +114,7 @@ void game_engine_end_game_now(void);
 
 static char const *const game_strings[NUMBER_OF_GAME_STRINGS] =
 	{ "END GAME", "Are you sure?", "END GAME?", "=RESUME", "=QUIT", "OPTIONS", "OPTIONS", "=DONE", "=CHANGE",
-	  "SWITCH TEAM" };
+	  "SWITCH TEAM", "RESPAWN" };
 
 static struct
 {
@@ -762,6 +765,51 @@ void hmp_game_pause_menu_opened(struct widget_instance *root, short local)
 	hmp_game_globals.switch_item[local] = switch_team;
 	hmp_log(switch_team ? "game: SWITCH TEAM added to the pause menu (a dedicated server's team game)" :
 		"game: END GAME added to the host's pause menu");
+}
+
+/* (v1.250) network co-op's pause menu (the campaign's): RESTART LEVEL's row is RESPAWN, since no machine restarts a
+network co-op level alone (the player dies and comes back beside a teammate once it's safe, as after any death:
+network_coop_respawn), and a client's has no REVERT TO CHECKPOINT (the host's reverts every machine) */
+void hmp_game_coop_pause_menu_opened(struct widget_instance *root, short local)
+{
+	struct widget_instance *list = NULL, *c, *next;
+	short step = 0;
+	boolean client = game_connection() != _game_connection_network_server;
+	(void)local;
+	if (!root) return;
+	for (c = root->child; c && !list; c = c->next) if (c->type == 3) list = c;
+	if (!list) return;
+	for (c = list->child; c; c = next)
+	{
+		next = c->next;
+		c->vertical_offset = (short)(c->vertical_offset - step);   /* (the rows after one taken out, up a row) */
+		if (name_is(c, "restart_level_button")) c->text_box.string_list_index = _string_respawn_item;
+		else if (client && name_is(c, "restart_at_save_point_button"))
+		{
+			step = next ? (short)(next->vertical_offset - c->vertical_offset) : 0;
+			ui_widget_delete(c);
+		}
+	}
+}
+
+/* (v1.250) A on network co-op's RESPAWN (its row opened RESTART LEVEL's confirmation): TRUE when it was, and the pause
+menu is closed */
+boolean hmp_game_coop_pause_pressed(struct widget_instance *w)
+{
+	struct widget_instance *root;
+	short controller;
+	if (!network_coop_active() || !w || !name_is(w, "restart_level_button")) return FALSE;
+	controller = w->local_player_index;
+	if (game_connection() == _game_connection_network_server)
+	{
+		struct network_game_client *client = global_network_game_client_get();
+		if (client) network_coop_respawn(network_game_client_get_machine_index(client), controller);
+	}
+	else network_coop_request_respawn(controller);
+	hmp_log("game: RESPAWN (controller %d)", controller);
+	for (root = w; root->parent; root = root->parent) ;
+	ui_widget_delete(root);
+	return TRUE;
 }
 
 /* LEAVE GAME's A: TRUE when it was our END GAME item (the dialog opens after this event) */

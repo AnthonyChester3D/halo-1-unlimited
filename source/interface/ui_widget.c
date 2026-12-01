@@ -663,6 +663,7 @@ struct widget_instance;
 #include "networking/network_connection.h"
 #include "networking/network_game_globals.h"
 #include "networking/network_server_manager.h"
+#include "networking/network_game_manager.h"
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
 #include "rasterizer/rasterizer.h"
 #include "saved games/player_profile.h"
@@ -3362,6 +3363,19 @@ static void event_handler_dispatch(
 	boolean close_current = FALSE;
 	boolean close_all = FALSE;
 
+#if defined(HALO_XBOX_TARGET)
+	/* oxbox (v1.250): network co-op's RESPAWN, in RESTART LEVEL's row, without its confirmation (hmp_game.c) */
+	{
+		extern boolean hmp_game_coop_pause_pressed(struct widget_instance *widget);
+
+		if (TEST_FLAG(handler->flags, _event_handler_open_widget_bit) && hmp_game_coop_pause_pressed(widget))
+		{
+			if (calling_widget_deleted)
+				*calling_widget_deleted = TRUE;
+			return;
+		}
+	}
+#endif
 	if (TEST_FLAG(handler->flags, _event_handler_run_scenario_script_bit) &&
 		handler->script[0])
 	{
@@ -4760,9 +4774,18 @@ void network_game_reset_to_pregame_ui(
 	{
 		if (global_network_game_server_get())
 		{
+			/* port (v1.250): a network co-op host goes back to its co-op lobby (HOST CO-OP GAME's), not the multiplayer
+			map list (a co-op game has no game engine: network_server_manager.c's network_game_server_cooperative_round;
+			the next level's start unpauses the countdown: network_game_server_idle_pregame_tasks) */
+			struct network_game *game = network_game_server_get_game(global_network_game_server_get());
+
 			network_game_server_pause_countdown(global_network_game_server_get(), TRUE);
+			if (game && !game->variant.game_engine_index)
+				ui_widget_load_by_name_or_tag(
+					pc_menus_screen("ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen"),
+					NONE, NULL, NONE, NONE, NONE, NONE);
 			/* port: with the PC version's menus, theirs (port/linux/game/menu_tags.c) */
-			if (!ui_widget_load_by_name_or_tag(
+			else if (!ui_widget_load_by_name_or_tag(
 				pc_menus_screen("ui\\shell\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_postgame_wrapper"),
 				NONE, NULL, NONE, NONE, NONE, NONE))
 			{
@@ -8669,6 +8692,13 @@ static boolean ui_check_for_pause_game(
 							error(_error_silent, "failed to load multiplayer pause game window");
 						else if (!network_coop_active())
 							hmp_game_pause_menu_opened(pause_menu, controller_index);
+						else
+						{
+							/* (v1.250: network co-op's: RESPAWN, and no REVERT TO CHECKPOINT on a client) */
+							extern void hmp_game_coop_pause_menu_opened(struct widget_instance *root, short local_player_index);
+
+							hmp_game_coop_pause_menu_opened(pause_menu, controller_index);
+						}
 					}
 #else
 					if (widget_name &&

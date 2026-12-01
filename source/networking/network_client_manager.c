@@ -1371,6 +1371,14 @@ boolean network_game_client_game_settings_updated(
 			main_set_multiplayer_map_name(message_packet->map.name);
 		}
 
+		/* port (v1.250): the host won the network co-op level this machine was playing: its players save it */
+		if (TEST_FLAG(message_packet->cooperative_flags, _network_game_cooperative_won_bit) &&
+			!TEST_FLAG(client->game.cooperative_flags, _network_game_cooperative_won_bit) &&
+			!global_network_game_server_get())
+		{
+			network_game_save_level_won(&client->game, network_game_client_get_machine_index(client),
+				client->game.map.name);
+		}
 		csmemcpy(&previous_game, &client->game, sizeof(client->game));
 		csmemcpy(&client->game, message_packet, sizeof(client->game));
 		csmemcpy(
@@ -3526,3 +3534,28 @@ boolean network_game_client_set_team(
 	return success;
 }
 
+/* port (v1.250): a network co-op level won, saved to the profile of each of this machine's players in the game (a
+console's players are its controllers' in a network game; bots, on controllers no gamepad has, aren't) at the game's
+difficulty. The host saves as it wins (main.c), each client as it hears it */
+void network_game_save_level_won(
+	struct network_game const *game,
+	short machine_index,
+	char const *map_name)
+{
+	short level = main_get_solo_level_from_name(map_name);
+	short index;
+
+	if (level == NONE || machine_index == NONE)
+		return;
+	for (index = 0; index < game->player_count && index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	{
+		struct network_player const *player = &game->players[index];
+
+		if (player->machine_index == machine_index && player->controller_index >= 0 &&
+			player->controller_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS)
+		{
+			player_profile_save_level_won(player->controller_index, level, game->difficulty);
+		}
+	}
+	network_event("co-op: %s won: saved to this machine's players' profiles", map_name);
+}

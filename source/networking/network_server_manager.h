@@ -68,6 +68,10 @@ void network_game_server_port_set_settings(
 multiplayer; the next round is on next_map (NULL repeats the level). */
 void network_game_server_port_cooperative_won(
 	char const *next_map);
+/* port (v1.250): a co-op level won by the players (main.c): the clients told (they save it), and on to next_map at
+once (NULL: back to the lobby, the level again) */
+void network_game_server_port_cooperative_level_won(
+	char const *next_map);
 /* port: co-op server settings: the difficulty, sent to clients, and the
 most players a co-op game starts with (Server Setup sets its own) */
 void network_game_server_port_set_cooperative(

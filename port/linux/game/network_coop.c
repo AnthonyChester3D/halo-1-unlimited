@@ -113,6 +113,7 @@ index and tag, since the map placed them at the same index everywhere.
 #include "coop_enemies.h"
 #include "coop_spectate.h"
 #include "network_coop.h"
+#include "coop_scripts.h" /* (v1.250: coop_scripts_track_idle) */
 #include "network_distributed.h"
 
 /* ---------- constants */
@@ -424,12 +425,16 @@ struct distributed_coop_object_looks_message
 	struct distributed_coop_object_look looks[MAXIMUM_OBJECT_LOOKS_PER_MESSAGE];
 };
 
-/* a client's vote to skip the cinematic, sent every tick while it stands */
+/* a client's vote to skip the cinematic, sent every tick while it stands. (v1.250) pad[0] COOP_RESPAWN_MARK: the pause
+menu's RESPAWN, for its player of controller pad[1] (sent for a second, a skip offered or not): a host before it
+reads only voted */
 struct distributed_coop_skip_vote
 {
 	byte voted;
 	byte pad[3];
 };
+#define COOP_RESPAWN_MARK 'R'
+#define COOP_RESPAWN_SEND_TICKS 30
 
 struct distributed_coop_skip_vote_message
 {
@@ -567,6 +572,9 @@ static struct
 	/* host: the save the script makes as the cutscene becomes skippable is
 	written (a skip reverts to it) */
 	boolean skip_save_written;
+	/* client (v1.250): the pause menu's RESPAWN asked, sent for this many more ticks, for this controller's player */
+	short respawn_ticks;
+	byte respawn_controller;
 } skip_vote;
 
 /* ---------- prototypes */
@@ -1892,6 +1900,7 @@ static void client_apply_event(
 		break;
 	case _coop_event_reverted:
 		client_stop_script_sounds();
+		network_objects_reverted();
 		break;
 	case _coop_event_surface_broken:
 		if (event->frame == global_structure_bsp_index)
@@ -2710,6 +2719,7 @@ void network_coop_reverted(
 	}
 	/* (the dropships' riders kept are of the game state reverted from) */
 	coop_enemies_reset();
+	network_objects_reverted();
 	error(_error_silent, "co-op: reverted %ld ticks, clock kept at %ld", ticks, now);
 	event_new(_coop_event_reverted);
 }
@@ -2761,6 +2771,8 @@ void network_coop_host_tick(
 
 	if (!coop_game())
 		return;
+	coop_scripts_track_idle();
+	objects_report_bodies("host");
 	host_resend_update();
 	players_vitality_keep();
 	coop_enemies_update();
@@ -2789,6 +2801,24 @@ void network_coop_client_tick(
 	if (!coop_client())
 		return;
 	client_play_presentation();
+	objects_report_bodies("client");
+#if defined(OXBOX_COOP_TEST)
+	/* (v1.250 lab: debug.coop_test_respawn = N: the pause menu's RESPAWN N s into each level) */
+	{
+		char const *config_string(char const *key);
+		char const *at = config_string("debug.coop_test_respawn");
+
+		long seconds = 0;
+
+		while (at && *at >= '0' && *at <= '9')
+			seconds = seconds * 10 + *at++ - '0';
+		if (seconds && game_time_get() == seconds * TICKS_PER_SECOND)
+		{
+			platform_log("co-op test: RESPAWN asked");
+			network_coop_request_respawn(0);
+		}
+	}
+#endif
 	players_vitality_keep();
 	if (game_time_get() - coop_presentation.heard_time > PRESENTATION_SILENCE_TICKS)
 	{
@@ -2800,12 +2830,18 @@ void network_coop_client_tick(
 	host only counts machines it hears from */
 	if (!network_coop_skip_offered())
 		skip_vote.voted = FALSE;
-	else
+	if (network_coop_skip_offered() || skip_vote.respawn_ticks > 0)
 	{
 		struct distributed_coop_skip_vote_message message;
 
 		csmemset(&message.vote, 0, sizeof(message.vote));
 		message.vote.voted = skip_vote.voted;
+		if (skip_vote.respawn_ticks > 0)
+		{
+			skip_vote.respawn_ticks--;
+			message.vote.pad[0] = COOP_RESPAWN_MARK;
+			message.vote.pad[1] = skip_vote.respawn_controller;
+		}
 		distributed_send(&message, _distributed_message_coop_skip_vote, 1, (word)sizeof(message), _distributed_to_host);
 	}
 }
@@ -3034,6 +3070,38 @@ void network_coop_handle_skip_vote(
 		return;
 	skip_vote.client_heard_times[machine_index] = game_time_get();
 	skip_vote.client_vote_times[machine_index] = vote->voted ? game_time_get() : NONE;
+	if (vote->pad[0] == COOP_RESPAWN_MARK)
+		network_coop_respawn(machine_index, vote->pad[1]);
+}
+
+/* (v1.250) the pause menu's RESPAWN: the host kills that machine's controller's player (a client asked through its
+skip vote's message; the host's own, at once), who comes back beside a teammate once it's safe, as after any death */
+void network_coop_respawn(
+	long machine_index,
+	short controller_index)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+
+	if (!coop_host())
+		return;
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		if (player->network_player_data.machine_index == machine_index &&
+			player->network_player_data.controller_index == controller_index && player->unit_index != NONE)
+		{
+			unit_kill(player->unit_index);
+		}
+	}
+}
+
+/* client (v1.250): the pause menu's RESPAWN, asked of the host */
+void network_coop_request_respawn(
+	short controller_index)
+{
+	skip_vote.respawn_ticks = COOP_RESPAWN_SEND_TICKS;
+	skip_vote.respawn_controller = (byte)controller_index;
 }
 
 void network_coop_handle_device_groups(

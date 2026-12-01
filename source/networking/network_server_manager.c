@@ -2531,6 +2531,8 @@ void network_game_server_all_machines_have_loaded(
 	network_event("all machines have successfully loaded");
 
 	server->state = _network_game_server_state_ingame;
+	/* (port, v1.250: a won level's word to the clients said; the next win says it again) */
+	SET_FLAG(server->game.cooperative_flags, _network_game_cooperative_won_bit, FALSE);
 	server->time_of_first_client_loading_completion = 0;
 	/* (the machines that loaded first waited in silence: their timeouts
 	start now) */
@@ -4904,6 +4906,23 @@ void network_game_server_port_cooperative_won(
 	on its scoreboard (game_engine.c); co-op has neither, and every machine
 	was left on the level's last screen. */
 	network_game_server_reset_to_pregame(server);
+}
+
+void network_game_server_port_cooperative_level_won(
+	char const *next_map)
+{
+	struct network_game_server *server = global_network_game_server_get();
+
+	if (server)
+		SET_FLAG(server->game.cooperative_flags, _network_game_cooperative_won_bit, TRUE);
+#if defined(HALO_XBOX_TARGET)
+	if (next_map)
+	{
+		network_game_server_port_cooperative_switch(next_map);
+		return;
+	}
+#endif
+	network_game_server_port_cooperative_won(next_map);
 }
 
 /* port: reapply the co-op settings after a won round, since the playlist

@@ -114,5 +114,8 @@ void network_coop_reverted(long now);
 void network_coop_skip_done(void);
 /* the vote count to show, if a skippable cinematic is playing */
 boolean network_coop_skip_vote_status(short *votes, short *voters, boolean *voted);
+/* (v1.250) the pause menu's RESPAWN: the host's, for a machine's controller's player; a client's, asked of the host */
+void network_coop_respawn(long machine_index, short controller_index);
+void network_coop_request_respawn(short controller_index);
 
 #endif

@@ -62,6 +62,46 @@ in front, far enough back to see all of what holds them */
 
 /* the player each local player is watching, or NONE */
 static long coop_spectate_watched[MAXIMUM_LOCAL_PLAYERS] = { NONE, NONE, NONE, NONE };
+/* (v1.250) a death is seen first, as the campaign shows it: the camera stays on the body this long before it follows a
+teammate (it switched at once, mid-fight). Each local player's unit while alive, and when it died (game time + 1; 0:
+alive, or none to see: one joining, or a new level's) */
+#define SPECTATE_DEATH_HOLD_TICKS (5 * TICKS_PER_SECOND / 2)
+static long coop_spectate_last_unit[MAXIMUM_LOCAL_PLAYERS] = { NONE, NONE, NONE, NONE };
+static long coop_spectate_died_at[MAXIMUM_LOCAL_PLAYERS];
+
+/* director.c, every frame, for each local player alive or dead (a client's own deaths aren't counted, so a death is
+its unit gone while its body is still there) */
+void coop_spectate_track(
+	short local_player_index,
+	long unit_index)
+{
+	long *last = &coop_spectate_last_unit[local_player_index];
+	long *died_at = &coop_spectate_died_at[local_player_index];
+
+	if (local_player_index < 0 || local_player_index >= MAXIMUM_LOCAL_PLAYERS)
+		return;
+	if (unit_index != NONE)
+	{
+		*last = unit_index;
+		*died_at = 0;
+		return;
+	}
+	if (*last != NONE)
+	{
+		*died_at = object_try_and_get(*last) ? game_time_get() + 1 : 0;
+		*last = NONE;
+	}
+}
+
+/* still looking at its own body: died this lately */
+static boolean coop_spectate_death_held(
+	short local_player_index,
+	struct player_datum const *player)
+{
+	long died_at = coop_spectate_died_at[local_player_index];
+
+	return player->unit_index == NONE && died_at && game_time_get() + 1 - died_at < SPECTATE_DEATH_HOLD_TICKS;
+}
 
 /* input_abstraction.c: how many ticks the keyboard's jump key has been held */
 byte input_abstraction_port_accept(short controller_index);
@@ -148,8 +188,8 @@ long coop_spectate_unit(
 	player = player_get(self);
 	/* checked every frame so a press is never missed or counted twice */
 	next = next_pressed(player->network_player_data.controller_index);
-	/* alive: keep `watched`, so the next death starts on the same teammate */
-	if (player->unit_index != NONE)
+	/* alive: keep `watched`, so the next death starts on the same teammate; just dead: its own body for now */
+	if (coop_spectate_death_held(local_player_index, player) || player->unit_index != NONE)
 		return NONE;
 	if (*watched == NONE || !player_try_and_get(*watched) || player_get(*watched)->unit_index == NONE || next)
 	{
@@ -251,8 +291,12 @@ void coop_spectate_draw(
 	short local_player_index)
 {
 	long watched = coop_spectate_watched[local_player_index];
+	long self = local_player_get_player_index(local_player_index);
 	wchar_t text[96];
 	wchar_t const *hint;
+
+	if (self != NONE && coop_spectate_death_held(local_player_index, player_get(self)))
+		return;
 
 	/* nobody to watch yet (still joining): network_coop.c shows the host's
 	view from behind instead */

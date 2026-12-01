@@ -515,6 +515,7 @@ int oxbox_setting_perf_sweep = 0;   /* (the perf sweep: oxbox_perf.c, played by 
 int oxbox_setting_far_players = 1;   /* (v1.195: a network client's far players: network_distributed.c) */
 int oxbox_setting_resting_corpses = 1;   /* (v1.195: corpses at rest left alone: objects.c objects_update) */
 int oxbox_setting_resting_weapons = 1;   /* (v1.196: idle weapons lying still left alone: objects.c objects_update) */
+int oxbox_setting_show_campaign_parts;   /* (v1.250: a split level's later parts in the level lists, hmp_maps.c) */
 int oxbox_setting_resting_objects = 1;   /* (v1.200: parked vehicles, still equipment and scenery: objects.c objects_update) */
 int oxbox_setting_ram_cache = 1;         /* (a 128 MB console's RAM cache: oxbox_ram.c; 0 = off) */
 int oxbox_setting_lod_widescreen = 50;   /* (v1.201: widescreen models' level of detail size, percent: render_objects.c) */
@@ -760,6 +761,8 @@ static void read_settings(const char *path)
 			oxbox_setting_resting_weapons = value != 0;
 		else if (same_text(name, "resting_objects"))
 			oxbox_setting_resting_objects = value != 0;
+		else if (same_text(name, "show_campaign_parts"))
+			oxbox_setting_show_campaign_parts = value != 0;
 		else if (same_text(name, "ram_cache"))
 			oxbox_setting_ram_cache = value;
 		else if (same_text(name, "lod_widescreen"))

@@ -588,18 +588,24 @@ void player_profile_save_last_level_played(
 void player_profile_save_level_completed(
 	short local_player_index)
 {
+	player_profile_save_level_won(local_player_index, main_get_current_solo_level(), game_difficulty_level_get());
+}
+
+/* port: a level won, named (network co-op: the network game's map is the level, the solo map name isn't set; a
+client is told its host won it: network_client_manager.c) */
+void player_profile_save_level_won(
+	short local_player_index,
+	short level,
+	short difficulty)
+{
 	struct player_profile profile;
-	short level;
-	short difficulty;
 	long player_profile_index;
 
 	match_assert("c:\\halo\\SOURCE\\saved games\\player_profile.c", 0x197, (local_player_index>=0) && (local_player_index<MAXIMUM_NUMBER_OF_LOCAL_PLAYERS));
 
-	level = main_get_current_solo_level();
-	difficulty = game_difficulty_level_get();
 	/* port: a level not in the campaign (a Custom Edition map's, played
 	alone or as network co-op) is not the profile's to record */
-	if (level == NONE)
+	if (level == NONE || difficulty < 0 || difficulty >= NUMBER_OF_GAME_DIFFICULTY_LEVELS)
 		return;
 
 	match_assert("c:\\halo\\SOURCE\\saved games\\player_profile.c", 0x19D, (level>=0) && (level<NUMBER_OF_SINGLE_PLAYER_LEVELS) && (difficulty >= 0) && (difficulty < NUMBER_OF_GAME_DIFFICULTY_LEVELS));
