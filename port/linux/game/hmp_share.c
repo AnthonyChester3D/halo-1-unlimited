@@ -1567,6 +1567,9 @@ static void cl_finish(u32 now) {
         keep_genres(old, fin);
         rm_folder(old);
     }
+#if defined(OXBOX_TEST_MEMORY_STEPS)
+    { unsigned long oxbox_free_kb(void); lg("memory step: download: in place: %lu KB free", oxbox_free_kb()); }
+#endif
     g_shared_seen.t = 0;
     if (cache_files_forget_cached_map(g_cl.key)) lg("client: dropped the old build from Halo's map cache");
     /* (fetched ahead during a level: the map list is made again with the next lobby's, not with a level's memory) */
@@ -2492,6 +2495,9 @@ boolean map_share_download_begin(char const *level_name, unsigned long version, 
     maps_writable();
     g_dl_root = g_writable ? 0 : 1;               /* (an older version's download went to the other folder) */
     lg("client: the host's map %s (version %x) isn't here; asking the host for it", level_name, (u32)version);
+#if defined(OXBOX_TEST_MEMORY_STEPS)
+    { unsigned long oxbox_free_kb(void); lg("memory step: download: start: %lu KB free", oxbox_free_kb()); }
+#endif
     status("Map: asking the host", -1, 0);
     L_start("Asking the host for its map");
     return TRUE;

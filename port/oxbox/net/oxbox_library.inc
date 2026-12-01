@@ -26,8 +26,6 @@ int hmp_links_kind(char const *name);
 int hmp_links_have(char const *map);
 int oxbox_online_stock_map(char const *map);
 void hmp_maps_scan(void);
-long hmp_maps_find(char const *name);
-int _stricmp(char const *a, char const *b);
 extern int (*oxbox_library_listed)(char const *map);
 extern int (*oxbox_library_join)(char const *map, unsigned char const *identifier);
 extern int (*oxbox_library_row)(unsigned char const *identifier, char const *map, unsigned short *name, int size);
@@ -670,49 +668,14 @@ static void library_fetch(volatile long *stop)
 
 /* the library's map for a PC game's map name (an online listing's: its last part alone; a game's settings': whole),
 -1 none */
-/* (v1.254) an Xbox game's folder map ("+Library/X", "+X", "+Pack/X") this console hasn't, which the library has where
-its download lands under that same name (maps\Library\X, maps\Pack\X): its entry, else -1 (another group's copy
-would land beside a name the join can't use) */
-static long library_find_folder(char const *map)
-{
-	char group[32], item[32];
-	char const *slash = strchr(map + 1, '/');
-	long k;
-
-	if (hmp_maps_find(map) >= 0)
-		return -1;
-	if (slash)
-	{
-		library_copy(group, sizeof(group), map + 1, (int)(slash - map - 1));
-		library_copy(item, sizeof(item), slash + 1, (int)strlen(slash + 1));
-	}
-	else
-	{
-		group[0] = 0;
-		library_copy(item, sizeof(item), map + 1, (int)strlen(map + 1));
-	}
-	for (k = 0; k < library.map_count; k++)
-	{
-		struct library_map const *m = &library.maps[k];
-
-		if (m->is_pack || _stricmp(m->item, item))
-			continue;
-		if (m->pack[0] ? !_stricmp(m->pack, group) && m->pack_index >= 0 : !group[0] || !_stricmp(group, "Library"))
-			return k;
-	}
-	return -1;
-}
-
 static long library_find(char const *map)
 {
 	int kind;
 	unsigned long hash;
 	long k;
 
-	if (library.fetched != 1 || !map || !map[0])
+	if (library.fetched != 1 || !map || !map[0] || map[0] == '+')
 		return -1;
-	if (map[0] == '+')
-		return library_find_folder(map);
 	kind = hmp_links_kind(map);
 	hash = hmp_links_hash(map, kind ? kind : 2);
 	for (k = 0; k < library.link_count; k++)
@@ -1223,7 +1186,7 @@ static int library_row_hook(unsigned char const *identifier, char const *map, un
 		library_row_name(name, size, "(failed) ", 1);
 		return 1;
 	}
-	if (!oxbox_online_stock_map(map) && (map[0] == '+' || !hmp_links_have(map)) && library_find(map) >= 0)
+	if (!oxbox_online_stock_map(map) && !hmp_links_have(map) && library_find(map) >= 0)
 	{
 		library_row_name(name, size, "[GET] ", 1);
 		return 1;
@@ -1236,7 +1199,7 @@ static int library_join_hook(char const *map, unsigned char const *identifier)
 {
 	long index;
 
-	if (oxbox_online_stock_map(map) || (map[0] != '+' && hmp_links_have(map)))
+	if (oxbox_online_stock_map(map) || hmp_links_have(map))
 		return 0;
 	if (library.state == LIB_RUNNING)
 		return 1;                       /* (one at a time: its row says how far it is) */
