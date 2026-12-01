@@ -79,6 +79,11 @@ enum
 	BUTTON_STICK_DOWN = 17,
 	/* milliseconds: how long a host is reached for (p2p.c's JOIN_TIMEOUT) */
 	JOIN_TIMEOUT = 90000,
+	/* (v1.255) how long the list waits for a game it's joining: reached or not, it's given up then (it waited up to
+	90 s for the tunnel, and for ever when the tunnel came up but the game never answered: Llama's "joining forever") */
+	JOIN_GIVE_UP = 20000,
+	/* (v1.255) a join is let go once the list hasn't been shown this long (B out of it) */
+	JOIN_LEFT = 1500,
 	/* (v1.192) milliseconds a row listed online is highlighted before its host is reached for its ping
 	(hmp_online_peek), and how long that reach is given */
 	PEEK_DWELL = 700,
@@ -705,6 +710,12 @@ asked for while it is (oxbox_sdk.c oxbox_masters_frame) */
 public game's listing keeps coming from the brokers, which cost a console's game 6% of the processor all the time) */
 void hmp_online_browse_idle(void)
 {
+	/* (v1.255: a join let go once the list is left: it came back as JOINING... long after) */
+	if (online.joining && system_milliseconds() - online.shown_at > JOIN_LEFT)
+	{
+		platform_log("online: join let go: the list was left");
+		online.joining = FALSE;
+	}
 	if (online.browsing && system_milliseconds() - online.shown_at > 30000)
 	{
 		p2p_lobby_browse(FALSE);
@@ -798,12 +809,11 @@ static int listed_rows(int known_count, void **known)
 		else
 			row_name(row->game_name, NUMBEROF(row->game_name), game->failed ? "(failed) " : "", game->name);
 #if defined(OXBOX_CROSSPLAY)
-		/* (v1.224: a PC game on a map the library has: "[GET] ", how far its download is; got: joined. v1.254: an Xbox
-		game's folder map too (H1U servers, consoles): the library's GitHub copy, not the host's slow upload) */
+		/* (v1.224: a PC game on a map the library has: "[GET] ", how far its download is; got: joined) */
 		{
 			extern int (*oxbox_library_row)(unsigned char const *, char const *, unsigned short *, int);
 
-			if ((!game->on_xbox || game->map[0] == '+') && oxbox_library_row &&
+			if (!game->on_xbox && oxbox_library_row &&
 				oxbox_library_row(game->identifier, game->map, (unsigned short *)row->game_name, NUMBEROF(row->game_name)) == 2)
 				library_row = row;
 		}
@@ -963,14 +973,18 @@ int oxbox_online_add_rows(void **displayed, int count, int maximum, void const *
 				{
 					reached = index;
 					online.joining = FALSE;
+#if defined(OXBOX_TEST_MEMORY_STEPS)
+					{ unsigned long oxbox_free_kb(void); platform_log("memory step: join: host reached: %lu KB free", oxbox_free_kb()); }
+#endif
 					/* (an open game: joined at once, as if A were pressed on it) */
 					online.join_reached = row->open ? TRUE : FALSE;
 					break;
 				}
 			}
-			if (online.joining && !p2p_peer_reached(online.identifier, &address) &&
-				system_milliseconds() - online.time > JOIN_TIMEOUT)
+			(void)address;
+			if (online.joining && system_milliseconds() - online.time > JOIN_GIVE_UP)
 			{
+				platform_log("online: join given up: the game didn't answer in %d s", JOIN_GIVE_UP / 1000);
 				p2p_lobby_mark_failed(online.identifier);
 				online.joining = FALSE;
 			}
@@ -1224,13 +1238,21 @@ boolean oxbox_online_row_join(void const *server)
 		return FALSE;
 	}
 	game = &online_listed->games[row - online_listed->rows];
+	/* (v1.255) one join at a time: A on another game while one is being joined does nothing (it started a second) */
+	if (online.joining)
+	{
+		platform_log("online: A while joining: one join at a time");
+		return TRUE;
+	}
+#if defined(OXBOX_TEST_MEMORY_STEPS)
+	{ unsigned long oxbox_free_kb(void); platform_log("memory step: join: A on a game: %lu KB free", oxbox_free_kb()); }
+#endif
 #if defined(OXBOX_CROSSPLAY)
 	/* (v1.224: a PC game on a map the library has and this Xbox hasn't: the map got first, then joined) */
 	{
 		extern int (*oxbox_library_join)(char const *map, unsigned char const *identifier);
 
-		if (!memcmp(game->identifier, row->identifier, sizeof(row->identifier)) &&
-			(!game->on_xbox || game->map[0] == '+') && oxbox_library_join &&
+		if (!memcmp(game->identifier, row->identifier, sizeof(row->identifier)) && !game->on_xbox && oxbox_library_join &&
 			oxbox_library_join(game->map, row->identifier))
 			return TRUE;
 	}

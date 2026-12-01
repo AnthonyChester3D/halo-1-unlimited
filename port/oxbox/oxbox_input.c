@@ -135,7 +135,12 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 		extern unsigned long oxbox_texture_reads, oxbox_texture_read_bytes, oxbox_sound_reads;
 		static unsigned long last_memory_report, texture_reads_before, texture_bytes_before, sound_reads_before;
 		unsigned long t = GetTickCount();
+#if defined(OXBOX_TEST_MEMORY_STEPS)
+		/* (lab: every 2 s, to follow a join and its download) */
+		if (t - last_memory_report >= 2000)
+#else
 		if (t - last_memory_report >= 10000)
+#endif
 		{
 			MEMORYSTATUS memory;
 #if defined(OXBOX_MEM128_PROBE)
