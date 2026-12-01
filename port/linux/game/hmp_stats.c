@@ -34,7 +34,6 @@ by the background thread (hmp_share.c), as hmp_stats.tmp and then the swap.
 #define STATS_PATH "T:\\hmp_stats.txt"
 #define STATS_TEMPORARY_PATH "T:\\hmp_stats.tmp"
 #define MAXIMUM_STATS 4096
-#define LINE_FIELDS 114
 #define RECENT_PLAYS 10                     /* (the maps played last a download's room is never made from: hmp_share.c) */
 #define INVALID_FILE ((HANDLE)-1)
 
@@ -52,6 +51,13 @@ struct stat_line
 
 void *__stdcall LocalAlloc(unsigned int flags, unsigned int bytes);
 void *__stdcall LocalFree(void *memory);
+/* (v1.249) the lines, their hash and the file's text in memory straight from the kernel, all of it given back
+(oxbox_sdk.c): they grew by doubling in the heap, which kept the old copies' room, and the text (~120 KB with 900
+maps) was kept for good after a write */
+void *oxbox_pages_reserve(unsigned long most);
+int oxbox_pages_commit(void *base, unsigned long bytes);
+void *oxbox_pages_take(unsigned long bytes);
+void oxbox_pages_free(void *base);
 int __stdcall FlushFileBuffers(HANDLE file);
 void *oxbox_kernel_export(unsigned long ordinal);
 int __stdcall FileTimeToLocalFileTime(FILETIME const *file_time, FILETIME *local_file_time);
@@ -65,8 +71,7 @@ static struct
 	long count, capacity;
 	boolean loaded, dirty, counted;
 	short frozen;                       /* the file is there but none of it could be read: left alone */
-	char *buffer;                       /* the file as it will be written (Halo's thread fills it) */
-	unsigned long buffer_capacity;
+	char *buffer;                       /* the file as it will be written (Halo's thread fills it, and lets it go once written) */
 	volatile unsigned long buffer_length;
 	volatile boolean buffer_ready;      /* the background thread owns the buffer until it has written it */
 	volatile short write_error;
@@ -76,7 +81,7 @@ static struct
 	short sort;
 	unsigned short *hash;               /* key -> line + 1 (open addressing) */
 	long hash_size;
-} hmp_stats_globals = { NULL, 0, 0, FALSE, FALSE, FALSE, 0, NULL, 0, 0, FALSE, 0, FALSE, 0, 0, NONE };
+} hmp_stats_globals = { NULL, 0, 0, FALSE, FALSE, FALSE, 0, NULL, 0, FALSE, 0, FALSE, 0, 0, NONE };
 
 static char const *const sort_names[NUMBER_OF_HMP_SORTS] =
 {
@@ -150,8 +155,8 @@ static void hash_rebuild(void)
 	long size = 256, i;
 	while (size < hmp_stats_globals.capacity * 2) size *= 2;
 	if (hmp_stats_globals.hash && hmp_stats_globals.hash_size == size) return;
-	if (hmp_stats_globals.hash) LocalFree(hmp_stats_globals.hash);
-	hmp_stats_globals.hash = (unsigned short *)LocalAlloc(LMEM_ZEROINIT, (unsigned int)size * 2);
+	oxbox_pages_free(hmp_stats_globals.hash);
+	hmp_stats_globals.hash = (unsigned short *)oxbox_pages_take((unsigned long)size * 2);
 	hmp_stats_globals.hash_size = hmp_stats_globals.hash ? size : 0;
 	if (hmp_stats_globals.hash) for (i = 0; i < hmp_stats_globals.count; i++) hash_put(i);
 }
@@ -175,19 +180,16 @@ static struct stat_line *add(char const *key)
 	struct stat_line *line;
 	if (hmp_stats_globals.count == hmp_stats_globals.capacity)
 	{
-		long capacity = hmp_stats_globals.capacity ? hmp_stats_globals.capacity * 2 : 64;
-		struct stat_line *lines;
-		if (capacity > MAXIMUM_STATS) capacity = MAXIMUM_STATS;
-		if (hmp_stats_globals.count >= capacity) return NULL;
-		lines = (struct stat_line *)LocalAlloc(LMEM_ZEROINIT, (unsigned int)capacity * sizeof(struct stat_line));
-		if (!lines) return NULL;
-		if (hmp_stats_globals.lines)
+		/* (grown in place a page at a time) */
+		unsigned long bytes = ((unsigned long)(hmp_stats_globals.count + 1) * sizeof(struct stat_line) + 4095) & ~4095ul;
+		if (hmp_stats_globals.count >= MAXIMUM_STATS) return NULL;
+		if (!hmp_stats_globals.lines &&
+			!(hmp_stats_globals.lines = (struct stat_line *)oxbox_pages_reserve(MAXIMUM_STATS * sizeof(struct stat_line))))
 		{
-			memcpy(lines, hmp_stats_globals.lines, hmp_stats_globals.count * sizeof(struct stat_line));
-			LocalFree(hmp_stats_globals.lines);
+			return NULL;
 		}
-		hmp_stats_globals.lines = lines;
-		hmp_stats_globals.capacity = capacity;
+		if (!oxbox_pages_commit(hmp_stats_globals.lines, bytes)) return NULL;
+		hmp_stats_globals.capacity = (long)(bytes / sizeof(struct stat_line));
 		hash_rebuild();
 	}
 	line = &hmp_stats_globals.lines[hmp_stats_globals.count++];
@@ -320,15 +322,15 @@ static void format(void)
 	char *o;
 	long i;
 	if (hmp_stats_globals.frozen) { hmp_stats_globals.dirty = FALSE; return; }
-	for (i = 0; i < hmp_stats_globals.count; i++) need += (unsigned long)strlen(hmp_stats_globals.lines[i].key) + LINE_FIELDS;
-	if (need > hmp_stats_globals.buffer_capacity)
+	/* (v1.249: a field only when it isn't 0, first= always: a map never played is its name and the day it showed up;
+	the readers take a missing field as 0) */
+	for (i = 0; i < hmp_stats_globals.count; i++)
 	{
-		char *buffer = (char *)LocalAlloc(0, need + 1024);
-		if (!buffer) return;
-		if (hmp_stats_globals.buffer) LocalFree(hmp_stats_globals.buffer);
-		hmp_stats_globals.buffer = buffer;
-		hmp_stats_globals.buffer_capacity = need + 1024;
+		struct stat_line const *line = &hmp_stats_globals.lines[i];
+		need += (unsigned long)strlen(line->key) + 20 + (line->plays ? 18 : 0) + (line->last ? 17 : 0) +
+			(line->favorite ? 7 : 0) + (line->hidden ? 8 : 0) + (line->order ? 18 : 0) + (line->download_mb ? 10 : 0);
 	}
+	if (!(hmp_stats_globals.buffer = (char *)oxbox_pages_take(need))) return;
 	o = scpy(hmp_stats_globals.buffer, head);
 	if (hmp_stats_globals.sort >= 0 && hmp_stats_globals.sort < NUMBER_OF_HMP_SORTS)
 	{
@@ -340,11 +342,11 @@ static void format(void)
 	{
 		struct stat_line *line = &hmp_stats_globals.lines[i];
 		o = scpy(o, line->key);
-		o = scpy(o, "  plays="); o = put_number(o, line->plays);
-		o = scpy(o, "  last="); o = put_date(o, line->last);
+		if (line->plays) { o = scpy(o, "  plays="); o = put_number(o, line->plays); }
+		if (line->last) { o = scpy(o, "  last="); o = put_date(o, line->last); }
 		o = scpy(o, "  first="); o = put_date(o, line->first);
-		o = scpy(o, "  fav="); *o++ = (char)('0' + line->favorite);
-		o = scpy(o, "  hide="); *o++ = (char)('0' + line->hidden);
+		if (line->favorite) o = scpy(o, "  fav=1");
+		if (line->hidden) o = scpy(o, "  hide=1");
 		if (line->order) { o = scpy(o, "  order="); o = put_number(o, line->order); }
 		if (line->download_mb) { o = scpy(o, "  dl="); o = put_number(o, line->download_mb); }
 		o = scpy(o, "\r\n");
@@ -471,6 +473,12 @@ void hmp_stats_tick(void)
 		hmp_stats_globals.write_error_told = TRUE;
 		hmp_log("stats: couldn't %s", hmp_stats_globals.write_error == 1 ? "create T:\\hmp_stats.tmp" :
 			hmp_stats_globals.write_error == 2 ? "write T:\\hmp_stats.tmp (disk full?)" : "rename T:\\hmp_stats.tmp to hmp_stats.txt");
+	}
+	/* (the text let go once the background thread has written it) */
+	if (hmp_stats_globals.buffer && !hmp_stats_globals.buffer_ready)
+	{
+		oxbox_pages_free(hmp_stats_globals.buffer);
+		hmp_stats_globals.buffer = NULL;
 	}
 	if (hmp_stats_globals.dirty && !hmp_stats_globals.buffer_ready && hmp_worker_running()) format();
 }

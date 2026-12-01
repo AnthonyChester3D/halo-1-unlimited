@@ -124,6 +124,10 @@ static struct
 leaves the stack 8 bytes off) */
 void *__stdcall LocalAlloc(unsigned int flags, unsigned int bytes);
 void *__stdcall LocalFree(void *memory);
+void *oxbox_pages_reserve(unsigned long most);   /* (v1.249: the index's tables, all of it given back: oxbox_sdk.c) */
+int oxbox_pages_commit(void *base, unsigned long bytes);
+void *oxbox_pages_take(unsigned long bytes);
+void oxbox_pages_free(void *base);
 unsigned long hmp_share_map_version(char const *level_name);
 boolean hmp_map_file_path(char const *level_name, char *path, long size);
 
@@ -350,7 +354,7 @@ void hmp_links_scan_begin(void)
 		return;
 	if (ReadFile(file, head, sizeof(head), &got, NULL) && got == sizeof(head) && head[0] == LINK_MEMORY_MAGIC &&
 		head[1] && head[1] <= LINK_MAXIMUM &&
-		(links.memory = (struct link_scanned *)LocalAlloc(0, head[1] * sizeof(*links.memory))) != NULL)
+		(links.memory = (struct link_scanned *)oxbox_pages_take(head[1] * sizeof(*links.memory))) != NULL)
 	{
 		if (ReadFile(file, links.memory, head[1] * sizeof(*links.memory), &got, NULL) && got == head[1] * sizeof(*links.memory))
 			links.memory_count = (long)head[1];
@@ -369,23 +373,16 @@ void hmp_links_scan_file(long map_key, char const *key, char const *path, char c
 		return;
 	if (links.scanned_count >= links.scanned_capacity)
 	{
-		long capacity = links.scanned_capacity ? links.scanned_capacity * 2 : links.memory_count + 64;
-		struct link_scanned *grown;
+		/* (grown in place a page at a time) */
+		unsigned long bytes = ((unsigned long)(links.scanned_count + 1) * sizeof(*links.scanned) + 4095) & ~4095ul;
 
-		if (capacity > LINK_MAXIMUM)
-			capacity = LINK_MAXIMUM;
-		if (links.scanned_count >= capacity ||
-			!(grown = (struct link_scanned *)LocalAlloc(0, (unsigned int)capacity * sizeof(*grown))))
+		if (links.scanned_count >= LINK_MAXIMUM ||
+			(!links.scanned && !(links.scanned = (struct link_scanned *)oxbox_pages_reserve(LINK_MAXIMUM * sizeof(*links.scanned)))) ||
+			!oxbox_pages_commit(links.scanned, bytes))
 		{
 			return;
 		}
-		if (links.scanned)
-		{
-			memcpy(grown, links.scanned, (size_t)links.scanned_count * sizeof(*grown));
-			LocalFree(links.scanned);
-		}
-		links.scanned = grown;
-		links.scanned_capacity = capacity;
+		links.scanned_capacity = (long)(bytes / sizeof(*links.scanned));
 	}
 	scanned = &links.scanned[links.scanned_count++];
 	scanned->map_key = map_key;
@@ -446,7 +443,7 @@ void hmp_links_scan_end(long map_count)
 	for (k = 0; k < links.scanned_count; k++)
 		if (links.scanned[k].entry.kind && links.scanned[k].entry.map_index != NONE)
 			count++;
-	table = (struct link_table *)LocalAlloc(LMEM_ZEROINIT, sizeof(*table) + (unsigned int)count * sizeof(table->entry[0]));
+	table = (struct link_table *)oxbox_pages_take(sizeof(*table) + (unsigned long)count * sizeof(table->entry[0]));
 	if (table)
 	{
 		for (k = 0; k < links.scanned_count; k++)
@@ -464,8 +461,7 @@ void hmp_links_scan_end(long map_count)
 		__sync_synchronize();
 		while (links.readers)
 			Sleep(0);
-		if (old)
-			LocalFree(old);
+		oxbox_pages_free(old);
 	}
 	if (links.scanned_read || links.scanned_count != links.memory_count)
 	{
@@ -483,10 +479,8 @@ void hmp_links_scan_end(long map_count)
 	}
 	hmp_log("links: %ld of %ld folder maps (%ld files, %ld read)", table ? table->count : 0L, map_count,
 		links.scanned_count, links.scanned_read);
-	if (links.scanned)
-		LocalFree(links.scanned);
-	if (links.memory)
-		LocalFree(links.memory);
+	oxbox_pages_free(links.scanned);
+	oxbox_pages_free(links.memory);
 	links.scanned = NULL;
 	links.memory = NULL;
 	links.scanned_count = links.scanned_capacity = links.memory_count = 0;

@@ -877,6 +877,9 @@ static void campaign_picker_build(struct cache_file_tag_instance *grown)
 		definition->event_handlers.address = handlers;
 	}
 	platform_log("menus: SELECT CAMPAIGN added (%ld campaigns besides Halo's)", campaigns);
+#if defined(OXBOX_TEST_MEMORY_STEPS)
+	{ unsigned long oxbox_free_kb(void); platform_log("memory step: menus: %lu KB free", oxbox_free_kb()); }
+#endif
 }
 
 /* no campaign to play (Halo's levels weren't installed: the installer's "Campaign: Not included"; and none imported): the
@@ -1147,6 +1150,9 @@ static void menus_build(void)
 	oxbox_menus.original_count = existing;
 	cache_files_set_tag_instances(grown, existing + oxbox_menus.count);
 	platform_log("menus: VEHICLE OPTIONS and OPTIONS added (%ld tags)", oxbox_menus.count);
+#if defined(OXBOX_TEST_MEMORY_STEPS)
+	{ unsigned long oxbox_free_kb(void); platform_log("memory step: menus: %lu KB free", oxbox_free_kb()); }
+#endif
 }
 
 /* a list's rows' spinners, in order (count at most) */

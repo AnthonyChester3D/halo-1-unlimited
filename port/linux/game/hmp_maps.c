@@ -138,6 +138,12 @@ struct preview_slot
 
 void *__stdcall LocalAlloc(unsigned int flags, unsigned int bytes);
 void *__stdcall LocalFree(void *memory);
+/* (v1.249) the big tables' memory straight from the kernel, all of it given back (oxbox_sdk.c): see names_add */
+void *oxbox_pages_reserve(unsigned long most);
+int oxbox_pages_commit(void *base, unsigned long bytes);
+void *oxbox_pages_take(unsigned long bytes);
+void oxbox_pages_free(void *base);
+#define NAMES_MOST (512 * 1024)                 /* the name block's address space (2048 maps' keys, files and links) */
 /* (stdcall, as XAPI's own: undeclared, it was called as cdecl and the caller took its argument off the stack a second
 time. hmp_maps_note_gametypes then returned to its own first argument: v1.211's dense sweep crashed on Gemini, a map
 without CTF's flags played as Slayer, writing "Gametypes:" into its info .txt) */
@@ -212,19 +218,17 @@ static boolean has_text(char const *s, char const *t)
 static char const *map_string(long offset) { return hmp_maps_globals.names + offset; }
 #define MAP_KEY(i) map_string(hmp_maps_globals.maps[i].key)
 
-/* a string into the name block (grown as needed): its offset, NONE when out of memory */
+/* a string into the name block (grown as needed): its offset, NONE when out of memory. (v1.249) The block grows in place,
+a page at a time, in address space reserved at the first name (oxbox_pages_reserve): it grew by doubling in the heap, and
+the heap kept the old copies' room (~60 KB of 890 maps' 288 KB) */
 static long names_add(char const *s)
 {
 	long length = (long)strlen(s) + 1, offset;
 	if (hmp_maps_globals.names_size + length > hmp_maps_globals.names_capacity)
 	{
-		long capacity = hmp_maps_globals.names_capacity ? hmp_maps_globals.names_capacity * 2 : 4096;
-		char *names;
-		while (capacity < hmp_maps_globals.names_size + length) capacity *= 2;
-		names = (char *)LocalAlloc(0, (unsigned int)capacity);
-		if (!names) return NONE;
-		if (hmp_maps_globals.names) { memcpy(names, hmp_maps_globals.names, hmp_maps_globals.names_size); LocalFree(hmp_maps_globals.names); }
-		hmp_maps_globals.names = names;
+		long capacity = (hmp_maps_globals.names_size + length + 4095) & ~4095L;
+		if (!hmp_maps_globals.names && !(hmp_maps_globals.names = (char *)oxbox_pages_reserve(NAMES_MOST))) return NONE;
+		if (capacity > NAMES_MOST || !oxbox_pages_commit(hmp_maps_globals.names, (unsigned long)capacity)) return NONE;
 		hmp_maps_globals.names_capacity = capacity;
 	}
 	offset = hmp_maps_globals.names_size;
@@ -409,7 +413,7 @@ static struct hmp_menu_memory *menu_memory(void)
 	if (!hmp_maps_globals.menu)
 	{
 		long k;
-		hmp_maps_globals.menu = (struct hmp_menu_memory *)LocalAlloc(LMEM_ZEROINIT, sizeof(struct hmp_menu_memory));
+		hmp_maps_globals.menu = (struct hmp_menu_memory *)oxbox_pages_take(sizeof(struct hmp_menu_memory));
 		if (hmp_maps_globals.menu) for (k = 0; k < INFO_CACHE_COUNT; k++) hmp_maps_globals.menu->info[k].map_index = NONE;
 	}
 	return hmp_maps_globals.menu;
@@ -420,8 +424,8 @@ static boolean table_allocate(void)
 	long capacity = (HMP_STOCK_LEVELS + hmp_maps_globals.map_count) * 3;
 	if (capacity > MAXIMUM_LIST_POSITIONS) capacity = MAXIMUM_LIST_POSITIONS;
 	if (hmp_maps_globals.table && hmp_maps_globals.table_capacity >= capacity) return TRUE;
-	if (hmp_maps_globals.table) LocalFree(hmp_maps_globals.table);
-	hmp_maps_globals.table = (char **)LocalAlloc(0, (unsigned int)capacity * sizeof(char *));
+	oxbox_pages_free(hmp_maps_globals.table);
+	hmp_maps_globals.table = (char **)oxbox_pages_take((unsigned long)capacity * sizeof(char *));
 	hmp_maps_globals.table_capacity = hmp_maps_globals.table ? capacity : 0;
 	return hmp_maps_globals.table != NULL;
 }
@@ -535,13 +539,13 @@ static void scan_memory_load(void)
 		if (file == INVALID_FILE) continue;
 		if (ReadFile(file, head, sizeof(head), &got, NULL) && got == sizeof(head) && head[0] == SCAN_MEMORY_MAGIC &&
 			head[1] > 0 && head[1] <= MAXIMUM_FOLDER_MAPS &&
-			(scan_memory = (struct scan_memory_entry *)LocalAlloc(0, head[1] * sizeof(*scan_memory))) != NULL)
+			(scan_memory = (struct scan_memory_entry *)oxbox_pages_take(head[1] * sizeof(*scan_memory))) != NULL)
 		{
 			if (ReadFile(file, scan_memory, head[1] * sizeof(*scan_memory), &got, NULL) && got == head[1] * sizeof(*scan_memory))
 				scan_memory_count = (long)head[1];
 			else
 			{
-				LocalFree(scan_memory);
+				oxbox_pages_free(scan_memory);
 				scan_memory = NULL;
 			}
 		}
@@ -573,7 +577,7 @@ static void scan_memory_save(void)
 	struct scan_memory_entry *table;
 	if (scan_memory_misses || count != scan_memory_count)
 	{
-		table = count ? (struct scan_memory_entry *)LocalAlloc(0, (unsigned int)count * sizeof(*table)) : NULL;
+		table = count ? (struct scan_memory_entry *)oxbox_pages_take((unsigned long)count * sizeof(*table)) : NULL;
 		for (k = 0; table && k < count; k++)
 		{
 			table[k].key_hash = scan_key_hash(MAP_KEY(k));
@@ -592,9 +596,9 @@ static void scan_memory_save(void)
 			CloseHandle(file);
 			if (done) break;
 		}
-		if (table) LocalFree(table);
+		oxbox_pages_free(table);
 	}
-	if (scan_memory) LocalFree(scan_memory);
+	oxbox_pages_free(scan_memory);
 	scan_memory = NULL;
 	scan_memory_count = 0;
 }
@@ -1351,7 +1355,7 @@ static void stamp_series(long i, unsigned char *texture)
 {
 	unsigned long got = 0;
 	HANDLE file;
-	unsigned char *series = (unsigned char *)LocalAlloc(0, SERIES_MAXIMUM_SIZE);
+	unsigned char *series = (unsigned char *)oxbox_pages_take(SERIES_MAXIMUM_SIZE);
 	if (!series) return;
 	file = open_read(pack_path(hmp_maps_globals.picture_path, i, "series.bin"));
 	if (file != INVALID_FILE)
@@ -1360,7 +1364,7 @@ static void stamp_series(long i, unsigned char *texture)
 		CloseHandle(file);
 		series_stamp(texture, series, (long)got);
 	}
-	LocalFree(series);
+	oxbox_pages_free(series);
 }
 
 /* ---------- public code */
@@ -1377,6 +1381,13 @@ static boolean hmp_menus_running(void)
 static long hmp_maps_scans;
 long hmp_maps_generation(void) { return hmp_maps_scans; }
 
+#if defined(OXBOX_TEST_MEMORY_STEPS)
+/* lab: free memory at the scan's steps (where a big collection's memory goes) */
+#define MEMORY_STEP(what) do { unsigned long oxbox_free_kb(void); platform_log("memory step: %s: %lu KB free", what, oxbox_free_kb()); } while (0)
+#else
+#define MEMORY_STEP(what) ((void)0)
+#endif
+
 void hmp_maps_scan(void)
 {
 	long i, j, n, old_count = hmp_maps_globals.map_count, misses = 0;
@@ -1389,6 +1400,7 @@ void hmp_maps_scan(void)
 
 	oxbox_boot_step = "scanning the folder maps";
 #endif
+	MEMORY_STEP("scan: start");
 
 	if (!hmp_maps_globals.scanned)
 	{
@@ -1409,9 +1421,10 @@ void hmp_maps_scan(void)
 #if defined(OXBOX_CROSSPLAY)
 	hmp_links_scan_begin();
 #endif
-	if (n && (hmp_maps_globals.maps = (struct hmp_map *)LocalAlloc(LMEM_ZEROINIT, (unsigned int)n * sizeof(struct hmp_map))) != NULL)
+	if (n && (hmp_maps_globals.maps = (struct hmp_map *)oxbox_pages_take((unsigned long)n * sizeof(struct hmp_map))) != NULL)
 	{
 		scan_memory_load();
+		MEMORY_STEP("scan: table allocated");
 		scan_root(0, n);
 		scan_root(1, n);
 		listed = GetTickCount() - start;
@@ -1472,24 +1485,29 @@ void hmp_maps_scan(void)
 	for (i = 0; i < hmp_maps_globals.map_count; i++) hmp_links_scan_map(i, hmp_maps_globals.maps[i].key);
 	hmp_links_scan_end(hmp_maps_globals.map_count);
 #endif
+	MEMORY_STEP("scan: folders listed, sorted");
 	misses = scan_memory_misses;
 	scan_memory_save();
-	if (old_maps) LocalFree(old_maps);
-	if (old_names) LocalFree(old_names);
+	MEMORY_STEP("scan: memory saved");
+	oxbox_pages_free(old_maps);
+	oxbox_pages_free(old_names);
 	/* (the list is the menus': during a game it's built when the menus come back) */
 	if (hmp_menus_running())
 	{
 		hmp_browse_scan(hmp_maps_globals.map_count);
+		MEMORY_STEP("scan: browser");
 		build_list();
+		MEMORY_STEP("scan: list built");
 	}
 	else if (hmp_maps_globals.table)
 	{
-		LocalFree(hmp_maps_globals.table);
+		oxbox_pages_free(hmp_maps_globals.table);
 		hmp_maps_globals.table = NULL;
 		hmp_maps_globals.table_count = hmp_maps_globals.table_capacity = 0;
 	}
 	for (i = 0; i < HMP_STOCK_LEVELS; i++) hmp_stats_seen(hmp_maps_stock_name(i));
 	for (i = 0; i < hmp_maps_globals.map_count; i++) hmp_stats_seen(MAP_KEY(i));
+	MEMORY_STEP("scan: stats");
 	hmp_log("maps: %d folder maps (%d in T:\\maps, %d in both), %d KB of names, in %d ms (folders %d ms, %d headers read)",
 		hmp_maps_globals.map_count, hmp_maps_globals.scan_t, hmp_maps_globals.scan_both,
 		(hmp_maps_globals.names_capacity + 1023) / 1024, GetTickCount() - start, listed, misses);
@@ -1997,8 +2015,10 @@ long hmp_maps_unpin_all(void (*each)(char const *key))
 void hmp_menu_memory_release(void)
 {
 	long before = (hmp_maps_globals.menu ? (long)sizeof(struct hmp_menu_memory) : 0) + hmp_maps_globals.table_capacity * 4;
-	if (hmp_maps_globals.menu) { LocalFree(hmp_maps_globals.menu); hmp_maps_globals.menu = NULL; }
-	if (hmp_maps_globals.table) { LocalFree(hmp_maps_globals.table); hmp_maps_globals.table = NULL; }
+	oxbox_pages_free(hmp_maps_globals.menu);
+	hmp_maps_globals.menu = NULL;
+	oxbox_pages_free(hmp_maps_globals.table);
+	hmp_maps_globals.table = NULL;
 	hmp_maps_globals.table_count = hmp_maps_globals.table_capacity = 0;
 	hmp_browse_scan(NONE);                      /* (the browser's tables too) */
 	previews_forget(NONE);

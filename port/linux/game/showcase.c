@@ -1911,7 +1911,13 @@ void showcase_update(
 	if (!showcase_playlist.written && main_menu_loaded && main_menu_screen_is_active() && !network_game_is_active() &&
 		hmp_maps_count() > 0)
 	{
+#if defined(OXBOX_TEST_MEMORY_STEPS)
+		{ unsigned long oxbox_free_kb(void); platform_log("memory step: showcase list: before %lu KB free", oxbox_free_kb()); }
+#endif
 		showcase_playlist_write();
+#if defined(OXBOX_TEST_MEMORY_STEPS)
+		{ unsigned long oxbox_free_kb(void); platform_log("memory step: showcase list: after %lu KB free", oxbox_free_kb()); }
+#endif
 	}
 	if (showcase.state == _showcase_off)
 	{

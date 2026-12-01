@@ -1061,7 +1061,7 @@ void player_control_fix_for_loaded_game_state(
 		else
 		{
 			error(2,
-				"tried to fix broken player control for a game w/ player_spawn_count= %d... but we don't allow restored games for anything other than player_spawn_count= 1",
+				"broken player control with player_spawn_count= %d: restored games need player_spawn_count= 1",
 				player_spawn_count);
 		}
 	}
