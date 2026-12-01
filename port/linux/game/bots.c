@@ -142,6 +142,8 @@ static struct
 	char suggested_map[128];
 	short suggested_players;
 	short difficulty;
+	short fill_count;                       /* (v1.250 server) "fill N": the suggested mode made up to N, not the map's */
+	boolean even_teams;                     /* (server.bots_even_teams) a team game's players made even by a bot */
 } bots_globals =
 #if defined(OXBOX_TEST_BOTS)
 	{ 0, _bots_mode_custom, OXBOX_TEST_BOTS, "", 0, _bots_difficulty_normal };
@@ -237,7 +239,7 @@ static short bots_wanted(
 	switch (bots_globals.mode)
 	{
 	case _bots_mode_suggested:
-		wanted = (short)(bots_suggested_players() - people);
+		wanted = (short)((bots_globals.fill_count ? bots_globals.fill_count : bots_suggested_players()) - people);
 		break;
 	case _bots_mode_max:
 		wanted = (short)(HALO_PORT_MAXIMUM_HOSTED_PLAYERS - people);
@@ -252,6 +254,19 @@ static short bots_wanted(
 		wanted = BOTS_MOST;
 	if (wanted < 0)
 		wanted = 0;
+#if !defined(HALO_XBOX_TARGET)
+	/* (v1.250: a dedicated server's even teams: an odd count of players in a team game made even by one bot more, if
+	the server has room for it) */
+	{
+		short most = 0;
+
+		if (bots_globals.even_teams && network_game_server_team_game(&most) && (people + wanted) % 2 &&
+			people + wanted < MIN(most, HALO_PORT_MAXIMUM_HOSTED_PLAYERS) && wanted < BOTS_MOST)
+		{
+			wanted++;
+		}
+	}
+#endif
 	return wanted;
 }
 
@@ -8194,6 +8209,7 @@ static void bots_act(
 #if !defined(HALO_XBOX_TARGET)
 int halo_server_mode(void);
 char const *config_string(char const *name);
+int config_boolean(const char *name);
 
 /* a setting's word, whatever its letters' case */
 static boolean bots_setting_is(
@@ -8220,10 +8236,25 @@ static void bots_server_settings(
 	read_time = now;
 	mode = config_string("server.bots");
 	difficulty = config_string("server.bots_difficulty");
+	bots_globals.even_teams = (boolean)(config_boolean("server.bots_even_teams") != 0);
+	bots_globals.fill_count = 0;
 	if (!mode || bots_setting_is(mode, "off") || !mode[0])
 		bots_globals.mode = _bots_mode_off;
 	else if (bots_setting_is(mode, "suggested"))
 		bots_globals.mode = _bots_mode_suggested;
+	else if ((mode[0] | 0x20) == 'f' && (mode[1] | 0x20) == 'i' && (mode[2] | 0x20) == 'l' && (mode[3] | 0x20) == 'l')
+	{
+		/* (v1.250: "fill N": bots make the game up to N players, giving a person who joins their place) */
+		char const *digit = mode + 4;
+		long count = 0;
+
+		while (*digit && (*digit < '0' || *digit > '9'))
+			digit++;
+		for (; *digit >= '0' && *digit <= '9' && count < 1000; digit++)
+			count = count * 10 + (*digit - '0');
+		bots_globals.mode = count > 0 ? _bots_mode_suggested : _bots_mode_off;
+		bots_globals.fill_count = (short)MIN(count, HALO_PORT_MAXIMUM_HOSTED_PLAYERS);
+	}
 	else if (bots_setting_is(mode, "max"))
 		bots_globals.mode = _bots_mode_max;
 	else
@@ -8248,7 +8279,7 @@ static void bots_server_settings(
 }
 #endif
 
-/* whether a dedicated server plays with bots (server.bots): it lets in no PC then (network_server_manager.c) */
+/* whether a dedicated server plays with bots (server.bots, or server.bots_even_teams' one) */
 boolean bots_server_on(
 	void)
 {
@@ -8256,7 +8287,7 @@ boolean bots_server_on(
 	if (halo_server_mode())
 	{
 		bots_server_settings();
-		return bots_globals.mode != _bots_mode_off;
+		return bots_globals.mode != _bots_mode_off || bots_globals.even_teams;
 	}
 #endif
 	return FALSE;
@@ -8377,8 +8408,9 @@ void bots_showcase(
 }
 #endif
 
-/* the bot to leave: one dead (waiting to respawn, so nobody sees a player
-vanish), else the lowest score, else the last; NONE when there is none */
+/* the bot to leave: (v1.250: in a team game, one of the team with the most players, so the teams stay even when a
+person takes its place) one dead (waiting to respawn, so nobody sees a player vanish), else the lowest score, else the
+last; NONE when there is none */
 long bots_pick_leaver(
 	struct network_player *players,
 	long count)
@@ -8387,6 +8419,29 @@ long bots_pick_leaver(
 	boolean best_dead = FALSE;
 	long best_score = 0;
 	long index;
+	long team_counts[2] = { 0, 0 };
+	long big_team = NONE;
+	boolean teams = FALSE;
+
+#if !defined(HALO_XBOX_TARGET)
+	teams = network_game_server_team_game(NULL);
+#endif
+	for (index = 0; teams && index < count; index++)
+	{
+		if (network_player_is_valid(&players[index]) && players[index].team_index >= 0 && players[index].team_index < 2)
+			team_counts[players[index].team_index]++;
+	}
+	if (teams && team_counts[0] != team_counts[1])
+	{
+		big_team = team_counts[0] > team_counts[1] ? 0 : 1;
+		for (index = 0; index < count; index++)
+		{
+			if (network_player_is_bot(&players[index]) && players[index].team_index == big_team)
+				break;
+		}
+		if (index >= count)
+			big_team = NONE;               /* (no bot on it: any) */
+	}
 
 	for (index = 0; index < count; index++)
 	{
@@ -8395,7 +8450,7 @@ long bots_pick_leaver(
 		boolean dead = FALSE;
 		long score = 0;
 
-		if (!network_player_is_bot(player))
+		if (!network_player_is_bot(player) || (big_team != NONE && player->team_index != big_team))
 			continue;
 		datum = game_in_progress() ? bots_player_at(player->player_list_index) : NULL;
 		if (datum)

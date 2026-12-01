@@ -65,3 +65,22 @@ test("the pool's save: rows with no gametype ticked left out", () => {
   assert.deepStrictEqual(body, { playlist: 'pool', recent: 16, columns: ['slayer', 'ctf'],
     maps: [{ map: 'bloodgulch', gametypes: ['ctf', 'slayer'] }] });
 });
+
+const { h1uBotsParse, h1uBotsText } = require('../../port/assets/server_ui/h1u.js');
+
+test('server.bots as the Bots panel shows it, and back', () => {
+  assert.deepStrictEqual(h1uBotsParse('fill 8'), { mode: 'fill', count: 8 });
+  assert.deepStrictEqual(h1uBotsParse('Fill to 12'), { mode: 'fill', count: 12 });
+  assert.deepStrictEqual(h1uBotsParse('5'), { mode: 'count', count: 5 });
+  assert.deepStrictEqual(h1uBotsParse('suggested'), { mode: 'suggested', count: 8 });
+  assert.deepStrictEqual(h1uBotsParse('off'), { mode: 'off', count: 8 });
+  assert.deepStrictEqual(h1uBotsParse(''), { mode: 'off', count: 8 });
+  assert.deepStrictEqual(h1uBotsParse('fill'), { mode: 'off', count: 8 });
+  assert.strictEqual(h1uBotsText('fill', '8'), 'fill 8');
+  assert.strictEqual(h1uBotsText('count', 4), '4');
+  assert.strictEqual(h1uBotsText('count', 16), null);
+  assert.strictEqual(h1uBotsText('fill', 16), 'fill 16');
+  assert.strictEqual(h1uBotsText('fill', 12, 10), null);
+  assert.strictEqual(h1uBotsText('fill', 'x'), null);
+  assert.strictEqual(h1uBotsText('max', ''), 'max');
+});

@@ -993,13 +993,21 @@ static const struct config_setting config_settings[] =
 	/* oxbox: Halo 1 Unlimited's bots on a dedicated server (port/linux/game/bots.c) */
 	{ "server.bots", _config_string, "\"off\"", "HALO_SERVER_BOTS", _environment_value, _platform_server,
 		"Halo 1 Unlimited's bots in the games: \"off\", \"suggested\" (made up to\n"
-		"the map's suggested players), \"max\" (up to server.max_players), or a\n"
-		"number of bots (1 to 15). They join once a person is in, give a person\n"
-		"who joins their place, and leave when nobody is left. Each is a player\n"
-		"of a machine of its own, so PCs see them as well as Xboxes." },
+		"the map's suggested players), \"fill 8\" (made up to 8 players, any\n"
+		"number up to server.max_players), \"max\" (up to server.max_players), or\n"
+		"a number of bots (1 to 15). They join once a person is in, give a person\n"
+		"who joins their place (one of the bigger team's in a team game), and\n"
+		"leave when nobody is left. Each is a player of a machine of its own, so\n"
+		"PCs see them as well as Xboxes. sv_set and the web page's Status tab\n"
+		"change it while the server runs (not when HALO_SERVER_BOTS sets it)." },
 	{ "server.bots_difficulty", _config_string, "\"normal\"", "HALO_SERVER_BOTS_DIFFICULTY", _environment_value,
 		_platform_server,
 		"The bots' skill: \"easy\", \"normal\", \"heroic\" or \"legendary\" (Halo's own names; \"hard\" still means heroic)." },
+	{ "server.bots_even_teams", _config_boolean, "false", "HALO_SERVER_BOTS_EVEN_TEAMS", _environment_value,
+		_platform_server,
+		"In a team game, an odd number of players made even by one bot more\n"
+		"(on the smaller team), within server.max_players. It counts with\n"
+		"server.bots' bots, and works with server.bots off too." },
 	{ "server.host_scripts", _config_boolean, "false", "HALO_SERVER_HOST_SCRIPTS", _environment_value, _platform_server,
 		"Only the server runs the map's scripts in multiplayer, as in co-op, and\n"
 		"sends the players what they change (doors, elevators, objects, sounds,\n"

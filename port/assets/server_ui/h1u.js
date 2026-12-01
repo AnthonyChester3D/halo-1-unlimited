@@ -16,6 +16,9 @@
 //   map, /api/maps' "supports", else its info.txt's "Gametypes:"; Halo's maps take them all). Each row says who can
 //   join it: Crossplay (Xboxes and PCs: Halo's maps, and folder maps linked to a Custom Edition map), Xbox only (a
 //   folder map with no link), PC only (a Custom Edition map no folder map links).
+// - A Bots panel on the Status tab (admins): server.bots as a choice (off, fill to N players, N bots, the map's
+//   suggested players, the server's most) and a number, the bots' difficulty, and even teams (server.bots_even_teams),
+//   saved through /api/settings; the server takes the change within 2 seconds.
 
 'use strict';
 
@@ -36,6 +39,27 @@ function h1uGametypesIn(text) {
     else if (word === 'slayer') found.add('slayer');
   }
   return found.size ? found : null;
+}
+
+// server.bots's text as the Bots panel's choice and number: {mode: off|fill|count|suggested|max, count}
+const H1U_BOT_MODES = [['off', 'Off'], ['fill', 'Fill the game up to'], ['count', 'A number of bots'],
+  ['suggested', "The map's suggested players"], ['max', "The server's most players"]];
+function h1uBotsParse(text) {
+  const value = String(text ?? '').trim().toLowerCase();
+  const number = (value.match(/\d+/) || [''])[0];
+  if (!value || value === 'off') return { mode: 'off', count: 8 };
+  if (value === 'suggested' || value === 'max') return { mode: value, count: 8 };
+  if (value.startsWith('fill')) return number && Number(number) > 0 ? { mode: 'fill', count: Number(number) } : { mode: 'off', count: 8 };
+  if (/^\d+$/.test(value)) return Number(value) > 0 ? { mode: 'count', count: Number(value) } : { mode: 'off', count: 8 };
+  return { mode: 'off', count: 8 };
+}
+// ... and back: the text server.bots takes, or null when the number isn't one (1 to most)
+function h1uBotsText(mode, count, most = 16) {
+  if (mode === 'off' || mode === 'suggested' || mode === 'max') return mode;
+  const n = Number(String(count ?? '').trim());
+  const top = mode === 'count' ? Math.min(15, most) : most;
+  if (!Number.isInteger(n) || n < 1 || n > top) return null;
+  return mode === 'fill' ? `fill ${n}` : String(n);
 }
 
 // /api/maps' maps as the list shows them: {token, label, kind: linked|folder|custom|stock, gametypes: Set|null,
@@ -474,6 +498,83 @@ function h1uServerUi(root) {
       entry.reason).join('; ') : 'Not saved: ' + ((result.error && result.error.message) || 'the server said no'), true);
   }
 
+  // ---------- the Bots panel (Status tab, admins: /api/settings' server.bots, _difficulty, _even_teams)
+
+  const bots = { shown: false, settings: {} };
+
+  function botsPanel(api) {
+    if (!api.admin || bots.shown) return;
+    const grid = doc.querySelector('#tab-status .grid');
+    if (!grid) return;
+    bots.shown = true;
+    const mode = api.h('select', { id: 'h1u-bots-mode' }, H1U_BOT_MODES.map(([value, text]) => api.option(value, text)));
+    const count = api.h('input', { type: 'number', id: 'h1u-bots-count', min: 1, max: 16, step: '1', value: '8',
+      attrs: { 'aria-label': 'How many' } });
+    const unit = api.h('span', { id: 'h1u-bots-unit', class: 'note' });
+    const difficulty = api.h('select', { id: 'h1u-bots-difficulty' },
+      [['easy', 'Easy'], ['normal', 'Normal'], ['heroic', 'Heroic'], ['legendary', 'Legendary']].map(([value, text]) => api.option(value, text)));
+    const even = api.h('input', { type: 'checkbox', id: 'h1u-bots-even' });
+    const save = api.h('button', { type: 'submit', id: 'h1u-bots-save', text: 'Save' });
+    const note = api.h('p', { class: 'note', id: 'h1u-bots-note' });
+    const shown = () => {
+      count.hidden = !(mode.value === 'fill' || mode.value === 'count');
+      unit.textContent = mode.value === 'fill' ? 'players' : mode.value === 'count' ? 'bots' : '';
+    };
+    mode.addEventListener('change', shown);
+    const form = api.h('form', { id: 'h1u-bots-form', class: 'h1u-bots' }, [
+      api.h('div', { class: 'inline' }, [mode, count, unit]),
+      api.h('label', { htmlFor: 'h1u-bots-difficulty', text: 'Difficulty ' }), difficulty,
+      api.h('label', { class: 'check' }, [even, ' Even teams: a bot more when a team game has an odd number of players']),
+      api.h('div', { class: 'bar' }, [save]), note]);
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const most = Number((bots.settings['server.max_players'] || {}).value) || 16;
+      const text = h1uBotsText(mode.value, count.value, Math.min(16, most));
+      if (text === null) {
+        note.textContent = mode.value === 'count' ? 'Bots: 1 to 15.' : `Players: 1 to ${Math.min(16, most)}.`;
+        return;
+      }
+      const body = {};
+      const put = (name, value) => { if (bots.settings[name] && !bots.settings[name].pinned) body[name] = value; };
+      put('server.bots', text);
+      put('server.bots_difficulty', difficulty.value);
+      put('server.bots_even_teams', even.checked);
+      const result = await api.call('PUT', '/api/settings', body);
+      const refused = result.ok ? (result.data.errors || []) : [];
+      note.textContent = !result.ok ? 'Not saved: the server said no.' : refused.length ?
+        `Refused: ${refused.map((error) => error.name).join(', ')}.` : 'Saved: the bots change within a few seconds.';
+      loadBots(api);
+    });
+    const panel = api.h('div', { class: 'panel', id: 'h1u-bots' }, [api.h('h2', { text: 'Bots' }), form]);
+    grid.insertBefore(panel, grid.children[2] || null);
+    shown();
+    loadBots(api);
+  }
+
+  async function loadBots(api) {
+    const result = await api.call('GET', '/api/settings');
+    if (!result.ok) return;
+    const list = Array.isArray(result.data.settings) ? result.data.settings : [];
+    bots.settings = Object.fromEntries(list.map((setting) => [setting.name, setting]));
+    const get = (name) => bots.settings[name] || {};
+    const parsed = h1uBotsParse(get('server.bots').value);
+    $('h1u-bots-mode').value = parsed.mode;
+    $('h1u-bots-count').value = String(parsed.count);
+    $('h1u-bots-difficulty').value = String(get('server.bots_difficulty').value || 'normal').toLowerCase().replace('hard', 'heroic');
+    const even = get('server.bots_even_teams').value;
+    $('h1u-bots-even').checked = even === true || /^(true|1|on|yes)$/i.test(String(even));
+    $('h1u-bots-mode').dispatchEvent(new root.Event('change'));
+    const pinned = ['server.bots', 'server.bots_difficulty', 'server.bots_even_teams'].filter((name) => get(name).pinned);
+    const missing = !bots.settings['server.bots'];
+    for (const id of ['h1u-bots-mode', 'h1u-bots-count']) $(id).disabled = missing || !!get('server.bots').pinned;
+    $('h1u-bots-difficulty').disabled = missing || !!get('server.bots_difficulty').pinned;
+    $('h1u-bots-even').disabled = !bots.settings['server.bots_even_teams'] || !!get('server.bots_even_teams').pinned;
+    $('h1u-bots-save').disabled = missing;
+    if (missing) $('h1u-bots-note').textContent = 'This server build has no bot settings to change.';
+    else if (pinned.length) $('h1u-bots-note').textContent = 'Set by the server\'s launch (' +
+      pinned.map((name) => get(name).env).join(', ') + '): take it out of the launch command to change it here.';
+  }
+
   return {
     // app.js's showTab('playlist'): the pool read (again, unless there are changes not saved)
     playlist(api) {
@@ -485,6 +586,7 @@ function h1uServerUi(root) {
     // app.js's renderPickers: the map list and the gametypes
     pickers(api) {
       state.api = api;
+      botsPanel(api);
       state.items = h1uMapItems(api.page.maps, api.mapToken, api.titleOf);
       ensureBar();
       fillMaps();
@@ -515,7 +617,8 @@ function h1uServerUi(root) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { h1uGametypesIn, h1uMapItems, h1uFilterItems, h1uWhoJoins, h1uSupports, h1uPoolBody };
+  module.exports = { h1uGametypesIn, h1uMapItems, h1uFilterItems, h1uWhoJoins, h1uSupports, h1uPoolBody, h1uBotsParse,
+    h1uBotsText };
 } else {
   window.h1uServerUi = h1uServerUi(window);
 }

@@ -21,6 +21,8 @@ void bots_render(void);
 
 /* network_server_manager.c */
 short network_game_server_bot_count(short *people);
+/* (v1.250) the hosted game is a team game; *maximum_players its most players (NULL: not asked) */
+boolean network_game_server_team_game(short *maximum_players);
 boolean network_game_server_bots_held(void);
 boolean network_game_server_add_bot(void);
 boolean network_game_server_remove_bot(long slot);

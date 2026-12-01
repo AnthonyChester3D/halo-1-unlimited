@@ -3109,6 +3109,16 @@ static boolean network_game_server_bots_can_change(
 }
 
 /* the bots and the people in the game */
+boolean network_game_server_team_game(
+	short *maximum_players)
+{
+	struct network_game_server *server = global_network_game_server_get();
+
+	if (maximum_players)
+		*maximum_players = server ? (short)server->game.maximum_players : 0;
+	return server && server->game.variant.universal_variant.teams;
+}
+
 short network_game_server_bot_count(
 	short *people)
 {
