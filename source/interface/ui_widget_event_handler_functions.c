@@ -1998,7 +1998,7 @@ static boolean network_game_join_game_from_server_list(
 				error(2, "unable to join server: there are no servers in the server list (maybe the server list was disposed?)");
 		}
 		else
-			error(2, "unable to join server: this doesn't look like a valid server list to me... or the server list has been disposed?");
+			error(2, "unable to join server: no valid server list");
 	}
 	return result;
 }

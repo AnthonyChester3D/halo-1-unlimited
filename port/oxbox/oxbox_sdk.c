@@ -442,6 +442,56 @@ unsigned long oxbox_free_kb(void)
 	return free_kb();
 }
 
+/* (v1.249) memory straight from the kernel for the map list's tables (hmp_maps.c, hmp_stats.c, hmp_links.c): address
+space reserved once, pages committed as a table grows, all of it given back when it's let go. They grew by doubling
+in the heap, and the heap kept each old copy's room: on Llama's 64 MB console with 890 folder maps the map list took
+288 KB, a good part of it old copies (and the play stats' 120 KB file text was kept for good after a match's write).
+oxbox_pages_reserve(most): NULL when there's no room; oxbox_pages_commit(base, bytes): the first bytes usable (FALSE:
+no memory); oxbox_pages_take(bytes): both at once; oxbox_pages_free(base): all of it back */
+static long (__stdcall *pages_allocate)(void **, unsigned long, unsigned long *, unsigned long, unsigned long);
+void oxbox_pages_free(void *base);
+#define PAGES_COMMIT 0x1000                  /* (MEM_COMMIT, MEM_RESERVE, MEM_RELEASE) */
+#define PAGES_RESERVE 0x2000
+#define PAGES_RELEASE 0x8000
+
+void *oxbox_pages_reserve(unsigned long most)
+{
+	void *base = NULL;
+	unsigned long size = most;
+
+	if (!pages_allocate)
+		pages_allocate = (long (__stdcall *)(void **, unsigned long, unsigned long *, unsigned long, unsigned long))
+			oxbox_kernel_export(184);   /* NtAllocateVirtualMemory */
+	return pages_allocate && size && pages_allocate(&base, 0, &size, PAGES_RESERVE, PAGE_READWRITE) >= 0 ? base : NULL;
+}
+
+int oxbox_pages_commit(void *base, unsigned long bytes)
+{
+	unsigned long size = bytes;
+
+	return base && (!bytes || pages_allocate(&base, 0, &size, PAGES_COMMIT, PAGE_READWRITE) >= 0);
+}
+
+void *oxbox_pages_take(unsigned long bytes)
+{
+	void *base = oxbox_pages_reserve(bytes);
+
+	if (base && !oxbox_pages_commit(base, bytes))
+	{
+		oxbox_pages_free(base);
+		base = NULL;
+	}
+	return base;
+}
+
+void oxbox_pages_free(void *base)
+{
+	unsigned long size = 0;
+
+	if (base)
+		((long (__stdcall *)(void **, unsigned long *, unsigned long))oxbox_kernel_export(199))(&base, &size, PAGES_RELEASE);
+}
+
 /* ---------- the developers' perf log, in a section of its own
 
 link.ld puts the perf log (oxbox_perf.c) in the XBE section OXPERF (mkxbe.py), which isn't loaded at boot: with

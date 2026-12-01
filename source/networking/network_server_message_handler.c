@@ -2323,7 +2323,7 @@ static boolean network_game_server_handle_message_client_add_player_request_preg
 				if (!network_game_server_send_game_data_pregame(server))
 				{
 					network_event(
-						"server failed to send pregame game data in network_game_server_handle_message_client_add_player_request_pregame()");
+						"server: pregame data not sent (add_player_request_pregame)");
 				}
 			}
 			else
@@ -2400,7 +2400,7 @@ static boolean network_game_server_handle_message_client_remove_player_request_p
 				if (!network_game_server_send_game_data_pregame(server))
 				{
 					network_event(
-						"server failed to send pregame game data in network_game_server_handle_message_client_remove_player_request_pregame()");
+						"server: pregame data not sent (remove_player_request_pregame)");
 				}
 			}
 			else
@@ -2461,7 +2461,7 @@ static boolean network_game_server_handle_message_client_settings_request(
 				if (!network_game_server_send_game_data_pregame(server))
 				{
 					network_event(
-						"server failed to send pregame game data in network_game_server_handle_message_client_settings_request()");
+						"server: pregame data not sent (settings_request)");
 				}
 			}
 			else
@@ -2535,7 +2535,7 @@ static boolean network_game_server_handle_message_client_player_settings_request
 				if (!network_game_server_send_game_data_pregame(server))
 				{
 					network_event(
-						"server failed to send pregame game data in network_game_server_handle_message_client_player_settings_request()");
+						"server: pregame data not sent (player_settings_request)");
 				}
 			}
 			else
@@ -2645,7 +2645,7 @@ static boolean network_game_server_handle_message_client_graceful_game_exit_preg
 					!network_game_server_send_game_data_pregame(server))
 				{
 					network_event(
-						"server failed to send pregame game data in network_game_server_handle_message_client_graceful_game_exit_pregame()");
+						"server: pregame data not sent (graceful_game_exit_pregame)");
 				}
 			}
 			else

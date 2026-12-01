@@ -1221,7 +1221,7 @@ boolean synchronize_metadata_display_name_with_profile_name(
 				}
 				else
 				{
-					error(_error_silent, "XCreateSaveGame() failed in synchronize_metadata_display_name_with_profile_name() (maybe the name is already in use?)");
+					error(_error_silent, "XCreateSaveGame() failed renaming a profile (name in use?)");
 				}
 			}
 			else
@@ -1543,7 +1543,7 @@ long create_enumerated_saved_game_file(
 		}
 		else
 		{
-			error(_error_silent, "failed to create new saved game file because there are already the maximum number of game files on the hard drive");
+			error(_error_silent, "failed to create new saved game file: the hard drive has the maximum number of game files");
 			display_error_deferred(36, NONE, TRUE, FALSE);
 		}
 	}
@@ -2163,7 +2163,7 @@ static boolean enumerate_saved_game_file(
 	}
 	else
 	{
-		error(_error_silent, "the maximum number of game files have already been enumerated (time to clean up your hard drive and/or memory cards)");
+		error(_error_silent, "the maximum number of game files have already been enumerated");
 		success = FALSE;
 	}
 
@@ -2517,7 +2517,7 @@ static boolean append_entry_to_mapfile(
 			}
 			else
 			{
-				error(_error_silent, "can't add new entry to memory unit mapfile because the maximum number of profiles have already been added");
+				error(_error_silent, "memory unit mapfile: the most profiles are already there");
 			}
 
 			if (!file_close(&saved_game_files_globals.memory_unit_mapfile))

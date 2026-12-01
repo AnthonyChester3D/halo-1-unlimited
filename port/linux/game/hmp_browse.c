@@ -135,6 +135,8 @@ struct position_item
 
 void *__stdcall LocalAlloc(unsigned int flags, unsigned int bytes);
 void *__stdcall LocalFree(void *memory);
+void *oxbox_pages_take(unsigned long bytes);     /* (v1.249: the tables' memory, all of it given back: oxbox_sdk.c) */
+void oxbox_pages_free(void *base);
 char const *cache_files_loaded_map_name(void);
 char const *network_game_current_map_name(void);
 extern short draw_string_and_hack_in_icons_end;
@@ -465,10 +467,14 @@ static struct map_tags *tags_of(long entry)
 
 static void tables_free(void)
 {
-	if (g.tags) { LocalFree(g.tags); g.tags = NULL; }
-	if (g.base) { LocalFree(g.base); g.base = NULL; }
-	if (g.groups) { LocalFree(g.groups); g.groups = NULL; }
-	if (g.items) { LocalFree(g.items); g.items = NULL; }
+	oxbox_pages_free(g.tags);
+	oxbox_pages_free(g.base);
+	oxbox_pages_free(g.groups);
+	oxbox_pages_free(g.items);
+	g.tags = NULL;
+	g.base = NULL;
+	g.groups = NULL;
+	g.items = NULL;
 	g.tag_count = g.base_count = 0;
 }
 
@@ -499,10 +505,10 @@ static void apply(void)
 	long count = hmp_maps_table_count(), capacity = hmp_maps_table_capacity();
 	long b, n = 0, k, gap, recent = 0;
 	if (!table || capacity <= 0) return;
-	if (!g.items) g.items = (struct position_item *)LocalAlloc(0, (unsigned int)capacity * sizeof(struct position_item));
-	if (!g.groups) g.groups = (unsigned char *)LocalAlloc(LMEM_ZEROINIT, (unsigned int)capacity);
-	if (g.base) LocalFree(g.base);
-	g.base = (char **)LocalAlloc(0, (unsigned int)(count > 0 ? count : 1) * sizeof(char *));
+	if (!g.items) g.items = (struct position_item *)oxbox_pages_take((unsigned long)capacity * sizeof(struct position_item));
+	if (!g.groups) g.groups = (unsigned char *)oxbox_pages_take((unsigned long)capacity);
+	oxbox_pages_free(g.base);
+	g.base = (char **)oxbox_pages_take((unsigned long)(count > 0 ? count : 1) * sizeof(char *));
 	if (!g.base || !g.items || !g.groups) { g.base_count = 0; return; }
 	for (b = 0; b < count; b++) g.base[b] = table[b];
 	g.base_count = count;
@@ -668,7 +674,7 @@ void hmp_browse_scan(long map_count)
 	tables_free();
 	for (k = 0; k < HMP_STOCK_LEVELS; k++) { g.stock_tags[k].parsed = 0; g.stock_tags[k].genres = 0; }
 	if (map_count == NONE) return;
-	g.tags = map_count > 0 ? (struct map_tags *)LocalAlloc(LMEM_ZEROINIT, (unsigned int)map_count * sizeof(struct map_tags)) : NULL;
+	g.tags = map_count > 0 ? (struct map_tags *)oxbox_pages_take((unsigned long)map_count * sizeof(struct map_tags)) : NULL;
 	g.tag_count = g.tags ? map_count : 0;
 	load_genres();
 }
@@ -683,7 +689,7 @@ void hmp_browse_apply(void)
 	short s = hmp_stats_sort();
 	if (!g.tags && hmp_maps_count() > 0)             /* (the list built again after a game freed the menus' memory) */
 	{
-		g.tags = (struct map_tags *)LocalAlloc(LMEM_ZEROINIT, (unsigned int)hmp_maps_count() * sizeof(struct map_tags));
+		g.tags = (struct map_tags *)oxbox_pages_take((unsigned long)hmp_maps_count() * sizeof(struct map_tags));
 		g.tag_count = g.tags ? hmp_maps_count() : 0;
 		load_genres();
 	}

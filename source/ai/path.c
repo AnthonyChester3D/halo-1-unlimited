@@ -1092,7 +1092,7 @@ static boolean path_state_begin(
 			{
 				error(
 					_error_silent,
-					"pathfinding: attempted to build path from (%.1f %.1f %.1f) to (%.1f %.1f %.1f) ... distance %.1f > maximum allowed %.1f",
+					"pathfinding: path from (%.1f %.1f %.1f) to (%.1f %.1f %.1f): distance %.1f > maximum %.1f",
 					state->input.start_point.x,
 					state->input.start_point.y,
 					state->input.start_point.z,

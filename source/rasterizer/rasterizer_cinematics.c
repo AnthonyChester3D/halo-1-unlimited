@@ -364,7 +364,7 @@ struct rasterizer_cinematic_screen_effect_parameters *rasterizer_screen_effect_g
 			if (main_get_window_count() > 1)
 			{
 				display_assert(
-					"### FATAL_ERROR screen effects can't use convolution when main_get_window_count>1\r\nmaybe you forgot to turn off the cinematic screen effect?",
+					"### FATAL_ERROR screen effects can't use convolution in split screen",
 					"c:\\halo\\SOURCE\\rasterizer\\rasterizer_cinematics.c",
 					336,
 					TRUE);
