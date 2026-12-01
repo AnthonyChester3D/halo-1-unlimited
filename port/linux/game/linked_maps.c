@@ -95,6 +95,9 @@ static struct
 	/* the game's map as last looked at: its level name and version */
 	char looked_level[128];
 	unsigned long looked_version;
+	/* the host-scripts setting the last look wants, not yet told (linked_maps_update tells it: a look can come
+	while the game's settings are being sent, which telling would send again from inside) */
+	boolean host_scripts_pending, host_scripts;
 	/* the link found (none: active FALSE) */
 	boolean active;
 	short kind;
@@ -645,16 +648,22 @@ static long linked_tag_translate(struct linked_tag const *table, long tag)
 
 static void mcc_update(void);
 
-/* ---------- public code */
+static void host_scripts_want(boolean host_scripts)
+{
+	linked_maps.host_scripts = host_scripts;
+	linked_maps.host_scripts_pending = TRUE;
+}
 
-/* every frame (map_share_xbox_update): the host's game's link, looked for again when its map changes */
-void linked_maps_update(void)
+/* the host's game's link, looked for again when its map has changed since the last look. Every public question
+about the link asks this first: a new map's settings go to the machines as the map is chosen
+(network_game_server_change_map_name), before the frame's linked_maps_update, and an Xbox sent the Custom Edition
+map's own name (no link looked for yet) left the game, saying it had no port of the map */
+static void linked_maps_look(void)
 {
 	struct network_game_server *server = global_network_game_server_get();
 	struct network_game *game = server ? network_game_server_get_game(server) : NULL;
 	struct link_search search;
 
-	mcc_update();
 	if (!server || !game || !game->map.name[0])
 	{
 		linked_maps.looked_level[0] = 0;
@@ -672,12 +681,12 @@ void linked_maps_update(void)
 	{
 		boolean found = link_mcc_search(game->map.name);
 
-		network_game_server_port_set_host_scripts(found || config_boolean("server.host_scripts"));
+		host_scripts_want(found || config_boolean("server.host_scripts"));
 		return;
 	}
 	if (!custom_edition_level_name(game->map.name) || !game->map.version)
 	{
-		network_game_server_port_set_host_scripts(config_boolean("server.host_scripts") != 0);
+		host_scripts_want(config_boolean("server.host_scripts") != 0);
 		return;
 	}
 	search.level = game->map.name;
@@ -689,7 +698,21 @@ void linked_maps_update(void)
 			(unsigned long)game->map.version);
 	/* (a linked game's scripts run on the host alone, the two maps' copies of them perhaps not the same:
 	network_coop.c's network_scripts_host_only; else as server.host_scripts says) */
-	network_game_server_port_set_host_scripts(search.found || config_boolean("server.host_scripts"));
+	host_scripts_want(search.found || config_boolean("server.host_scripts"));
+}
+
+/* ---------- public code */
+
+/* every frame (map_share_xbox_update): the host's game's link, looked for again when its map changes */
+void linked_maps_update(void)
+{
+	mcc_update();
+	linked_maps_look();
+	if (linked_maps.host_scripts_pending)
+	{
+		linked_maps.host_scripts_pending = FALSE;
+		network_game_server_port_set_host_scripts(linked_maps.host_scripts);
+	}
 }
 
 /* a folder map's link (a .h1ulink in its folder): the Custom Edition map it names, its name (custom_maps\<name>'s)
@@ -761,6 +784,7 @@ boolean linked_maps_custom_edition_of(char const *key, char *name, int size, uns
 /* whether the host's game is on a linked map: its Xbox map's key and version */
 boolean linked_map_active(void)
 {
+	linked_maps_look();
 	return linked_maps.active;
 }
 
@@ -768,17 +792,20 @@ boolean linked_map_active(void)
 name in full; the advertisement's linked key has 18 bytes) */
 char const *linked_map_key(void)
 {
+	linked_maps_look();
 	return linked_maps.active && linked_maps.kind != _link_kind_mcc ? linked_maps.key : NULL;
 }
 
 /* the map a game's listing names for PCs: an MCC link's MCC map, else the game's own */
 char const *linked_map_listed_name(char const *map_name)
 {
+	linked_maps_look();
 	return linked_maps.active && linked_maps.kind == _link_kind_mcc ? linked_maps.mcc_name : map_name;
 }
 
 unsigned long linked_map_version(void)
 {
+	linked_maps_look();
 	return linked_maps.active ? linked_maps.xbox_version : 0;
 }
 
@@ -786,6 +813,7 @@ unsigned long linked_map_version(void)
 name (an MCC link); NULL for none. A machine saying it precached that has the game's map */
 char const *linked_map_other_name(void)
 {
+	linked_maps_look();
 	if (!linked_maps.active)
 		return NULL;
 	return linked_maps.kind == _link_kind_mcc ? linked_maps.mcc_name : linked_maps.key;
@@ -798,6 +826,7 @@ boolean linked_map_machine_is_xbox(long machine_index)
 	char const *id;
 	boolean console;
 
+	linked_maps_look();
 	if (!linked_maps.active || machine_index < 0)
 		return FALSE;
 	id = network_game_server_machine_hardware_id(machine_index);
