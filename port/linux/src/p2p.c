@@ -189,6 +189,31 @@ enum
 	HANDOFF_PORT = 47315,
 };
 
+#if defined(HALO_XBOX_TARGET)
+/* oxbox: a stream's window by the console's free memory. KCP's queues take a
+stream's messages from the heap (~1.3 KB each), and three map downloads' full
+windows plus the network's own buffers took the last of a 64 MB console's
+memory in the menus: the whole console stopped, as a client and as a host of
+six (release 8, Llama's logs 2026-12-01). With STREAM_MEMORY_FULL_KB or more
+free a stream has all of STREAM_WINDOW; under it one message less for every
+8 KB, down to 2 at STREAM_MEMORY_FLOOR_KB: the peer sends less (the receive
+window it's told), a host takes less from its game's connections (the send
+window), and the downloads slow while the console is short instead of taking
+what it has left. Set once a pass of the thread's loop (stream_window_update) */
+enum
+{
+	STREAM_MEMORY_FLOOR_KB = 160,
+	STREAM_MEMORY_LEAST_WINDOW = 2,
+	STREAM_MEMORY_FULL_KB = STREAM_MEMORY_FLOOR_KB + 8 * STREAM_WINDOW,
+};
+static int stream_window = STREAM_WINDOW;
+static int stream_window_least = STREAM_WINDOW;     /* (since the last health report) */
+static unsigned long stream_window_least_free, stream_window_free;
+#define STREAM_SEND_WINDOW stream_window
+#else
+#define STREAM_SEND_WINDOW STREAM_WINDOW
+#endif
+
 enum
 {
 	_packet_ping = 1,
@@ -1427,6 +1452,12 @@ static void health_report(void)
 	if (!elapsed(reported, HEALTH_REPORT_INTERVAL))
 		return;
 	reported = now;
+	if (stream_window_least < STREAM_WINDOW)
+	{
+		platform_log("Internet play: short of memory: window %d (%lu KB free)", stream_window_least,
+			stream_window_least_free);
+		stream_window_least = STREAM_WINDOW;
+	}
 	for (index = 0; index < P2P_MAXIMUM_PEERS; index++)
 	{
 		struct peer *peer = &p2p.peers[index];
@@ -1447,7 +1478,7 @@ static void health_report(void)
 			if (count++ < 2 && length < (int)sizeof(streams) - 1)
 			{
 				length += snprintf(streams + length, sizeof(streams) - (size_t)length,
-					"; game connection: unacknowledged %u, waiting %u, sent again %lu (+%lu), smoothed round trip %d ms",
+					"; game connection: unacked %u, waiting %u, resent %lu (+%lu), smoothed %d ms",
 					(unsigned)stream->kcp->nsnd_buf, (unsigned)stream->kcp->nsnd_que, resends,
 					resends - stream->reported_resends, (int)stream->kcp->rx_srtt);
 				if (length > (int)sizeof(streams) - 1)
@@ -1492,8 +1523,8 @@ static void update_peers(void)
 
 				for (index2 = 0; index2 < MAXIMUM_STREAMS; index2++)
 					streams += p2p.streams[index2].used && p2p.streams[index2].peer == index;
-				platform_log("Internet play: %s %s: nothing heard from it for %d s (%d game connection%s open; "
-					"sent to it since the last report: %lu packets, %lu refused by the network)",
+				platform_log("Internet play: %s %s: nothing heard for %d s (%d game connection%s open; "
+					"sent since the last report: %lu packets, %lu refused)",
 					peer->is_host && !peer->is_player ? "host" : "player", peer->name, HEALTH_SILENCE_LOGGED / 1000,
 					streams, streams == 1 ? "" : "s", peer->health_out, peer->health_send_errors);
 				peer->health_silence_logged = 1;
@@ -2462,12 +2493,13 @@ static const char *stream_end_cause(char cause)
 	{
 	case 'r': return "the other machine's game closed it";
 	case 'l': return "this machine's game closed it";
-	case 'e': return "this machine's game closed it (at once, as a game leaving does)";
+	case 'e': return "this machine's game closed it at once";
 	case 'w': return "this machine's game stopped taking its data";
-	case 't': return "the tunnel gave up on it (a message sent again and again, never acknowledged)";
+	case 't': return "the tunnel gave up on it (never acknowledged)";
 	case 'o': return "a message too large for it came";
 	case 'p': return "the tunnel to that machine closed";
 	case 'c': return "it could not connect to this machine's game";
+	case 'm': return "no memory";
 	}
 	return "unknown";
 }
@@ -2524,8 +2556,8 @@ static void stream_free(struct stream *stream)
 		unsigned long now = p2p_now();
 
 		STREAM_END(stream, stream->kcp && stream->kcp->state == (IUINT32)-1 ? 't' : 'p');
-		platform_log("Internet play: %s %s: %s game connection ended after %lu s: %s (heard from it %lu ms before; "
-			"round trip %lu ms; unacknowledged %u, waiting %u, sent again %u, smoothed round trip %d ms)",
+		platform_log("Internet play: %s %s: %s game connection ended after %lu s: %s (heard %lu ms before; "
+			"round trip %lu ms; unacked %u, waiting %u, resent %u, smoothed %d ms)",
 			peer->is_host && !peer->is_player ? "host" : "player", peer->name,
 			stream->outgoing ? "this machine's" : "its", (now - stream->created_time) / 1000,
 			stream_end_cause(stream->end_cause), now - peer->heard_time, peer->round_trip,
@@ -2545,13 +2577,14 @@ static void stream_free(struct stream *stream)
 	stream->socket = -1;
 }
 
-static void stream_message(struct stream *stream, unsigned char type, const void *data, int size)
+/* (oxbox: <0 when KCP had no memory for it) */
+static int stream_message(struct stream *stream, unsigned char type, const void *data, int size)
 {
 	unsigned char message[1 + STREAM_CHUNK_SIZE];
 
 	message[0] = type;
 	memcpy(message + 1, data, (size_t)size);
-	ikcp_send(stream->kcp, (const char *)message, size + 1);
+	return ikcp_send(stream->kcp, (const char *)message, size + 1);
 }
 
 static void stream_local_closed(struct stream *stream)
@@ -2703,10 +2736,32 @@ static void stream_flush_pending(struct stream *stream)
 	}
 }
 
+#if defined(HALO_XBOX_TARGET)
+static void stream_window_update(void)
+{
+	extern unsigned long oxbox_free_kb(void);
+	unsigned long free_kb = oxbox_free_kb();
+	unsigned long window = free_kb > STREAM_MEMORY_FLOOR_KB ? (free_kb - STREAM_MEMORY_FLOOR_KB) / 8 : 0;
+
+	stream_window = window < STREAM_MEMORY_LEAST_WINDOW ? STREAM_MEMORY_LEAST_WINDOW :
+		window > STREAM_WINDOW ? STREAM_WINDOW : (int)window;
+	stream_window_free = free_kb;
+}
+#endif
+
 static void stream_update(struct stream *stream)
 {
 	unsigned char message[1 + STREAM_CHUNK_SIZE];
 
+#if defined(HALO_XBOX_TARGET)
+	/* (oxbox: what the peer is told it may send: stream_window) */
+	stream->kcp->rcv_wnd = (IUINT32)stream_window;
+	if (stream_window < stream_window_least)
+	{
+		stream_window_least = stream_window;
+		stream_window_least_free = stream_window_free;
+	}
+#endif
 	ikcp_update(stream->kcp, p2p_now());
 	/* what the peer sent */
 	for (;;)
@@ -2768,7 +2823,7 @@ static void stream_readable(struct stream *stream)
 	unsigned char buffer[STREAM_CHUNK_SIZE];
 	int count;
 
-	for (count = 0; count < 8 && ikcp_waitsnd(stream->kcp) < STREAM_WINDOW && stream->socket >= 0; count++)
+	for (count = 0; count < 8 && ikcp_waitsnd(stream->kcp) < STREAM_SEND_WINDOW && stream->socket >= 0; count++)
 	{
 		int size = posix_socket_recv(stream->socket, buffer, sizeof(buffer), 0);
 
@@ -2780,7 +2835,18 @@ static void stream_readable(struct stream *stream)
 		}
 		if (size < 0)
 			return;
+#if defined(HALO_XBOX_TARGET)
+		/* oxbox: what was read and not sent can't be taken back: the stream
+		ends rather than carry on without it */
+		if (stream_message(stream, _stream_data, buffer, size) < 0)
+		{
+			STREAM_END(stream, 'm');
+			stream_local_closed(stream);
+			return;
+		}
+#else
 		stream_message(stream, _stream_data, buffer, size);
+#endif
 	}
 }
 
@@ -4055,6 +4121,9 @@ static void *p2p_thread(void *unused)
 		int index, asked;
 		unsigned long waited;
 
+#if defined(HALO_XBOX_TARGET)
+		stream_window_update();
+#endif
 		/* what to wait for */
 		read_owners[read_count] = _owner_tunnel;
 		read[read_count++] = p2p.tunnel_socket;
@@ -4089,7 +4158,7 @@ static void *p2p_thread(void *unused)
 				continue;
 			/* (not while the tunnel's window is full, which stream_readable
 			waits out, or the wait would return at once) */
-			if (stream->state == _stream_open_state && ikcp_waitsnd(stream->kcp) < STREAM_WINDOW)
+			if (stream->state == _stream_open_state && ikcp_waitsnd(stream->kcp) < STREAM_SEND_WINDOW)
 			{
 				read_owners[read_count] = _owner_stream | index << 8;
 				read[read_count++] = stream->socket;

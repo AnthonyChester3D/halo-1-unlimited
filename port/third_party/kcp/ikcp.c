@@ -489,7 +489,9 @@ int ikcp_send(ikcpcb *kcp, const char *buffer, int len)
 				int capacity = kcp->mss - old->len;
 				int extend = (len < capacity)? len : capacity;
 				seg = ikcp_segment_new(kcp, old->len + extend);
+#if !defined(HALO_XBOX_TARGET)
 				assert(seg);
+#endif
 				if (seg == NULL) {
 					return -2;
 				}
@@ -527,7 +529,9 @@ int ikcp_send(ikcpcb *kcp, const char *buffer, int len)
 	for (i = 0; i < count; i++) {
 		int size = len > (int)kcp->mss ? (int)kcp->mss : len;
 		seg = ikcp_segment_new(kcp, size);
+#if !defined(HALO_XBOX_TARGET)
 		assert(seg);
+#endif
 		if (seg == NULL) {
 			return -2;
 		}
@@ -678,8 +682,15 @@ static void ikcp_ack_push(ikcpcb *kcp, IUINT32 sn, IUINT32 ts)
 		acklist = (IUINT32*)ikcp_malloc(newblock * sizeof(IUINT32) * 2);
 
 		if (acklist == NULL) {
+#if defined(HALO_XBOX_TARGET)
+			/* oxbox: no memory (a console short of it): the segment goes
+			unacknowledged and its sender sends it again (was the end of the
+			game: abort) */
+			return;
+#else
 			assert(acklist != NULL);
 			abort();
+#endif
 		}
 
 		if (kcp->acklist != NULL) {
@@ -860,9 +871,20 @@ int ikcp_input(ikcpcb *kcp, const char *data, long size)
 					"input psh: sn=%lu ts=%lu", (unsigned long)sn, (unsigned long)ts);
 			}
 			if (_itimediff(sn, kcp->rcv_nxt + kcp->rcv_wnd) < 0) {
+#if defined(HALO_XBOX_TARGET)
+				/* oxbox: a segment there's no memory for is neither taken
+				nor acknowledged: its sender sends it again (written through
+				NULL before: a console short of memory stopped) */
+				seg = _itimediff(sn, kcp->rcv_nxt) >= 0 ? ikcp_segment_new(kcp, len) : NULL;
+				if (seg != NULL || _itimediff(sn, kcp->rcv_nxt) < 0)
+#endif
 				ikcp_ack_push(kcp, sn, ts);
+#if defined(HALO_XBOX_TARGET)
+				if (seg != NULL) {
+#else
 				if (_itimediff(sn, kcp->rcv_nxt) >= 0) {
 					seg = ikcp_segment_new(kcp, len);
+#endif
 					seg->conv = conv;
 					seg->cmd = cmd;
 					seg->frg = frg;
