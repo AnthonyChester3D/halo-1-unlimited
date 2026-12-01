@@ -2455,12 +2455,18 @@ static void main_won_map_private(
 	if (game_connection() == _game_connection_network_server && network_coop_active())
 	{
 		struct network_game *game = network_game_get_game();
+		struct network_game_client *client = global_network_game_client_get();
 
 		main_globals.won_map = FALSE;
 		level = game ? main_get_solo_level_from_name(game->map.name) : NONE;
-		player_profile_save_level_completed(0);
-		network_game_server_port_cooperative_won(level != NONE ?
-			main_get_solo_level_name((level + 1) % NUMBER_OF_SINGLE_PLAYER_LEVELS) : NULL);
+		/* port (v1.250): this console's players save the level won (the network game's map is the level: the solo map
+		name isn't set, so player_profile_save_level_completed recorded none), the clients' as they hear it; and the
+		next level starts at once, as the campaign goes on (it went back to the lobby, the host given the multiplayer
+		map list). The last level's win goes back to the lobby */
+		if (game && client)
+			network_game_save_level_won(game, network_game_client_get_machine_index(client), game->map.name);
+		network_game_server_port_cooperative_level_won(level != NONE && level + 1 < NUMBER_OF_SINGLE_PLAYER_LEVELS ?
+			main_get_solo_level_name(level + 1) : NULL);
 		return;
 	}
 	main_globals.want_to_be_at_main_menu = TRUE;

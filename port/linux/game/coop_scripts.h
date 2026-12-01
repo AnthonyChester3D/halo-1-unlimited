@@ -13,6 +13,9 @@ Campaign scripts made to work for every player in network co-op
 /* ---------- prototypes */
 
 /* a new map: its scripts looked at afresh (game_state.c) */
+/* (v1.250) host, each tick: who has stood still how long (a wait for every player gathers only those) */
+void coop_scripts_track_idle(void);
+boolean coop_scripts_player_idle(long player_index, long ticks);
 void coop_scripts_new_map(
 	void);
 

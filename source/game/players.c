@@ -3569,6 +3569,35 @@ the host's does, and brings the whole team to the host
 back drags the others through the level. With none of the host's players
 alive anyone's does, so the team never waits on the host's respawn. Never
 while the unit's machine still loads the host's BSP. */
+/* port (v1.250): the host away: each of its players alive has stood still COOP_HOST_AWAY_TICKS, and two of the others
+(one, if there's only one) stand on a loading zone: their crossing switches the BSP then, and brings the host along
+(a host gone from its controller held a whole team at a loading zone till it came back) */
+#define COOP_HOST_AWAY_TICKS (30 * TICKS_PER_SECOND)
+static boolean players_coop_host_away(
+	void)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+	short others = 0, waiting = 0;
+
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		if (player->unit_index == NONE)
+			continue;
+		if (player->local_player_index != NONE)
+		{
+			if (!coop_scripts_player_idle(iterator.datum_index, COOP_HOST_AWAY_TICKS))
+				return FALSE;
+			continue;
+		}
+		others++;
+		if (players_coop_bsp_switch_trigger(player->unit_index) != NONE)
+			waiting++;
+	}
+	return waiting > 0 && waiting >= (others >= 2 ? 2 : 1);
+}
+
 static boolean players_coop_bsp_switch_allowed(
 	long unit_index,
 	short bsp_switch_trigger_volume_index)
@@ -3583,7 +3612,8 @@ static boolean players_coop_bsp_switch_allowed(
 	drags the team back through the level */
 	if (network_coop_bsp_switch_majority())
 		return players_coop_bsp_switch_majority(bsp_switch_trigger_volume_index);
-	return player_get(player_index)->local_player_index != NONE || !players_coop_host_alive();
+	return player_get(player_index)->local_player_index != NONE || !players_coop_host_alive() ||
+		players_coop_host_away();
 }
 
 /* port: tells a co-op client's players standing on a loading zone that the

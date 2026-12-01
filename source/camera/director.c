@@ -737,6 +737,10 @@ static void director_choose_camera_game(
 		boolean use_dead_camera = player->unit_index == NONE &&
 			(player->statistics.deaths > 0 || players_coop_waiting_to_start(player_index));
 
+		/* port (v1.250): a network co-op death held on the body a moment (coop_spectate.c) */
+		if (coop_spectating())
+			coop_spectate_track(local_player_index, player->unit_index);
+
 		/* (port: not a client in another's game, the host's rules: a flying
 		camera would see all of it, and one behind the player round its
 		corners) */

@@ -946,15 +946,13 @@ boolean hs_trigger_volume_test_objects_all(
 	if (!coop_scripts_any_player_will_do(object_list_index))
 		return hs_trigger_volume_test_objects(trigger_volume_index, object_list_index, TRUE);
 	/* port: in network co-op, waiting for every player means waiting for
-	any one of them, and the rest are brought to them (coop_scripts.c) */
+	any one of them; (v1.250) only those standing still 10 s are brought to
+	them (coop_scripts.c), the rest play on where they are (every player was,
+	mid-fight, at each of the second mission's waves). One left behind a gate
+	has the pause menu's RESPAWN */
 	inside = hs_trigger_volume_test_objects(trigger_volume_index, object_list_index, FALSE);
 	if (inside && waiting)
-	{
 		coop_scripts_gather_in_volume(trigger_volume_index, object_list_index);
-		/* port: gathering may fail or choose a point outside this volume.
-		Do not close an irreversible gate until everyone actually arrived. */
-		inside = hs_trigger_volume_test_objects(trigger_volume_index, object_list_index, TRUE);
-	}
 
 	return inside;
 }

@@ -2010,8 +2010,9 @@ static boolean pause_game_restart_at_checkpoint(
 	struct event_record *event,
 	boolean *widget_deleted)
 {
-	/* port: in co-op this would revert only this machine */
-	if (network_coop_active())
+	/* port: in co-op this would revert only this machine; (v1.250) the host's reverts every machine
+	(main.c's main_coop_host_revert, as a death does), and a client's menu hasn't the row (hmp_game.c) */
+	if (network_coop_active() && game_connection() != _game_connection_network_server)
 		return FALSE;
 	main_revert_map();
 	return TRUE;

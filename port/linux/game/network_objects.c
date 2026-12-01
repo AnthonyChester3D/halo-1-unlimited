@@ -3842,6 +3842,39 @@ static void distributed_client_apply_retried_inventories(
 }
 
 
+/* (v1.250) a network co-op host reverted to a checkpoint (the pause menu's REVERT TO SAVED, a failed mission): units
+that died since live again at their old indices, objects deleted since are back. The host tells each client all its
+objects again when it next asks (as after a load), and a client throws away its bodies of the host's units (the
+host's word on an index it holds keeps its copy, dead or not) and asks at once */
+void network_objects_reverted(
+	void)
+{
+	long index;
+
+	if (!network_game_distributed_client())
+	{
+		for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_MACHINES; index++)
+			objects_host_machines[index].time = NONE;
+		return;
+	}
+	for (index = 0; index < MAXIMUM_TRACKED_OBJECTS; index++)
+	{
+		long object_index = objects_client_has[index];
+		struct object_datum *object = object_index != NONE ? object_try_and_get(object_index) : NULL;
+
+		if (object && TEST_FLAG(_object_mask_unit, object->object.type) &&
+			TEST_FLAG(object->object.damage_flags, _object_dead_bit))
+		{
+			distributed_client_delete(object_index);
+		}
+	}
+	OBJECTS_DIAGNOSTIC(("netobj: the host reverted: asking for all its objects again"));
+	objects_client_ask_again = TRUE;
+	objects_client_synchronized = FALSE;
+	objects_client_ready_time = NONE;
+	objects_client_ready_interval = CLIENT_READY_INTERVAL_TICKS;
+}
+
 void network_objects_client_tick(
 	void)
 {

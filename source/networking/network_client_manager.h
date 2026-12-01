@@ -100,6 +100,11 @@ struct network_machine *network_game_client_get_machine(
 	struct network_game_client *client);
 short network_game_client_get_machine_index(
 	struct network_game_client *client);
+/* port (v1.250): a network co-op level won, saved to the profile of each of this machine's players in the game */
+void network_game_save_level_won(
+	struct network_game const *game,
+	short machine_index,
+	char const *map_name);
 boolean network_game_client_advertised_game_is_valid(
 	struct network_advertised_game *advertised_game);
 struct network_advertised_game *network_game_client_get_available_games(

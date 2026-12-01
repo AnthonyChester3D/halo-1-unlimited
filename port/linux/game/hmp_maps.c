@@ -2198,6 +2198,32 @@ short custom_edition_maps_display_index(char const *level_name)
 	return missing_name_index(level_name);
 }
 
+/* (v1.250) a campaign map the level lists show: not "-name" in its pack's order.txt, nor a later part of a level split
+in pieces ("..._part2", "..._part_3", "... part 4": the level before it loads it with map_name; Boxfight's rooms the
+same way), unless opence.ini show_campaign_parts = 1 */
+extern int oxbox_setting_show_campaign_parts;
+static boolean solo_part(long i)
+{
+	char const *f = map_string(hmp_maps_globals.maps[i].map_file), *p, *leaf = f;
+	long n = 0;
+	for (p = f; *p; p++) if (*p == '\\' || *p == '/') leaf = p + 1;
+	for (p = leaf; *p; p++)
+	{
+		char const *q;
+		if (_strnicmp(p, "part", 4) || p == leaf || (p[-1] != '_' && p[-1] != ' ')) continue;
+		q = p + 4;
+		if (*q == '_' || *q == ' ') q++;
+		for (n = 0; *q >= '0' && *q <= '9'; q++) n = n * 10 + (*q - '0');
+		if (n >= 2 && (!*q || *q == '.')) return TRUE;
+	}
+	return FALSE;
+}
+static boolean solo_listed(long i)
+{
+	struct hmp_map const *m = &hmp_maps_globals.maps[i];
+	return m->solo && (oxbox_setting_show_campaign_parts || (!m->hidden && !solo_part(i)));
+}
+
 /* The folder maps that are campaign maps (their header's scenario type), for the menus' CUSTOM SINGLEPLAYER list
 (menu_functions.c): the n-th of them (in the folder maps' order), and whether a display index or level name is one.
 Halo Map Porter's campaign levels and their split-off cutscenes are these; multiplayer folder maps stay the
@@ -2207,7 +2233,7 @@ static long solo_map(long n)
 	long i;
 	if (!hmp_maps_globals.scanned) hmp_maps_scan();
 	for (i = 0; i < hmp_maps_globals.map_count; i++)
-		if (hmp_maps_globals.maps[i].solo && !hmp_maps_globals.maps[i].hidden && n-- == 0) return i;
+		if (solo_listed(i) && n-- == 0) return i;
 	return NONE;
 }
 static long solo_display(short display_index)
@@ -2228,7 +2254,7 @@ short custom_edition_maps_count(boolean campaign)
 	if (!campaign) return 0;
 	if (!hmp_maps_globals.scanned) hmp_maps_scan();
 	for (i = 0; i < hmp_maps_globals.map_count; i++)
-		if (hmp_maps_globals.maps[i].solo && !hmp_maps_globals.maps[i].hidden) n++;
+		if (solo_listed(i)) n++;
 	return (short)MIN(n, 0x1000);
 }
 short custom_edition_maps_display_index_of(boolean campaign, short index)
@@ -2432,7 +2458,7 @@ long hmp_campaigns_count(void)
 	for (i = 0; i < hmp_maps_globals.map_count; i++)
 	{
 		char const *key = MAP_KEY(i);
-		if (!hmp_maps_globals.maps[i].solo || hmp_maps_globals.maps[i].hidden) continue;
+		if (!solo_listed(i)) continue;
 		for (c = 0; c < menu->campaign_count && !same_campaign(menu->campaign_first[c], i); c++) ;
 		if (c < menu->campaign_count) { menu->campaign_levels[c]++; continue; }
 		if (c == HMP_CAMPAIGNS) continue;
@@ -2505,7 +2531,7 @@ static long campaign_level(long position)
 	if (campaign_chosen == NONE || campaign_chosen >= hmp_maps_globals.map_count) return NONE;
 	for (i = campaign_chosen; i < hmp_maps_globals.map_count; i++)
 	{
-		if (!hmp_maps_globals.maps[i].solo || hmp_maps_globals.maps[i].hidden || !same_campaign(campaign_chosen, i)) continue;
+		if (!solo_listed(i) || !same_campaign(campaign_chosen, i)) continue;
 		if (position-- == 0) return i;
 	}
 	return NONE;

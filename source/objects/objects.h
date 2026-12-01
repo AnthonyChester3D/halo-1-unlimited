@@ -476,6 +476,7 @@ void object_attach_to_marker(long parent_object_index, char const *parent_marker
 long object_new_by_name(short name_index);
 void objects_scripting_attach(long parent_object_index, char const *parent_marker_name, long child_object_index, char const *child_marker_name);
 void object_delete_immediately(long object_index);
+void objects_report_bodies(char const *machine);
 void objects_garbage_collection(void);
 void objects_update(void);
 void objects_memory_compact(void);

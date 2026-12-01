@@ -16,6 +16,8 @@ boolean coop_spectating(
 
 /* the unit a dead local player watches (A switches teammate), or NONE if
 the player is alive or nobody else is */
+/* (v1.250) director.c, every frame: each local player's unit, alive or dead (a death is held on the body 2.5 s) */
+void coop_spectate_track(short local_player_index, long unit_index);
 long coop_spectate_unit(
 	short local_player_index);
 

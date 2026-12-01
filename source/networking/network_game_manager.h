@@ -65,6 +65,9 @@ enum
 	running game). Halo 1 Unlimited doesn't carry them: an Xbox client plays on, riders drawn where the host puts them
 	(network_distributed.c) */
 	_network_game_cooperative_vehicle_riding_bit = 3,
+	/* oxbox (v1.250): the network co-op level just played was won (the host's win, not a script's switch): each client
+	saves it to its players' profiles as it hears it (network_client_manager.c); cleared once the next round runs */
+	_network_game_cooperative_won_bit = 5,
 	/* oxbox: the host alone runs the scripts, in a multiplayer game too (a
 	dedicated server's server.host_scripts): network_scripts_host_only. The
 	byte's last bit, clear of the co-op bits OpenCE may add */

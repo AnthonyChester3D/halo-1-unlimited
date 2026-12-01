@@ -1131,6 +1131,14 @@ void hud_player_name_color(
 	{
 		hud_get_text_color(color);
 		color->alpha = 1.0f;
+		/* port (v1.250): network co-op's teammates in the green of the triangle over them, as multiplayer's look (the
+		campaign's HUD text is white: Llama) */
+		if (network_coop_active())
+		{
+			color->red = 0.4f;
+			color->green = 0.95f;
+			color->blue = 0.4f;
+		}
 	}
 	else
 	{

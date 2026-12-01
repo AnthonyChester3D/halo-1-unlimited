@@ -4426,6 +4426,39 @@ static boolean objects_garbage_active_due(
 	return garbage_active_retry_time == NONE || now >= garbage_active_retry_time;
 }
 
+/* port (v1.250): network co-op's bodies, measured on each machine every 30 s (Llama saw old bodies stay in a co-op
+game: whose machine keeps them?) */
+static long objects_garbage_collected_total;
+
+void objects_report_bodies(
+	char const *machine)
+{
+	static long collected_before;
+	struct object_header_datum *header = (struct object_header_datum *)object_header_data->data;
+	short bodies = 0, garbage = 0, active = 0;
+	long oldest = 0, i, now = game_time_get();
+	void platform_log(char const *format, ...);
+
+	if (now % (30 * TICKS_PER_SECOND))
+		return;
+	for (i = 0; i < object_header_data->count; i++, header++)
+	{
+		struct object_datum *object = header->datum;
+
+		if (!header->identifier || header->type != _object_type_biped ||
+			!TEST_FLAG(object->object.damage_flags, _object_dead_bit))
+			continue;
+		bodies++;
+		garbage += TEST_FLAG(object->object.flags, _object_garbage_bit) != 0;
+		active += TEST_FLAG(header->flags, _object_header_active_bit) != 0;
+		oldest = MAX(oldest, now - ((struct unit_datum *)object)->unit.time_of_death);
+	}
+	platform_log("co-op bodies (%s): %d (%d garbage, %d active), oldest %ld s; %d objects, %d active garbage; %ld "
+		"collected", machine, bodies, garbage, active, oldest / TICKS_PER_SECOND, object_header_data->actual_count,
+		object_globals->active_garbage_object_count, objects_garbage_collected_total - collected_before);
+	collected_before = objects_garbage_collected_total;
+}
+
 void objects_garbage_collection(
 	void)
 {
@@ -4566,6 +4599,7 @@ void objects_garbage_collection(
 					object_set_garbage(object_index, FALSE);
 					object_delete_immediately(object_index);
 					collected_count++;
+					objects_garbage_collected_total++;
 				}
 			}
 

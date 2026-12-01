@@ -175,10 +175,77 @@ static void follower_seat_name(
 
 /* ---------- public code */
 
+/* (v1.250) when each player last moved half a world unit or turned 10 degrees (game time): a wait for every player
+holds the scripts on, and only one this still for 10 s is gathered to a teammate in the volume (the others were too,
+mid-fight: Llama's grenades went into the team) */
+#define COOP_IDLE_TICKS (10 * TICKS_PER_SECOND)
+static struct
+{
+	real_point3d position;
+	real_vector3d aim;
+	long active_time;
+} coop_idle[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+
 void coop_scripts_new_map(
 	void)
 {
 	coop_scripts_aware = -1;
+	csmemset(coop_idle, 0, sizeof(coop_idle));
+}
+
+/* host, each tick (network_coop.c) */
+void coop_scripts_track_idle(
+	void)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+	long now = game_time_get();
+
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		long index = DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index);
+		struct unit_datum *unit = player->unit_index != NONE ? unit_get(player->unit_index) : NULL;
+		real_point3d position;
+
+		if (index < 0 || index >= HALO_PORT_MAXIMUM_NETWORK_PLAYERS)
+			continue;
+		/* (one dead or respawning counts as active: its respawn places it) */
+		if (!unit)
+		{
+			coop_idle[index].active_time = now;
+			continue;
+		}
+		object_get_origin(player->unit_index, &position);
+		if (distance_squared3d(&position, &coop_idle[index].position) > 0.25f ||
+			dot_product3d(&unit->unit.aiming_vector, &coop_idle[index].aim) < 0.985f)
+		{
+			coop_idle[index].position = position;
+			coop_idle[index].aim = unit->unit.aiming_vector;
+			coop_idle[index].active_time = now;
+		}
+	}
+}
+
+/* (v1.250) a player that has stood still this long (players.c: a host away from its controller) */
+boolean coop_scripts_player_idle(
+	long player_index,
+	long ticks)
+{
+	long index = player_index != NONE ? DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index) : NONE;
+
+	return index >= 0 && index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS && game_time_get() - coop_idle[index].active_time >= ticks;
+}
+
+/* a player's unit that has stood still for COOP_IDLE_TICKS */
+static boolean unit_idle(
+	long unit_index)
+{
+	struct unit_datum *unit = object_try_and_get_and_verify_type(unit_index, _object_mask_unit) ? unit_get(unit_index) : NULL;
+	long index = unit && unit->unit.player_index != NONE ? DATUM_INDEX_TO_ABSOLUTE_INDEX(unit->unit.player_index) : NONE;
+
+	return index >= 0 && index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS &&
+		game_time_get() - coop_idle[index].active_time >= COOP_IDLE_TICKS;
 }
 
 boolean coop_scripts_map_coop_aware(
@@ -401,7 +468,7 @@ void coop_scripts_gather_in_volume(
 		object_index != NONE;
 		object_index = object_list_get_next(object_list_index, &reference_index))
 	{
-		if (!scenario_trigger_volume_test_object(trigger_volume_index, object_index))
+		if (!scenario_trigger_volume_test_object(trigger_volume_index, object_index) && unit_idle(object_index))
 			gather_player_in_volume(trigger_volume_index, object_index, inside_index, &destination);
 	}
 }

@@ -113,6 +113,11 @@ real_rgb_color player_profile_get_rgb_color(
 	long color_index);
 void player_profile_save_level_completed(
 	short local_player_index);
+/* port: a level won, named (network co-op) */
+void player_profile_save_level_won(
+	short local_player_index,
+	short level,
+	short difficulty);
 void player_profiles_enumerate_available_to_local_player_index(
 	short local_player_index,
 	word *number_of_profiles,
