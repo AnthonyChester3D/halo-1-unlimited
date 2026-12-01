@@ -30,6 +30,9 @@ It also draws the line telling players about the vote to skip a cutscene
 #include "text/font_group.h"
 #include "text/unicode.h"
 #include "units/units.h"
+#include "units/bipeds.h"
+#include "tag_files/tag_groups.h"
+#include "text/text_group.h"
 
 #include "coop_spectate.h"
 #include "network_coop.h"
@@ -244,54 +247,44 @@ void coop_spectate_camera(
 	camera->distance = SPECTATE_DISTANCE;
 }
 
-/* centred text near the bottom of the screen, in the HUD's font */
-static void draw_bottom_text(
-	wchar_t const *text)
+/* (v1.251, Llama: Bungie's own messages, top left, not ours across the bottom) a dead player's: the campaign's
+"Waiting to respawn..." reason, from the watched teammate (hud.c's hud_show_action_response shows it): in a vehicle,
+in the air, else in combat; none while nobody is alive to watch (coop_spectate_draw says "Waiting for another
+player") */
+short coop_spectate_respawn_failure(
+	short local_player_index)
 {
-	long font_index = hud_get_font_index();
-	struct font_header *font;
-	real_argb_color color = *global_real_argb_white;
-	rectangle2d bounds;
-	short height;
+	long watched = coop_spectate_watched[local_player_index];
+	long unit_index = watched != NONE && player_try_and_get(watched) ? player_get(watched)->unit_index : NONE;
+	struct biped_datum *biped;
 
-	if (font_index == NONE)
-		return;
-	font = font_definition_get(font_index);
-	height = (short)(font->ascending_height + font->descending_height);
-	bounds = render.camera.window_bounds;
-	bounds.y0 = (short)(bounds.y1 - 3 * height - 24);
-	bounds.y1 = (short)(bounds.y1 - 24);
-	/* draw mode 2: centered */
-	draw_string_set_draw_mode(font_index, NONE, 2, 0, &color);
-	rasterizer_draw_unicode_string(&bounds, NULL, NULL, 0, text);
+	if (unit_index == NONE || coop_spectate_nothing_to_watch(local_player_index))
+		return 0;
+	if (object_get_ultimate_parent(unit_index) != unit_index)
+		return 4;                           /* (_player_respawn_failure_vehicle) */
+	biped = biped_try_and_get(unit_index);
+	if (biped && TEST_FLAG(biped->biped.flags, _biped_airborne_bit))
+		return 3;                           /* (_moving) */
+	return 1;                               /* (_combat) */
 }
 
 void coop_spectate_draw(
 	short local_player_index)
 {
-	long watched = coop_spectate_watched[local_player_index];
-	long self = local_player_get_player_index(local_player_index);
-	wchar_t text[96];
-	wchar_t const *hint;
+	static long said[MAXIMUM_LOCAL_PLAYERS];
+	long now = game_time_get();
+	long strings;
 
-	if (self != NONE && coop_spectate_death_held(local_player_index, player_get(self)))
-		return;
-
-	/* nobody to watch yet (still joining): network_coop.c shows the host's
-	view from behind instead */
-	if (watched == NONE || !player_try_and_get(watched))
+	/* nobody to watch yet (still joining, or everyone dead): the lobby's "Waiting for another player", every 3 s */
+	if (!coop_spectate_nothing_to_watch(local_player_index) ||
+		(said[local_player_index] && now >= said[local_player_index] && now - said[local_player_index] < 3 * TICKS_PER_SECOND))
 	{
-		if (coop_spectate_nothing_to_watch(local_player_index))
-			draw_bottom_text(L"JOINING THE GAME\r\nYou spawn beside a teammate once it is safe");
 		return;
 	}
-	if (!players_coop_waiting_to_start(local_player_get_player_index(local_player_index)))
-		hint = L"You come back beside them once it is safe";
-	else
-		hint = L"You join them when they're on foot";
-	usnprintf(text, NUMBEROF(text) - 1, L"SPECTATING %.12s   (A: NEXT)\r\n%s", player_get(watched)->name, hint);
-	text[NUMBEROF(text) - 1] = 0;
-	draw_bottom_text(text);
+	said[local_player_index] = now;
+	strings = tag_loaded('ustr', "ui\\multiplayer_game_text");
+	if (strings != NONE)
+		hud_print_message(local_player_index, unicode_string_list_get_string(strings, 35));
 }
 
 /* the cutscene skip vote: nothing until someone has voted (A during the cutscene), then in the bottom right
@@ -318,14 +311,17 @@ void coop_skip_vote_draw(
 	text[NUMBEROF(text) - 1] = 0;
 	font = font_definition_get(font_index);
 	height = (short)(font->ascending_height + font->descending_height);
+	/* (v1.251: half size, nearer the corner: Llama) */
 	bounds = render.camera.window_bounds;
-	bounds.x1 = (short)(bounds.x1 - 40);
-	bounds.y1 = (short)(bounds.y1 - 32);
+	bounds.x1 = (short)(bounds.x1 - 24);
+	bounds.y1 = (short)(bounds.y1 - 20);
 	bounds.y0 = (short)(bounds.y1 - height);
-	/* (draw mode: right justified) */
+	/* (draw mode: right justified; scaled about the bottom right) */
 	draw_string_set_draw_mode(font_index, NONE, 1, 0, &color);
 	draw_unicode_string_compute_bounds(&bounds, text, &text_bounds, &cursor_bounds);
+	rasterizer_text_set_scale(0.5f, (real)bounds.x1, (real)bounds.y1);
 	rasterizer_draw_unicode_string(&bounds, NULL, NULL, 0, text);
+	rasterizer_text_set_scale(1.0f, 0.0f, 0.0f);
 	/* the A button (the HUD messages' icon 0) just left of the words */
 	if (hud_globals && hud_globals->messaging.button_icons.count > 0)
 	{
@@ -342,10 +338,10 @@ void coop_skip_vote_draw(
 			short words = (short)(text_bounds.x1 - text_bounds.x0);
 			point2d point;
 
-			point.x = (short)(bounds.x1 - words - width - 12);
-			point.y = (short)(bounds.y1 - icon->offset.y);
+			point.x = (short)(bounds.x1 - (words + width) / 2 - 6);
+			point.y = (short)(bounds.y1 - icon->offset.y / 2);
 			/* (corner 2: bottom left) */
-			hud_draw_bitmap_direct(bitmap, 2, &point, clip, 1.0f, 0.0f,
+			hud_draw_bitmap_direct(bitmap, 2, &point, clip, 0.5f, 0.0f,
 				TEST_FLAG(icon->flags, 1) ? icon->color : 0xFFFFFFFF, FALSE);
 		}
 	}
