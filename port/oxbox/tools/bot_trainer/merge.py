@@ -27,10 +27,20 @@ def read(path):
             continue
         if p[0] == 'node' and len(p) >= 4:
             nodes.append(key3(p[1:4]))
-        elif p[0] == 'link' and len(p) >= 7:
-            k = (key3(p[1:4]), key3(p[4:7]))
+        elif (p[0] == 'link' and len(p) >= 7) or (p[0] == 'l' and len(p) >= 3):
+            if p[0] == 'l':
+                # (v1.262: "l <from> <to>", the numbers of the file's node lines)
+                try:
+                    a, b = int(float(p[1])), int(float(p[2]))
+                except ValueError:
+                    continue
+                if not (0 <= a < len(nodes) and 0 <= b < len(nodes)):
+                    continue
+                k, rest = (nodes[a], nodes[b]), p[3:]
+            else:
+                k, rest = (key3(p[1:4]), key3(p[4:7])), p[7:]
             flags = links.setdefault(k, {'g': False, 'b': False, 'j': False, 'J': False, 'c': False, 'v': 0})
-            for f in p[7:]:
+            for f in rest:
                 if f in ('g', 'b', 'j', 'J', 'c'):
                     flags[f] = True
                 elif f.startswith('v'):
@@ -77,13 +87,21 @@ def main():
             o.write('# What the bots learned on %s, merged from %d training consoles (train/merge.py, %s).\n' % (name, len(paths), now))
             o.write('# As bots_learned.txt it loads in the game; its link and ladder lines can go in the map\'s bots.txt.\n')
             o.write('trained %d %d %d\n' % (seconds, games, facts))
-            for k in nodes:
-                o.write('node %.2f %.2f %.2f\n' % k)
-            for (a, b), f in links.items():
+            number = {}
+            for k in nodes + [k for link in links for k in link]:
+                if k not in number:
+                    number[k] = len(number)
+                    o.write('node %.2f %.2f %.2f\n' % k)
+            # (v1.262: links by node number, each node's that make a link first: a waypoint holds 8, the game keeps the
+            # first that fit)
+            def rank(item):
+                (a, b), f = item
+                return (number[a], 0 if f['g'] or f['j'] or f['c'] else 1)
+            for (a, b), f in sorted(links.items(), key=rank):
                 flags = ''.join(' ' + flag for flag in 'gbjJc' if f[flag] and not (flag == 'b' and f['g']))
                 if f['v']:
                     flags += ' v%x' % f['v']
-                o.write('link %.2f %.2f %.2f %.2f %.2f %.2f%s\n' % (a + b + (flags,)))
+                o.write('l %d %d%s\n' % (number[a], number[b], flags))
             for x in ladders:
                 o.write('ladder %s\n' % ' '.join(x))
         history = progress.setdefault(name, [])
