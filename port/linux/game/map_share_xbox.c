@@ -1167,6 +1167,14 @@ static void slot_request(struct share_slot *slot, struct share_pending *pending,
 	reply.in_game = (unsigned int)host_in_game();
 	request->key[sizeof(request->key) - 1] = 0;
 	request->shared[sizeof(request->shared) - 1] = 0;
+	/* (a picture asked for by a games list's name for a linked game: the advert's key, cut to its first
+	HALO_PORT_ADVERTISED_LINKED_KEY_SIZE characters) */
+	if ((request->flags & PICTURE_FLAG) && linked_map_key() && strlen(request->key) == HALO_PORT_ADVERTISED_LINKED_KEY_SIZE &&
+		strlen(linked_map_key()) < sizeof(request->key) &&
+		!_strnicmp(request->key, linked_map_key(), HALO_PORT_ADVERTISED_LINKED_KEY_SIZE))
+	{
+		snprintf(request->key, sizeof(request->key), "%s", linked_map_key());
+	}
 	map_index = hmp_maps_find(request->key);
 	if (request->magic != REQ_MAGIC || request->version != SHARE_VERSION)
 		why = "different map sharing version";
