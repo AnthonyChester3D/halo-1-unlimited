@@ -72,6 +72,8 @@ the list's table and the text caches are the menus' and are freed when a game ma
 #define FAKE_ICON_BASE 0xff00                /* (hmp_browse.c's pictures: FAKE_TAG | FAKE_ICON_BASE + n) */
 #define FAKE_LIBRARY_BASE 0xe000             /* (v1.260: the map library's pictures: FAKE_TAG | FAKE_LIBRARY_BASE + n) */
 #define LIBRARY_PICTURES_PATH "d:\\updater\\library_pictures.bin"   /* (the installer's copy of the library's pictures file) */
+#define FAKE_HOST_BASE (FAKE_LIBRARY_BASE + HMP_LIBRARY_PICTURES)   /* (...then the hosts' pictures, by missing name slot) */
+#define HOST_PICTURES_PATH "d:\\hmp_pictures.bin"   /* (oxbox_menus.c's: 16 KB a missing name's slot) */
 #define PREVIEW_SLOTS 16                     /* preview bitmaps kept (the 3 cards, the lobby, the game browser) */
 #define NOT_IN_PACK_ORDER 0x7fff
 #define LEVEL_PICTURES_TAG_NAME "ui\\shell\\bitmaps\\mp_map_grafix"
@@ -2087,7 +2089,13 @@ boolean hmp_texture_read(struct bitmap_data *bitmap, void *buffer, long size)
 		return TRUE;
 	}
 	if (size > PREVIEW_SIZE) size = PREVIEW_SIZE;
-	if (i >= FAKE_LIBRARY_BASE)
+	if (i >= FAKE_HOST_BASE)
+	{
+		/* (a host's picture, in its missing name's slot) */
+		file = open_read(HOST_PICTURES_PATH);
+		if (file != INVALID_FILE) SetFilePointer(file, (i - FAKE_HOST_BASE) * PREVIEW_SIZE, NULL, FILE_BEGIN);
+	}
+	else if (i >= FAKE_LIBRARY_BASE)
 	{
 		/* (the library's picture n: the pictures file's 12-byte header, then 16 KB each) */
 		file = open_read(LIBRARY_PICTURES_PATH);
@@ -2356,23 +2364,29 @@ short hmp_maps_coop_level(char const *map_name)
 	return NONE;
 }
 
-#if defined(OXBOX_CROSSPLAY)
 /* (v1.260) the games list's panel, a map this console hasn't (Halo's unknown picture, or a folder map's missing name):
-the map library's picture of it when ONLINE PLAY has the library's list (net/oxbox_library.inc); else frame as it is */
-short hmp_maps_library_frame(char const *map_name, short frame)
+the map library's picture of it when ONLINE PLAY has the library's list (net/oxbox_library.inc), else a folder map's
+from its host (oxbox_menus.c, by way of oxbox_sdk.c); else frame as it is */
+int oxbox_host_picture(void const *server, char const *map, long slot);
+#if defined(OXBOX_CROSSPLAY)
+extern int (*oxbox_library_picture)(char const *map, int *changed);
+#endif
+short hmp_maps_library_frame(char const *map_name, short frame, void const *server)
 {
-	extern int (*oxbox_library_picture)(char const *map, int *changed);
-	int changed = 0, p;
-	long k;
-	if (!oxbox_library_picture || !map_name || (frame != HMP_UNKNOWN_PICTURE &&
-		(frame < HMP_MISSING_NAME_BASE || frame >= HMP_MISSING_NAME_BASE + HMP_MISSING_NAMES))) return frame;
-	p = oxbox_library_picture(map_name, &changed);
+	int changed = 0, p = -1;
+	long k, slot = frame - HMP_MISSING_NAME_BASE;
+	if (!map_name || (frame != HMP_UNKNOWN_PICTURE && (slot < 0 || slot >= HMP_MISSING_NAMES))) return frame;
+#if defined(OXBOX_CROSSPLAY)
+	if (oxbox_library_picture) p = oxbox_library_picture(map_name, &changed);
+#endif
 	/* (a new pictures file: the pictures kept from the old one forgotten) */
 	for (k = 0; changed && k < PREVIEW_SLOTS; k++)
 		if (hmp_maps_globals.previews[k].map_index >= FAKE_LIBRARY_BASE) previews_forget(hmp_maps_globals.previews[k].map_index);
-	return p >= 0 && p < HMP_LIBRARY_PICTURES ? (short)(HMP_LIBRARY_PICTURE_BASE + p) : frame;
+	if (p >= 0 && p < HMP_LIBRARY_PICTURES) return (short)(HMP_LIBRARY_PICTURE_BASE + p);
+	if (frame == HMP_UNKNOWN_PICTURE || !(p = oxbox_host_picture(server, map_name, slot))) return frame;
+	if (p & 2) previews_forget(FAKE_HOST_BASE + slot);   /* (the slot's picture just got: another map's before) */
+	return (short)(HMP_HOST_PICTURE_BASE + slot);
 }
-#endif
 
 /* its texts: Halo's level's name on one line (the level select's has two), "Campaign", "Co-op". (In the lobby's map
 name's buffer: the games list and the lobby aren't up together) */
@@ -2397,9 +2411,10 @@ struct bitmap_data *custom_edition_maps_picture(long bitmap_tag_index, short *fr
 	if (online_picture) return online_picture;
 #endif
 	boolean levels;
-	if (*frame_index >= HMP_LIBRARY_PICTURE_BASE && *frame_index < HMP_LIBRARY_PICTURE_BASE + HMP_LIBRARY_PICTURES)
+	if (*frame_index >= HMP_LIBRARY_PICTURE_BASE && *frame_index < HMP_HOST_PICTURE_BASE + HMP_MISSING_NAMES)
 	{
-		i = *frame_index - HMP_LIBRARY_PICTURE_BASE;   /* (the games list's map this console hasn't: the library's picture) */
+		/* (the games list's map this console hasn't: the library's picture, or its host's) */
+		i = *frame_index - HMP_LIBRARY_PICTURE_BASE;
 		*frame_index = HMP_UNKNOWN_PICTURE;
 		return bitmap_tag_index != NONE && !csstrcasecmp(tag_get_name(bitmap_tag_index), LEVEL_PICTURES_TAG_NAME) ?
 			preview_bitmap(FAKE_LIBRARY_BASE + i) : NULL;

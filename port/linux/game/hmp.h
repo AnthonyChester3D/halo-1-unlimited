@@ -59,6 +59,8 @@ enum
 	HMP_LIBRARY_PICTURE_BASE = 0x7400, /* (v1.260) the games list's map this console hasn't: the map library's picture
 	                                    of it (hmp_maps_library_frame; 0x7400-0x77ff) */
 	HMP_LIBRARY_PICTURES = 0x400,
+	HMP_HOST_PICTURE_BASE = 0x7800, /* ...or the host's picture of it (a folder map: oxbox_menus.c got it from the host's
+	                                   map sharing), by its missing name's slot (0x7800-0x7807) */
 	HMP_UNKNOWN_PICTURE = 13,       /* the frame Halo itself shows for an unknown map */
 	HMP_STOCK_LEVELS = 13,
 };

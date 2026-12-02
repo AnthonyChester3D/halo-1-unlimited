@@ -589,6 +589,15 @@ int hmp_share_room_prompt_button(int a, int b, int pressed)
 	return oxbox_menus_section ? oxbox_menus_room_button(a, b, pressed) : 0;
 }
 
+/* (v1.260) the games list's panel: a folder map's picture from its host (OXMENU's; hmp_maps.c's frame): 1 it's in
+d:\hmp_pictures.bin at the slot, 3 just got, 0 not (yet) */
+int oxbox_menus_host_picture(void const *server, char const *map, long slot);
+
+int oxbox_host_picture(void const *server, char const *map, long slot)
+{
+	return oxbox_menus_section ? oxbox_menus_host_picture(server, map, slot) : 0;
+}
+
 int oxbox_downloads_title(char *out, int size, long used_mb)
 {
 	if (!oxbox_menus_section)
