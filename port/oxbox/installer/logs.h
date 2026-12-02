@@ -17,7 +17,7 @@ developer = 1 (all of perf\logs\ sent, as much as fits, and deleted once sent). 
 (8 letters and digits, code[9]), *files and *kilobytes (what went), *removed and *left (developer mode's per-map logs
 sent and deleted, and those left for the next time), else why not in error (256 bytes) */
 int logs_send(char const *url, char const *install, char const *own_log, unsigned long build, unsigned long installer_version,
-	int developer, char *code, int *files, unsigned long *kilobytes, int *removed, int *left,
+	int developer, char *code, int *files, unsigned long *kilobytes, int *removed, int *left, int *stuck,
 	struct download_report const *report, char *error);
 
 #endif

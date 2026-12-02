@@ -85,6 +85,10 @@ int NTAPI GetDiskFreeSpaceExA(const char *root, LARGE_INTEGER *available, LARGE_
 #define LIBRARY_PACK_MARK "library_pack.oxl"
 #define LIBRARY_PICTURES_FOLDER "D:\\updater"
 #define LIBRARY_PICTURES LIBRARY_PICTURES_FOLDER "\\library_pictures.bin"
+/* (v1.260: which folder maps it has pictures of, kept beside it for the games lists without this section: system
+link's, and ONLINE PLAY's before the catalog is in. oxbox_menus.c reads it: "OXLI", u32 1, u32 the pictures file's
+size, u32 count, then count x {u32 folder hash, item hash, cut folder hash, picture}: struct library_picture's) */
+#define LIBRARY_PICTURES_INDEX LIBRARY_PICTURES_FOLDER "\\library_pictures.idx"
 
 enum
 {
@@ -1172,6 +1176,37 @@ static int library_pictures_kept(void)
 	return ok;
 }
 
+/* the pictures here: the index of the folder maps they're of, for oxbox_menus.c */
+static void library_pictures_index(void)
+{
+	HANDLE file = CreateFileA(LIBRARY_PICTURES_INDEX ".new", LIB_GENERIC_WRITE, 0, NULL, LIB_CREATE_ALWAYS,
+		LIB_FILE_ATTRIBUTE_NORMAL, NULL);
+	unsigned long words[4];
+	DWORD wrote = 0;
+	long k;
+	int good;
+
+	if (file == INVALID_HANDLE_VALUE_OX)
+		return;
+	memcpy(words, "OXLI", 4);
+	words[1] = 1;
+	words[2] = library.pictures_size;
+	words[3] = (unsigned long)library.picture_count;
+	good = WriteFile(file, words, sizeof(words), &wrote, NULL) && wrote == sizeof(words);
+	for (k = 0; good && k < library.picture_count; k++)
+	{
+		words[0] = library.pictures[k].key_hash;
+		words[1] = library.pictures[k].leaf_hash;
+		words[2] = library.pictures[k].cut_hash;
+		words[3] = (unsigned long)(long)library.pictures[k].picture;
+		good = WriteFile(file, words, sizeof(words), &wrote, NULL) && wrote == sizeof(words);
+	}
+	CloseHandle(file);
+	DeleteFileA(LIBRARY_PICTURES_INDEX);
+	if (!good || !MoveFileA(LIBRARY_PICTURES_INDEX ".new", LIBRARY_PICTURES_INDEX))
+		DeleteFileA(LIBRARY_PICTURES_INDEX ".new");
+}
+
 /* the catalog read: its pictures file looked for (here: the pictures shown at once; else got after the masters') */
 static void library_pictures_look(void)
 {
@@ -1187,6 +1222,7 @@ static void library_pictures_look(void)
 	/* (the pictures the game kept from a load before may be an older file's: forgotten once) */
 	library.pictures_changed = 1;
 	library.pictures_state = PICTURES_HERE;
+	library_pictures_index();
 }
 
 /* (the masters' thread, after their lists) the pictures file got when it wasn't here: beside it first, then in place */
@@ -1216,23 +1252,17 @@ static void library_pictures_get(volatile long *stop)
 	}
 	library.pictures_changed = 1;
 	library.pictures_state = PICTURES_HERE;
+	library_pictures_index();
 	platform_log("library: the maps' pictures got (%lu KB, %lu ms)", library.pictures_size / 1024, GetTickCount() - start);
 }
 
-/* the games list's panel (hmp_maps.c, the main thread): the library's picture of a game's map, -1 none */
-static int library_picture_hook(char const *map, int *changed)
+/* the library's picture of a game's map, -1 none */
+static int library_picture_find(char const *map)
 {
 	char const *leaf = map;
 	unsigned long hash;
 	long k;
 
-	if (library.pictures_state != PICTURES_HERE || !library.pictures || !map || !map[0])
-		return -1;
-	if (library.pictures_changed)
-	{
-		*changed = 1;
-		library.pictures_changed = 0;
-	}
 	if (map[0] == '+')
 	{
 		/* (a folder map's: by its folder, "+Library/<item>" or "+<pack>/<item>", as the library puts it) */
@@ -1258,6 +1288,30 @@ static int library_picture_hook(char const *map, int *changed)
 		if (library.pictures[k].leaf_hash == hash)
 			return library.pictures[k].picture;
 	return -1;
+}
+
+/* the games list's panel (hmp_maps.c, the main thread): the library's picture of a game's map; -1 the library
+hasn't one (its host may be asked), -2 wait: the catalog's on its way, or the library has one and its pictures file
+isn't here yet (Llama: from the host only when the library hasn't it), -3 no catalog this time (it couldn't be
+got): oxbox_menus.c's index of the last one says */
+static int library_picture_hook(char const *map, int *changed)
+{
+	int picture;
+
+	if (!library.fetched)
+		return -2;
+	if (library.fetched != 1 || !library.pictures || !map || !map[0])
+		return -3;
+	if ((picture = library_picture_find(map)) < 0)
+		return -1;
+	if (library.pictures_state != PICTURES_HERE)
+		return -2;
+	if (library.pictures_changed)
+	{
+		*changed = 1;
+		library.pictures_changed = 0;
+	}
+	return picture;
 }
 
 static void library_write_mark(char const *path, struct library_map const *m)

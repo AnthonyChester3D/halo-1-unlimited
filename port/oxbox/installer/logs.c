@@ -243,7 +243,7 @@ struct log_file
 	char path[260];
 	char name[64];          /* ("perf/logs/<file>") */
 	FILETIME time;
-	int packed;
+	int packed;             /* (1 in the pack; 2 can't be: unreadable, or too big for a whole bundle) */
 };
 
 static struct log_file *log_files;
@@ -316,17 +316,15 @@ static int add_pack(unsigned char *bundle, unsigned long *size, unsigned char *s
 		struct log_file *l = &log_files[i];
 		HANDLE file = CreateFileA(l->path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
 		unsigned char head[2 + 64 + 4];
-		unsigned long length, n = (unsigned long)strlen(l->name), tentative;
+		unsigned long length, n = (unsigned long)strlen(l->name), file_adler, at = 0;
 		DWORD got = 0;
-		int ok, fits;
+		int fits, unreadable;
 		if (file == INVALID_HANDLE_VALUE)
-			continue;
+		{
+			l->packed = 2;
+			continue;              /* (unreadable: left, not deleted) */
+		}
 		length = GetFileSize(file, NULL);
-		ok = length != INVALID_FILE_SIZE && length <= MOST_KEPT && (!length || ReadFile(file, scratch, length, &got, NULL)) &&
-			got == length;
-		CloseHandle(file);
-		if (!ok)
-			continue;              /* (too big for the pack, or unreadable: left, not deleted) */
 		head[0] = (unsigned char)n;
 		head[1] = 0;
 		memcpy(head + 2, l->name, n);
@@ -336,18 +334,46 @@ static int add_pack(unsigned char *bundle, unsigned long *size, unsigned char *s
 		head[5 + n] = (unsigned char)(length >> 24);
 		z.next_in = head;
 		z.avail_in = 6 + n;
-		fits = deflate(&z, Z_NO_FLUSH) == Z_OK && z.avail_out;
-		if (fits)
+		unreadable = length == INVALID_FILE_SIZE;
+		fits = !unreadable && deflate(&z, Z_NO_FLUSH) == Z_OK && z.avail_out;
+		file_adler = adler32(adler, head, 6 + n);
+		/* (installer 84: in pieces of the scratch's size, so a log bigger than it goes too: Llama's long games' logs,
+		over 3 MB, had been left on every send) */
+		while (fits && at < length)
 		{
+			unsigned long piece = length - at < MOST_KEPT ? length - at : MOST_KEPT;
+			unreadable = !ReadFile(file, scratch, piece, &got, NULL) || got != piece;
+			if (unreadable)
+			{
+				fits = 0;
+				break;
+			}
 			z.next_in = scratch;
-			z.avail_in = length;
-			/* (a sync flush: everything so far is out and the stream byte-aligned, so it can end here) */
-			fits = deflate(&z, Z_SYNC_FLUSH) == Z_OK && z.avail_out && !z.avail_in;
+			z.avail_in = piece;
+			at += piece;
+			/* (the last piece with a sync flush: everything so far is out and the stream byte-aligned, so it can end
+			here) */
+			fits = deflate(&z, at == length ? Z_SYNC_FLUSH : Z_NO_FLUSH) == Z_OK && z.avail_out && !z.avail_in;
+			file_adler = adler32(file_adler, scratch, piece);
+		}
+		if (fits && !length)
+			fits = deflate(&z, Z_SYNC_FLUSH) == Z_OK && z.avail_out;
+		CloseHandle(file);
+		if (!fits && (unreadable || !in))
+		{
+			/* (unreadable, or too big for a whole bundle: left, and not counted as waiting for room. What of it went
+			into the stream can't be taken out: the pack ends after the one before it, or, the first, starts again) */
+			l->packed = 2;
+			if (in)
+				break;
+			deflateReset(&z);
+			z.next_out = out;
+			z.avail_out = room;
+			continue;
 		}
 		if (!fits)
 			break;                 /* (no room for this one: the stream ends after the one before it) */
-		tentative = adler32(adler, head, 6 + n);
-		adler = adler32(tentative, scratch, length);
+		adler = file_adler;
 		done_out = (unsigned long)z.total_out;
 		done_in += 6 + n + length;
 		l->packed = 1;
@@ -378,7 +404,7 @@ static int add_pack(unsigned char *bundle, unsigned long *size, unsigned char *s
 }
 
 int logs_send(char const *url, char const *install, char const *own_log, unsigned long build, unsigned long installer_version,
-	int developer, char *code, int *files, unsigned long *kilobytes, int *removed, int *left,
+	int developer, char *code, int *files, unsigned long *kilobytes, int *removed, int *left, int *stuck,
 	struct download_report const *report, char *error)
 {
 	static char const *const top[] = {"oxbox_log.txt", "oxbox_log_previous.txt", "opence.ini", "opence_release.txt",
@@ -392,7 +418,7 @@ int logs_send(char const *url, char const *install, char const *own_log, unsigne
 
 	*files = 0;
 	*kilobytes = 0;
-	*removed = *left = 0;
+	*removed = *left = *stuck = 0;
 	log_file_count = 0;
 	code[0] = 0;
 	if (!bundle || !scratch)
@@ -510,8 +536,10 @@ int logs_send(char const *url, char const *install, char const *own_log, unsigne
 	/* the server has them: the per-map logs sent are deleted (developer mode), the rest wait for the next time */
 	for (i = 0; i < log_file_count; i++)
 	{
-		if (log_files[i].packed && DeleteFileA(log_files[i].path))
+		if (log_files[i].packed == 1 && DeleteFileA(log_files[i].path))
 			++*removed;
+		else if (log_files[i].packed)
+			++*stuck;              /* (installer 84: one that can't go however often it's sent, said apart) */
 		else
 			++*left;
 	}
