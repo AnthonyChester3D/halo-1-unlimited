@@ -916,7 +916,9 @@ int server_train_main(int first_argument)
 	long seconds = 0, games = 0, facts = 0, links = 0;
 	struct train_model seed_trained;
 
-	setvbuf(stdout, NULL, _IOLBF, 0);
+	/* (unbuffered: each progress line reaches Halo Map Porter at once. Not _IOLBF: Microsoft's C library has no line
+	buffering (it buffers fully) and calls a size of 0 a bad argument, which ended the program) */
+	setvbuf(stdout, NULL, _IONBF, 0);
 	read_arguments(first_argument);
 	if (!train.map_folder[0] || !is_folder(train.map_folder))
 		return fail("give the map's folder: --train-map <folder> (Halo Map Porter's output: <group>\\<map>)");
