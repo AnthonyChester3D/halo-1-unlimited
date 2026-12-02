@@ -95,3 +95,17 @@ int halo_windows_rmdir(const char *path)
 
 	return _rmdir(translated(path, host_path, sizeof(host_path)));
 }
+
+/* H1U's game files (port/linux/game/bots.c) call the Linux build's C runtime
+wrapper by its own name (port/linux/include/stdio.h), which the Windows
+build doesn't compile */
+int halo_linux_snprintf(char *buffer, size_t count, const char *format, ...)
+{
+	va_list arguments;
+	int result;
+
+	va_start(arguments, format);
+	result = vsnprintf(buffer, count, format, arguments);
+	va_end(arguments);
+	return result;
+}
