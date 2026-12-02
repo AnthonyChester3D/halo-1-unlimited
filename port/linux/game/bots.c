@@ -1517,6 +1517,16 @@ static void bots_route_link_nearest(
 	}
 }
 
+/* (v1.262: the bot trainer's stop, server_train.c by way of server_mode.c: what the bots learned saved now) */
+void bots_learned_save_now(
+	void)
+{
+	if (!bots_route.waypoints || !bots_route.map[0])
+		return;
+	bots_route.learned_dirty = TRUE;
+	bots_learned_save();
+}
+
 /* the network and its searches' arrays freed (the host stopped hosting): what the bots learned saved first */
 static void bots_route_release(
 	void)
@@ -2346,7 +2356,10 @@ static void bots_route_update(
 	{
 		bots_route.trained_ticks += now - bots_route.game_time;
 	}
-	if (csstrncmp(map, bots_route.map, sizeof(bots_route.map) - 1))
+	/* (a new map; or, training (server.bot_training), a new game on it: the network made again from the files, so
+	a training run's other servers' learning, merged into the map's bots.txt as it goes (server_train.c), comes in) */
+	if (csstrncmp(map, bots_route.map, sizeof(bots_route.map) - 1) ||
+		(server_mode_bot_training() && now < bots_route.game_time && bots_route.map[0]))
 	{
 		if (bots_route.stuck_log_dirty)
 			bots_stuck_log_write();

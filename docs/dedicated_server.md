@@ -909,7 +909,65 @@ What they learn goes to `bots_<map>.txt` in the save folder's `t` folder
 Halo Map Porter can bake into a map's `bots.txt`. It's not for people: set
 `server.public = false` and keep it off the internet. Several can run on one
 machine, each with its own `network.address` (127.0.0.2, 127.0.0.3...), save
-folder and log folder.
+folder and log folder. In training each new game reads the map's bot files
+again (what other servers learned, merged into its `bots.txt`, comes in), and
+links are written as `l <from> <to> [flags]` (node numbers; a server's files
+are never cut short, an Xbox reads 64 KB of one).
+
+### One map, trained in minutes: `--train-map`
+
+```
+halo --train-map <map folder> --stock <folder> [--minutes 10] [--servers N]
+     [--out <file>] [--gametypes slayer,ctf] [--work <folder>] [--keep-work]
+     [--no-early-stop]
+```
+
+trains one folder map's bots with as many training servers as the computer
+has cores to spare (cores less one, at most 16), each a copy of this program,
+and writes what they learned as the map's `bots.txt` (Halo Map Porter's
+"Train bots" runs it). The map folder is Halo Map Porter's output layout,
+`<group>\<map>\` (its `.map`, info `.txt`, `bots.txt`), with the group's pack
+files (`*.shared`) in the folder above; it plays as `+<group>/<map>`.
+`--stock` is a folder with the player's own `ui.map` and `stocktags.shared`
+(all the server needs besides the map).
+
+- A work folder (`--work`, else one in the temporary folder) gets copies of
+  those files as a data root, and a folder per server. Each server runs on
+  its own loopback address (127.0.0.10 and up), unlisted, with no web page.
+- Every half minute their learned files are merged with the map's own
+  `bots.txt` (nodes by place, links by their ends; walked beats unusable)
+  into the work copy, which the servers read again at their next game, so
+  none of them learns what another already has. The merge keeps everything
+  learned (a waypoint holds 8 links, so a server reloading it drops some);
+  each node's walked, jump and climb links come first in the file.
+- It stops at `--minutes`, or earlier when the map has stopped learning (no
+  more than one new walked link in 500 over the last bot-hour, after three;
+  `--no-early-stop` keeps going). It writes "stop" in its `alive.txt`: each
+  server saves what its bots learned and ends. The last merge goes to
+  `--out` (else the map folder's `bots.txt`): the old file's comments,
+  `trained <bot-seconds> <games> <facts>` (the old file's and this run's),
+  the nodes, the links, the ladders. A run that ends well removes its work
+  folder.
+- The servers stop by themselves if the trainer is closed or killed: it
+  writes `alive.txt` every two seconds, and one unwritten for half a minute
+  stops them.
+
+What it prints, a line at a time (for a progress bar):
+
+```
+train: started: +Crossplay/anxiety with 7 servers, up to 8 minutes; work folder ...
+train: elapsed=30 servers=7 bot_seconds=1914 nodes=741 links=1026 links_last_bot_hour=0
+...
+train: done: <file>: nodes=741 links=1900 bot_seconds=39889
+```
+
+`links` counts the links bots have walked. A failure is `train: error:
+<what>`, with `train: why: <the server's reason>` when there is one (a map
+that can't load on a server says what's wrong in it), and exit code 2;
+`train: warning:` says when the file passes 60 KB. Measured on an 8-thread
+laptop: seven servers made about 80 bot-seconds a second; anxiety reached
+1,900 walked links in 8 minutes (11 bot-hours), Chiller 580 in 3 (4
+servers).
 
 ## Gametype files
 

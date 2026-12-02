@@ -2672,7 +2672,8 @@ void server_update(
 		server_publish_state();
 	}
 	server.health_seconds += seconds;
-	if (server.health_seconds >= HEALTH_SECONDS)
+	/* (not while training bots, server.bot_training: game seconds race by, and the line came many times a second) */
+	if (server.health_seconds >= HEALTH_SECONDS && !server_mode_bot_training())
 	{
 		server.health_seconds = 0.0f;
 		server_health_line();

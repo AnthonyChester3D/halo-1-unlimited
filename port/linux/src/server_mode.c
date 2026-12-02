@@ -182,6 +182,7 @@ static void print_help(void)
 		"  --config <file>  the settings file (else config.toml beside the executable)\n"
 		"  --keygen         writes a publisher key for the master servers and prints its public key\n"
 		"  --sign <text>    prints the publisher key's signature of the text (an application's proof)\n"
+		"  --train-map <map folder> --stock <folder>  trains the map's bots, writes its bots.txt (server_train.c)\n"
 		"  --version        prints the build and its network version\n");
 }
 
@@ -205,6 +206,13 @@ static void answer_command_line(void)
 		}
 		if (!strcmp(argument, "--keygen"))
 			exit(server_master_keygen() ? EXIT_SUCCESS : SERVER_EXIT_CONFIGURATION);
+		/* (Halo 1 Unlimited, v1.262: one map's bots trained by servers of this program, server_train.c) */
+		if (!strcmp(argument, "--train-map"))
+		{
+			int server_train_main(int first_argument);
+
+			exit(server_train_main(1));
+		}
 		if (!strcmp(argument, "--sign"))
 		{
 			char text[1024];
@@ -445,6 +453,48 @@ void server_mode_pace_frame(void)
 	if (server_mode.idle)
 		rate = SERVER_IDLE_FRAME_RATE;
 	period = 1000000000ULL / (Uint64)rate;
+	/* (v1.262: a bot trainer's server (server_train.c) ends when its trainer has: the file HALO_TRAIN_ALIVE names,
+	written every two seconds, not written for half a minute; so none is left running when the trainer is closed) */
+	if (server_mode_bot_training())
+	{
+		static Uint64 next_look;
+		static char const *alive;
+		static int looked;
+
+		if (!looked)
+		{
+			alive = SDL_getenv("HALO_TRAIN_ALIVE");
+			looked = 1;
+		}
+		if (alive && *alive && now >= next_look)
+		{
+			/* (posix_stat: SDL's SDL_PathInfo has 64-bit members, laid out otherwise under the game's ABI) */
+			struct posix_file_information info;
+			size_t size = 0;
+			char *text = NULL;
+			void bots_learned_save_now(void);
+
+			next_look = now + 1000000000ULL;
+			if (posix_stat(alive, &info) != 0 ||
+				(long)(posix_server_unix_seconds() - (unsigned long)info.modification_seconds) > 30)
+			{
+				server_log(_server_log_info, "server", "the bot trainer has stopped: stopping too");
+				bots_learned_save_now();
+				server_mode_exit(EXIT_SUCCESS);
+			}
+			/* (the trainer's stop: "stop" in the file; what the bots learned saved first, on every system alike) */
+			text = (char *)SDL_LoadFile(alive, &size);
+			if (text && size >= 4 && !strncmp(text, "stop", 4))
+			{
+				SDL_free(text);
+				server_log(_server_log_info, "server", "the bot trainer asked to stop: what the bots learned saved");
+				bots_learned_save_now();
+				server_mode_exit(EXIT_SUCCESS);
+			}
+			if (text)
+				SDL_free(text);
+		}
+	}
 	/* (the frame's work: from the end of the last wait to now) */
 	if (server_mode.frame_began)
 	{
