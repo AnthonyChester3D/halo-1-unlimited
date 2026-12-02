@@ -918,7 +918,7 @@ are never cut short, an Xbox reads 64 KB of one).
 
 ```
 halo --train-map <map folder> --stock <folder> [--minutes 10] [--servers N]
-     [--out <file>] [--gametypes slayer,ctf] [--work <folder>] [--keep-work]
+     [--out <file>] [--gametypes slayer,team_slayer,ctf,king,oddball] [--work <folder>] [--keep-work]
      [--no-early-stop]
 ```
 
@@ -935,6 +935,19 @@ files (`*.shared`) in the folder above; it plays as `+<group>/<map>`.
   those files as a data root, and a folder per server. Each server runs on
   its own loopback address (127.a.b.10 and up, a and b from the run's process
   id, so two runs on one computer don't meet), unlisted, with no web page.
+  Their ports are moved up too (`HALO_TRAIN_PORT_SHIFT`, 10000-39999 from
+  the process id: a real server on the same computer listens on 5150 and
+  5152 on every address, which takes those ports on all of them), and they
+  run at low priority, so a real server there and its players come first.
+- They play the map in each gametype of `--gametypes` (built-in gametypes'
+  names; default Slayer, Team Slayer, CTF, King of the Hill and Oddball),
+  each with every vehicle the map places (the trainer's own gametype files,
+  `gametypes\train_<name>.toml` in the work folder: Halo's built-in Slayer
+  has Warthogs alone, and bots learn a vehicle's routes only by driving
+  it), each server starting at its own one, so all of them are played at
+  once. A server that hasn't started a game two minutes after starting has
+  stalled (seen once in six starts in the lab, while it set up the user
+  interface map): it's ended and started again (`train: note:`).
 - Every half minute their learned files are merged with the map's own
   `bots.txt` (nodes by place, links by their ends; walked beats unusable)
   into the work copy, which the servers read again at their next game, so

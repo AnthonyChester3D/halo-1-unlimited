@@ -6,7 +6,8 @@ the computer has cores to spare, then what they learned written as the map's bot
 bots" runs it; so can anyone:
 
     halo --train-map <map folder> --stock <folder with ui.map and stocktags.shared> [--minutes 10] [--servers N]
-        [--out <file>] [--gametypes slayer,ctf] [--work <folder>] [--keep-work] [--no-early-stop]
+        [--out <file>] [--gametypes slayer,team_slayer,ctf,king,oddball] [--work <folder>] [--keep-work]
+        [--no-early-stop]
 
 The map folder is a folder map's, as Halo Map Porter's output has it (<group>\<map>\: its .map, info .txt, bots.txt;
 the group's pack files, *.shared, in the folder above). The map plays as "+<group>/<map>".
@@ -60,9 +61,17 @@ enum
 	TRAIN_LOOK_MS = 2000,
 	TRAIN_QUICK_STOP_MS = 20000,           /* a server that stops this soon after starting: the map didn't load */
 	TRAIN_NOTHING_MS = 120000,             /* no training counted after this long: the servers aren't playing */
+	TRAIN_STALL_MS = 120000,               /* a server that hasn't started a game this long after starting: stalled */
 	TRAIN_QUICK_STOPS = 3,
 	TRAIN_HISTORY = 512,
+	TRAIN_MOST_GAMETYPES = 16,
 };
+
+/* the trainer's own gametype files (gametypes\train_<name>.toml in the work folder): each built-in gametype asked for
+with the map's own vehicles, all of them (Halo's built-in Slayer has Warthogs alone, and bots learn each vehicle's
+routes only by driving it) */
+#define TRAIN_GAMETYPE_PREFIX "train_"
+#define TRAIN_DEFAULT_GAMETYPES "slayer,team_slayer,ctf,king,oddball"
 
 enum
 {
@@ -92,6 +101,8 @@ struct train_server
 {
 	SDL_Process *process;
 	Uint64 started;
+	Sint64 log_start;                       /* (its out.log's size when it was started: what it has logged since) */
+	int playing;                            /* (it has started a game since it was started) */
 	char folder[1024];
 	char learned[1100];
 };
@@ -688,13 +699,22 @@ static int server_start(int index)
 	don't take each other's ports) */
 	SDL_snprintf(address, sizeof(address), "127.%lu.%lu.%d", 1 + (unsigned long)posix_process_id() % 250,
 		(unsigned long)posix_process_id() / 250 % 250, 10 + index);
-	/* (the rotation: the map in each gametype asked for) */
+	/* (the rotation: the map in each gametype asked for, as the trainer's own gametype files (gametypes_write: the
+	map's own vehicles), each server starting at its own one, so all are played at once) */
 	rotation[0] = 0;
-	SDL_strlcpy(gametypes, train.gametypes, sizeof(gametypes));
-	for (gametype = strtok(gametypes, ", "); gametype; gametype = strtok(NULL, ", "))
 	{
-		SDL_snprintf(rotation + length, sizeof(rotation) - length, "%s%s:%s", length ? ", " : "", train.key, gametype);
-		length = strlen(rotation);
+		char const *names[TRAIN_MOST_GAMETYPES];
+		int count = 0, at;
+
+		SDL_strlcpy(gametypes, train.gametypes, sizeof(gametypes));
+		for (gametype = strtok(gametypes, ", "); gametype && count < TRAIN_MOST_GAMETYPES; gametype = strtok(NULL, ", "))
+			names[count++] = gametype;
+		for (at = 0; at < count; at++)
+		{
+			SDL_snprintf(rotation + length, sizeof(rotation) - length, "%s%s:" TRAIN_GAMETYPE_PREFIX "%s",
+				length ? ", " : "", train.key, names[(index + at) % count]);
+			length = strlen(rotation);
+		}
 	}
 	SDL_SetEnvironmentVariable(environment, "HALO_SERVER", "1", true);
 	SDL_SetEnvironmentVariable(environment, "HALO_DATA_ROOT", train.work, true);
@@ -726,6 +746,8 @@ static int server_start(int index)
 	arguments[3] = config;
 	arguments[4] = NULL;
 	output = SDL_IOFromFile(log, "ab");
+	server->log_start = output ? SDL_GetIOSize(output) : 0;
+	server->playing = 0;
 	SDL_SetPointerProperty(properties, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, (void *)arguments);
 	SDL_SetPointerProperty(properties, SDL_PROP_PROCESS_CREATE_ENVIRONMENT_POINTER, environment);
 	SDL_SetStringProperty(properties, SDL_PROP_PROCESS_CREATE_WORKING_DIRECTORY_STRING, server->folder);
@@ -827,6 +849,55 @@ static void print_why(char const *folder)
 	SDL_free(text);
 }
 
+/* the trainer's gametype files (TRAIN_GAMETYPE_PREFIX): the data root's gametypes folder, which the servers read
+(their config.toml's folder has none); 0 if one couldn't be written or a name isn't a gametype file's */
+static int gametypes_write(void)
+{
+	char folder[1300], path[1400], names[256], text[512], leaf[128];
+	char const *name;
+
+	join(folder, sizeof(folder), train.work, "gametypes");
+	if (!SDL_CreateDirectory(folder))
+		return 0;
+	SDL_strlcpy(names, train.gametypes, sizeof(names));
+	for (name = strtok(names, ", "); name; name = strtok(NULL, ", "))
+	{
+		char const *c;
+
+		for (c = name; *c; c++)
+		{
+			if (!((*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9') || *c == '_' || *c == '-'))
+				return 0;
+		}
+		SDL_snprintf(text, sizeof(text), "# Halo 1 Unlimited's bot trainer (halo --train-map): %s with every vehicle the "
+			"map places\nbase = \"%s\"\n\n[universal]\nvehicle_set = \"default\"\n\n[options]\nteam_vehicles = \"pc\"\n", name,
+			name);
+		SDL_snprintf(leaf, sizeof(leaf), TRAIN_GAMETYPE_PREFIX "%s.toml", name);
+		join(path, sizeof(path), folder, leaf);
+		if (!SDL_SaveFile(path, text, strlen(text)))
+			return 0;
+	}
+	return 1;
+}
+
+/* whether the server has started a game since it was started (its out.log's "game: started" line) */
+static int server_playing(struct train_server *server)
+{
+	char path[1300];
+	size_t size = 0;
+	char *text;
+	int found = 0;
+
+	join(path, sizeof(path), server->folder, "out.log");
+	text = (char *)SDL_LoadFile(path, &size);
+	if (!text)
+		return 0;
+	if (server->log_start >= 0 && (size_t)server->log_start < size)
+		found = strstr(text + server->log_start, "INFO game: started") != NULL;
+	SDL_free(text);
+	return found;
+}
+
 /* no server's learned file counts any training: an error, with the first server's reason */
 static int fail_nothing_learned(void)
 {
@@ -855,7 +926,7 @@ static void read_arguments(int first)
 
 	train.minutes = 10;
 	train.early_stop = 1;
-	SDL_strlcpy(train.gametypes, "slayer", sizeof(train.gametypes));
+	SDL_strlcpy(train.gametypes, TRAIN_DEFAULT_GAMETYPES, sizeof(train.gametypes));
 	for (index = first; posix_command_line_argument(index, argument, sizeof(argument)); index++)
 	{
 		int has_value = posix_command_line_argument(index + 1, value, sizeof(value));
@@ -989,6 +1060,8 @@ int server_train_main(int first_argument)
 	if (!SDL_CreateDirectory(train.work_map))
 		return fail("couldn't make the work folder");
 	join(train.work_bots, sizeof(train.work_bots), train.work_map, "bots.txt");
+	if (!gametypes_write())
+		return fail("couldn't write the gametype files (--gametypes: built-in gametypes' names, a-z, 0-9, _ and -)");
 	/* (written every two seconds: the servers end when it isn't, server_mode.c) */
 	join(train.alive, sizeof(train.alive), train.work, "alive.txt");
 	SDL_SaveFile(train.alive, "alive", 5);
@@ -1085,6 +1158,22 @@ int server_train_main(int first_argument)
 			struct train_server *server = &train.servers[index];
 			int code;
 
+			/* (one that hasn't started a game in two minutes stalled starting up (seen once in six starts here, at
+			the user interface map's precaching): ended and started again) */
+			if (server->process && !server->playing && now - server->started >= TRAIN_STALL_MS)
+			{
+				server->playing = server_playing(server);
+				if (!server->playing)
+				{
+					fprintf(stdout, "train: note: server %d stalled starting up: started again\n", index);
+					SDL_KillProcess(server->process, true);
+					SDL_WaitProcess(server->process, true, &code);
+					SDL_DestroyProcess(server->process);
+					server->process = NULL;
+					server_start(index);
+					continue;
+				}
+			}
 			if (!server->process || !SDL_WaitProcess(server->process, false, &code))
 				continue;
 			SDL_DestroyProcess(server->process);
