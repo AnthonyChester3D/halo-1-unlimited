@@ -1270,6 +1270,16 @@ static void server_list_menu_update(
 					(server->open == TRUE) ? 20 : 21;
 				map_name_text->parameters.text_box.string_list_index =
 					map_bitmap->animation.current_frame_index;
+#if defined(HALO_XBOX_TARGET) && defined(OXBOX_CROSSPLAY)
+				/* oxbox (v1.260): a map this console hasn't: the map library's picture of it (hmp_maps.c), the name as
+				it was */
+				{
+					extern short hmp_maps_library_frame(char const *map_name, short frame);
+
+					map_bitmap->animation.current_frame_index =
+						hmp_maps_library_frame(map_name, map_bitmap->animation.current_frame_index);
+				}
+#endif
 
 				switch (server->engine_type)
 				{

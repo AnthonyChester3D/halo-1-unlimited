@@ -21,6 +21,12 @@ map's port (its catalog's link: lines, Halo Map Porter's .h1ulink), and choosing
   for it alone (oxbox_sdk.c), the catalog read for that one map and its pack (a table of a few entries), and the zip
   unpacked into the host's folder for it, where map sharing would have put it (the library's mark only where the
   library itself puts it). Not there, or anything in the way, and the host sends it as before.
+- (v1.260) Pictures: a listed game's map this Xbox hasn't shows the library's picture of it in the games list's panel.
+  The pictures file is the installer's copy (<install>\updater\library_pictures.bin: the catalog's pictures: file,
+  its size and SHA-256 checked as the catalog is read); missing or not the catalog's, it's got after the masters'
+  lists, on their thread. The table: each map's picture by its library folder ("+Library/<item>", "+<pack>/<item>",
+  else its folder's name alone) and its PC map (its links). The texture cache reads the picture from the file
+  (hmp_maps.c), so nothing of it is in OXUPD when it unloads.
 - opence.ini library_url = <address> asks a test library's catalog instead; library_unsigned = 1 takes it unsigned.
 */
 
@@ -34,6 +40,7 @@ void hmp_maps_scan(void);
 extern int (*oxbox_library_listed)(char const *map);
 extern int (*oxbox_library_join)(char const *map, unsigned char const *identifier);
 extern int (*oxbox_library_row)(unsigned char const *identifier, char const *map, unsigned short *name, int size);
+extern int (*oxbox_library_picture)(char const *map, int *changed);
 
 #define INVALID_HANDLE_VALUE_OX ((HANDLE)-1)
 HANDLE NTAPI CreateFileA(const char *name, DWORD access, DWORD share, PVOID security, DWORD disposition, DWORD flags, HANDLE templ);
@@ -76,6 +83,8 @@ int NTAPI GetDiskFreeSpaceExA(const char *root, LARGE_INTEGER *available, LARGE_
 #define LIBRARY_MAPS "D:\\maps"
 #define LIBRARY_MARK "library.oxl"
 #define LIBRARY_PACK_MARK "library_pack.oxl"
+#define LIBRARY_PICTURES_FOLDER "D:\\updater"
+#define LIBRARY_PICTURES LIBRARY_PICTURES_FOLDER "\\library_pictures.bin"
 
 enum
 {
@@ -83,8 +92,14 @@ enum
 	LIBRARY_MOST_MAPS = 192,
 	LIBRARY_MOST_LINKS = 256,
 	LIBRARY_PIECE = 32 * 1024,
-	LIBRARY_MOST_NAME = 84
+	LIBRARY_MOST_NAME = 84,
+	LIBRARY_MOST_PICTURES = 1024,
+	LIBRARY_MOST_PICTURES_FILE = 1024 * 16384 + 12
 };
+
+/* (v1.260: the pictures file: 0 not looked at; 1 the catalog's, here; 2 to get (after the masters' lists); 3 not
+this load) */
+enum { PICTURES_UNKNOWN, PICTURES_HERE, PICTURES_TO_GET, PICTURES_NOT };
 
 enum { LIB_NONE, LIB_RUNNING, LIB_DONE, LIB_FAILED, LIB_NOT_THERE };
 enum { LIBRARY_LOBBY_MAPS = 4 };
@@ -104,6 +119,15 @@ struct library_map
 	char is_pack;
 	char has_share;              /* (v1.257) share: its map sharing identity (hmp_share.c's: size, checksum) */
 	unsigned long share_size, share_chk;
+	short picture;               /* (v1.260) its picture in the pictures file, -1 none */
+};
+
+/* (v1.260) a map's picture by its library folder: "library/<item>" or "<pack>/<item>", and its item alone (lower case,
+hashed) */
+struct library_picture
+{
+	unsigned long key_hash, leaf_hash;
+	short picture;
 };
 
 struct library_link
@@ -128,6 +152,13 @@ static struct
 	long map_count;
 	struct library_link *links;
 	long link_count;
+	/* (v1.260) the pictures */
+	struct library_picture *pictures;
+	long picture_count;
+	char pictures_file[64];
+	unsigned long pictures_size;
+	unsigned char pictures_sha256[32];
+	int pictures_state, pictures_changed;
 	/* the download: one at a time */
 	HANDLE thread;
 	volatile long state, stop;
@@ -147,6 +178,7 @@ static struct
 } library;
 
 static int library_join_hook(char const *map, unsigned char const *identifier);
+static void library_pictures_look(void);
 
 /* ---------- opence.ini (a test library) */
 
@@ -440,6 +472,22 @@ static int library_word(char const *value, int length, int nth, char const **wor
 }
 
 /* one item's lines (from item: to before the next) made a map (with its links) or a pack; FALSE: the table's full */
+/* (v1.260) a folder's name hashed for the pictures' table: lower case, '\\' as '/', length characters (-1: all) */
+static unsigned long library_name_hash(unsigned long hash, char const *name, int length)
+{
+	for (; length && *name; name++, length--)
+	{
+		unsigned char c = (unsigned char)*name;
+
+		if (c >= 'A' && c <= 'Z')
+			c = (unsigned char)(c + 32);
+		if (c == '\\')
+			c = '/';
+		hash = (hash ^ c) * 16777619ul;
+	}
+	return hash;
+}
+
 static int library_take(char const *lines, char const *end)
 {
 	struct library_map entry;
@@ -449,6 +497,7 @@ static int library_take(char const *lines, char const *end)
 
 	memset(&entry, 0, sizeof(entry));
 	entry.pack_index = -1;
+	entry.picture = -1;
 	for (line = lines; line < end;)
 	{
 		char const *next = memchr(line, '\n', (size_t)(end - line)), *colon, *value;
@@ -499,6 +548,8 @@ static int library_take(char const *lines, char const *end)
 				library_copy(entry.shared_file, sizeof(entry.shared_file), value, length);
 			else if (key_length == 4 && !strncmp(line, "link", 4))
 				has_link = 1;
+			else if (key_length == 7 && !strncmp(line, "picture", 7) && length > 0)
+				entry.picture = (short)strtoul(value, NULL, 10);
 			else if (key_length == 5 && !strncmp(line, "share", 5))
 			{
 				char const *w;
@@ -516,6 +567,18 @@ static int library_take(char const *lines, char const *end)
 		strchr(entry.pack, '\\') || strchr(entry.pack, '/') || strstr(entry.pack, "..") || strstr(entry.file, ".."))
 	{
 		return 1;
+	}
+	/* (v1.260: every map's picture, linked or not: a folder map's game on an Xbox or an H1U server names it so) */
+	if (!library.lobby && !is_pack && library.pictures && entry.picture >= 0 && entry.picture < LIBRARY_MOST_PICTURES &&
+		library.picture_count < LIBRARY_MOST_PICTURES)
+	{
+		struct library_picture *picture = &library.pictures[library.picture_count++];
+
+		picture->key_hash = library_name_hash(library_name_hash(2166136261ul, entry.pack[0] ? entry.pack : "library", -1),
+			"/", -1);
+		picture->key_hash = library_name_hash(picture->key_hash, entry.item, -1);
+		picture->leaf_hash = library_name_hash(2166136261ul, entry.item, -1);
+		picture->picture = entry.picture;
 	}
 	if (library.lobby == 1)
 	{
@@ -585,9 +648,12 @@ static void library_free(void)
 		free(library.maps);
 	if (library.links)
 		free(library.links);
+	if (library.pictures)
+		free(library.pictures);
 	library.maps = NULL;
 	library.links = NULL;
-	library.map_count = library.link_count = 0;
+	library.pictures = NULL;
+	library.map_count = library.link_count = library.picture_count = 0;
 }
 
 /* the catalog fetched, checked and its linked maps taken (on the masters' thread) */
@@ -652,6 +718,8 @@ static void library_fetch(volatile long *stop)
 	library.maps = (struct library_map *)malloc((library.lobby ? LIBRARY_LOBBY_MAPS : LIBRARY_MOST_MAPS) *
 		sizeof(struct library_map));
 	library.links = (struct library_link *)malloc((library.lobby ? 1 : LIBRARY_MOST_LINKS) * sizeof(struct library_link));
+	if (!library.lobby)
+		library.pictures = (struct library_picture *)malloc(LIBRARY_MOST_PICTURES * sizeof(struct library_picture));
 	if (!library.maps || !library.links)
 	{
 		library_free();
@@ -661,6 +729,38 @@ static void library_fetch(volatile long *stop)
 	text = (char *)data + 12;
 	end = text + text_size;
 	library.want_pack[0] = 0;
+	/* (v1.260: the catalog's pictures file, a line before its items: "pictures: <file> <bytes> <SHA-256>") */
+	library.pictures_file[0] = 0;
+	for (line = text; !library.lobby && line < end;)
+	{
+		char *next = memchr(line, '\n', (size_t)(end - line));
+		char const *w;
+		int length, n;
+
+		if (!next)
+			next = end;
+		length = (int)(next - line);
+		while (length && (line[length - 1] == '\r' || line[length - 1] == ' '))
+			length--;
+		if (length >= 6 && !strncmp(line, "item: ", 6))
+			break;
+		if (length > 10 && !strncmp(line, "pictures: ", 10) &&
+			(n = library_word(line + 10, length - 10, 0, &w)) != 0 && n < (int)sizeof(library.pictures_file))
+		{
+			char const *size_word, *sha_word;
+			int sha_length;
+
+			library_copy(library.pictures_file, sizeof(library.pictures_file), w, n);
+			if (strchr(library.pictures_file, '/') || strchr(library.pictures_file, '\\') ||
+				strstr(library.pictures_file, "..") || !library_word(line + 10, length - 10, 1, &size_word) ||
+				(sha_length = library_word(line + 10, length - 10, 2, &sha_word)) != 64 ||
+				!library_digest(sha_word, sha_length, library.pictures_sha256))
+				library.pictures_file[0] = 0;
+			else
+				library.pictures_size = strtoul(size_word, NULL, 10);
+		}
+		line = next + 1;
+	}
 lobby_pack:
 	item_at = NULL;
 	for (line = text; line <= end;)
@@ -701,7 +801,9 @@ lobby_pack:
 				m->pack_index = (short)p;
 	}
 	library.fetched = 1;
-	platform_log("library: %ld maps PC games play as, %ld links (%s), in %lu ms", library.map_count, library.link_count,
+	library_pictures_look();
+	platform_log("library: %ld maps PC games play as, %ld links, %ld pictures (%s), in %lu ms", library.map_count,
+		library.link_count, library.pictures_state == PICTURES_HERE ? library.picture_count : 0,
 		good ? "signed" : "NOT signed: a test library", GetTickCount() - start);
 #if defined(OXBOX_LIBRARY_TEST)
 	{
@@ -974,6 +1076,7 @@ struct library_writer
 	HANDLE file;
 	mbedtls_sha256_context sha;
 	unsigned long done;
+	int counted;                     /* (a map's download: library.done counts it for its row) */
 };
 
 static int library_write_put(void *context, unsigned char const *data, unsigned long size)
@@ -985,42 +1088,169 @@ static int library_write_put(void *context, unsigned char const *data, unsigned 
 		return 1;
 	mbedtls_sha256_update(&w->sha, data, size);
 	w->done += size;
-	library.done += size;
+	if (w->counted)
+		library.done += size;
 	return 0;
 }
 
-/* one zip (an entry's file) downloaded to zip, its size and SHA-256 the catalog's: 0 */
-static int library_fetch_zip(struct library_map const *m, char const *zip)
+/* one of the library's files (a name beside the catalog, or an address) downloaded to path, its size and SHA-256 the
+catalog's: 0; 1 couldn't write, 2 stopped, 3 not the library's file */
+static int library_fetch_file(char const *file, unsigned long size, unsigned char const *sha256, char const *path,
+	volatile long *stop, int counted)
 {
 	char url[720];
 	unsigned char digest[32];
 	struct library_writer w;
 	int failed;
 
-	if (!strncmp(m->file, "http://", 7) || !strncmp(m->file, "https://", 8))
-		halo_linux_snprintf(url, sizeof(url), "%s", m->file);
+	if (!strncmp(file, "http://", 7) || !strncmp(file, "https://", 8))
+		halo_linux_snprintf(url, sizeof(url), "%s", file);
 	else
-		halo_linux_snprintf(url, sizeof(url), "%s%s", library.base, m->file);
+		halo_linux_snprintf(url, sizeof(url), "%s%s", library.base, file);
 	memset(&w, 0, sizeof(w));
-	w.file = CreateFileA(zip, LIB_GENERIC_WRITE, 0, NULL, LIB_CREATE_ALWAYS, LIB_FILE_ATTRIBUTE_NORMAL, NULL);
+	w.counted = counted;
+	w.file = CreateFileA(path, LIB_GENERIC_WRITE, 0, NULL, LIB_CREATE_ALWAYS, LIB_FILE_ATTRIBUTE_NORMAL, NULL);
 	if (w.file == INVALID_HANDLE_VALUE_OX)
-	{
-		strcpy(library.error, "couldn't write in the maps folder");
 		return 1;
-	}
 	mbedtls_sha256_init(&w.sha);
 	mbedtls_sha256_starts(&w.sha, 0);
-	failed = library_get_url(url, library_write_put, &w, m->size, &library.stop);
+	failed = library_get_url(url, library_write_put, &w, size, stop);
 	mbedtls_sha256_finish(&w.sha, digest);
 	mbedtls_sha256_free(&w.sha);
 	CloseHandle(w.file);
-	if (failed || w.done != m->size || memcmp(digest, m->sha256, 32))
+	if (failed || w.done != size || memcmp(digest, sha256, 32))
 	{
-		DeleteFileA(zip);
-		strcpy(library.error, failed ? "the download stopped" : "the download isn't the library's file");
-		return 1;
+		DeleteFileA(path);
+		return failed ? 2 : 3;
 	}
 	return 0;
+}
+
+/* one zip (an entry's file) downloaded to zip, its size and SHA-256 the catalog's: 0 */
+static int library_fetch_zip(struct library_map const *m, char const *zip)
+{
+	int failed = library_fetch_file(m->file, m->size, m->sha256, zip, &library.stop, 1);
+
+	if (failed)
+		strcpy(library.error, failed == 1 ? "couldn't write in the maps folder" : failed == 2 ? "the download stopped" :
+			"the download isn't the library's file");
+	return failed != 0;
+}
+
+/* ---------- (v1.260) the pictures */
+
+/* whether the kept pictures file (the installer's, or one got before) is the catalog's: its size and SHA-256 */
+static int library_pictures_kept(void)
+{
+	HANDLE file = CreateFileA(LIBRARY_PICTURES, LIB_GENERIC_READ, LIB_FILE_SHARE_READ, NULL, LIB_OPEN_EXISTING, 0, NULL);
+	mbedtls_sha256_context sha;
+	unsigned char digest[32], *piece;
+	unsigned long total = 0;
+	DWORD got = 0;
+	int ok = 0;
+
+	if (file == INVALID_HANDLE_VALUE_OX)
+		return 0;
+	if (GetFileSize(file, NULL) == library.pictures_size && (piece = (unsigned char *)malloc(LIBRARY_PIECE)) != NULL)
+	{
+		mbedtls_sha256_init(&sha);
+		mbedtls_sha256_starts(&sha, 0);
+		while (ReadFile(file, piece, LIBRARY_PIECE, &got, NULL) && got)
+		{
+			mbedtls_sha256_update(&sha, piece, got);
+			total += got;
+		}
+		mbedtls_sha256_finish(&sha, digest);
+		mbedtls_sha256_free(&sha);
+		free(piece);
+		ok = total == library.pictures_size && !memcmp(digest, library.pictures_sha256, 32);
+	}
+	CloseHandle(file);
+	return ok;
+}
+
+/* the catalog read: its pictures file looked for (here: the pictures shown at once; else got after the masters') */
+static void library_pictures_look(void)
+{
+	library.pictures_state = PICTURES_NOT;
+	if (library.lobby || !library.pictures_file[0] || !library.picture_count || library.pictures_size < 12 ||
+		library.pictures_size > LIBRARY_MOST_PICTURES_FILE)
+		return;
+	if (!library_pictures_kept())
+	{
+		library.pictures_state = PICTURES_TO_GET;
+		return;
+	}
+	/* (the pictures the game kept from a load before may be an older file's: forgotten once) */
+	library.pictures_changed = 1;
+	library.pictures_state = PICTURES_HERE;
+}
+
+/* (the masters' thread, after their lists) the pictures file got when it wasn't here: beside it first, then in place */
+static void library_pictures_get(volatile long *stop)
+{
+	unsigned long start = GetTickCount();
+	int failed;
+
+	if (library.pictures_state != PICTURES_TO_GET)
+		return;
+	library.pictures_state = PICTURES_NOT;
+	CreateDirectoryA(LIBRARY_PICTURES_FOLDER, NULL);
+	failed = library_fetch_file(library.pictures_file, library.pictures_size, library.pictures_sha256,
+		LIBRARY_PICTURES ".hmp_dl", stop, 0);
+	if (!failed)
+	{
+		DeleteFileA(LIBRARY_PICTURES);
+		failed = MoveFileA(LIBRARY_PICTURES ".hmp_dl", LIBRARY_PICTURES) ? 0 : 1;
+		if (failed)
+			DeleteFileA(LIBRARY_PICTURES ".hmp_dl");
+	}
+	if (failed)
+	{
+		platform_log("library: the maps' pictures: %s", failed == 1 ? "couldn't write them" : failed == 2 ?
+			"the download stopped" : "not the library's file");
+		return;
+	}
+	library.pictures_changed = 1;
+	library.pictures_state = PICTURES_HERE;
+	platform_log("library: the maps' pictures got (%lu KB, %lu ms)", library.pictures_size / 1024, GetTickCount() - start);
+}
+
+/* the games list's panel (hmp_maps.c, the main thread): the library's picture of a game's map, -1 none */
+static int library_picture_hook(char const *map, int *changed)
+{
+	char const *leaf = map;
+	unsigned long hash;
+	long k;
+
+	if (library.pictures_state != PICTURES_HERE || !library.pictures || !map || !map[0])
+		return -1;
+	if (library.pictures_changed)
+	{
+		*changed = 1;
+		library.pictures_changed = 0;
+	}
+	if (map[0] == '+')
+	{
+		/* (a folder map's: by its folder, "+Library/<item>" or "+<pack>/<item>", as the library puts it) */
+		hash = library_name_hash(2166136261ul, map + 1, -1);
+		for (k = 0; k < library.picture_count; k++)
+			if (library.pictures[k].key_hash == hash)
+				return library.pictures[k].picture;
+	}
+	else if ((k = library_find(map)) >= 0 && library.maps[k].picture >= 0)
+		return library.maps[k].picture;            /* (a PC game's: by the library map's links) */
+	/* (else by the folder's name alone: the same map in another pack's folder, or a game named by it) */
+	for (; *map; map++)
+		if (*map == '/' || *map == '\\')
+			leaf = map + 1;
+	if (*leaf == '+')
+		leaf++;
+	hash = library_name_hash(2166136261ul, leaf, -1);
+	for (k = 0; k < library.picture_count; k++)
+		if (library.pictures[k].leaf_hash == hash)
+			return library.pictures[k].picture;
+	return -1;
 }
 
 static void library_write_mark(char const *path, struct library_map const *m)
@@ -1312,6 +1542,7 @@ static void library_on(void)
 	oxbox_library_listed = library_listed_hook;
 	oxbox_library_row = library_row_hook;
 	oxbox_library_join = library_join_hook;
+	oxbox_library_picture = library_picture_hook;
 }
 
 static int library_fetched_already(void)
@@ -1336,6 +1567,8 @@ static void library_off(void)
 	oxbox_library_listed = NULL;
 	oxbox_library_row = NULL;
 	oxbox_library_join = NULL;
+	oxbox_library_picture = NULL;
+	library.pictures_state = PICTURES_UNKNOWN;
 	if (library.thread)
 	{
 		CloseHandle(library.thread);

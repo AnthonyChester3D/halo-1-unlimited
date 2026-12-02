@@ -798,6 +798,7 @@ static int library_downloading(void);
 static void library_stop(void);
 static void library_on(void);
 static void library_off(void);
+static void library_pictures_get(volatile long *stop);
 
 static DWORD NTAPI masters_thread(PVOID parameter)
 {
@@ -809,6 +810,9 @@ static DWORD NTAPI masters_thread(PVOID parameter)
 		library_fetch(&masters.stop);
 	for (index = 0; index < (int)(sizeof(master_servers) / sizeof(master_servers[0])) && !masters.stop; index++)
 		masters_ask(index);
+	/* (v1.260: the library's pictures, when the install hasn't the catalog's file: after the lists, once a load) */
+	if (!masters.stop)
+		library_pictures_get(&masters.stop);
 	masters.running = 0;
 	return 0;
 }

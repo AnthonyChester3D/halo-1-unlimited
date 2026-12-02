@@ -70,6 +70,8 @@ the list's table and the text caches are the menus' and are freed when a game ma
 #define SERIES_MAXIMUM_SIZE (16 + 64 * 64 * 4)
 #define FAKE_TAG 0x484d0000                  /* a fake bitmap's tag index: 'HM' << 16 | its number */
 #define FAKE_ICON_BASE 0xff00                /* (hmp_browse.c's pictures: FAKE_TAG | FAKE_ICON_BASE + n) */
+#define FAKE_LIBRARY_BASE 0xe000             /* (v1.260: the map library's pictures: FAKE_TAG | FAKE_LIBRARY_BASE + n) */
+#define LIBRARY_PICTURES_PATH "d:\\updater\\library_pictures.bin"   /* (the installer's copy of the library's pictures file) */
 #define PREVIEW_SLOTS 16                     /* preview bitmaps kept (the 3 cards, the lobby, the game browser) */
 #define NOT_IN_PACK_ORDER 0x7fff
 #define LEVEL_PICTURES_TAG_NAME "ui\\shell\\bitmaps\\mp_map_grafix"
@@ -2085,7 +2087,13 @@ boolean hmp_texture_read(struct bitmap_data *bitmap, void *buffer, long size)
 		return TRUE;
 	}
 	if (size > PREVIEW_SIZE) size = PREVIEW_SIZE;
-	if (i < hmp_maps_globals.map_count)
+	if (i >= FAKE_LIBRARY_BASE)
+	{
+		/* (the library's picture n: the pictures file's 12-byte header, then 16 KB each) */
+		file = open_read(LIBRARY_PICTURES_PATH);
+		if (file != INVALID_FILE) SetFilePointer(file, 12 + (i - FAKE_LIBRARY_BASE) * PREVIEW_SIZE, NULL, FILE_BEGIN);
+	}
+	else if (i < hmp_maps_globals.map_count)
 	{
 		folder_path(hmp_maps_globals.picture_path, i, "preview.bin");
 		file = open_read(hmp_maps_globals.picture_path);
@@ -2095,8 +2103,9 @@ boolean hmp_texture_read(struct bitmap_data *bitmap, void *buffer, long size)
 		if (!ReadFile(file, buffer, (unsigned long)size, &got, NULL)) got = 0;
 		CloseHandle(file);
 	}
+	if (i >= FAKE_LIBRARY_BASE) i = NONE;
 	for (k = (long)got; k < size; k++) ((unsigned char *)buffer)[k] = 0;   /* (unreadable: black) */
-	if (got == PREVIEW_SIZE && hmp_maps_globals.maps[i].series) stamp_series(i, (unsigned char *)buffer);
+	if (got == PREVIEW_SIZE && i != NONE && hmp_maps_globals.maps[i].series) stamp_series(i, (unsigned char *)buffer);
 	return TRUE;
 }
 
@@ -2347,6 +2356,24 @@ short hmp_maps_coop_level(char const *map_name)
 	return NONE;
 }
 
+#if defined(OXBOX_CROSSPLAY)
+/* (v1.260) the games list's panel, a map this console hasn't (Halo's unknown picture, or a folder map's missing name):
+the map library's picture of it when ONLINE PLAY has the library's list (net/oxbox_library.inc); else frame as it is */
+short hmp_maps_library_frame(char const *map_name, short frame)
+{
+	extern int (*oxbox_library_picture)(char const *map, int *changed);
+	int changed = 0, p;
+	long k;
+	if (!oxbox_library_picture || !map_name || (frame != HMP_UNKNOWN_PICTURE &&
+		(frame < HMP_MISSING_NAME_BASE || frame >= HMP_MISSING_NAME_BASE + HMP_MISSING_NAMES))) return frame;
+	p = oxbox_library_picture(map_name, &changed);
+	/* (a new pictures file: the pictures kept from the old one forgotten) */
+	for (k = 0; changed && k < PREVIEW_SLOTS; k++)
+		if (hmp_maps_globals.previews[k].map_index >= FAKE_LIBRARY_BASE) previews_forget(hmp_maps_globals.previews[k].map_index);
+	return p >= 0 && p < HMP_LIBRARY_PICTURES ? (short)(HMP_LIBRARY_PICTURE_BASE + p) : frame;
+}
+#endif
+
 /* its texts: Halo's level's name on one line (the level select's has two), "Campaign", "Co-op". (In the lobby's map
 name's buffer: the games list and the lobby aren't up together) */
 static wchar_t *coop_string(long k)
@@ -2370,6 +2397,18 @@ struct bitmap_data *custom_edition_maps_picture(long bitmap_tag_index, short *fr
 	if (online_picture) return online_picture;
 #endif
 	boolean levels;
+	if (*frame_index >= HMP_LIBRARY_PICTURE_BASE && *frame_index < HMP_LIBRARY_PICTURE_BASE + HMP_LIBRARY_PICTURES)
+	{
+		i = *frame_index - HMP_LIBRARY_PICTURE_BASE;   /* (the games list's map this console hasn't: the library's picture) */
+		*frame_index = HMP_UNKNOWN_PICTURE;
+		return bitmap_tag_index != NONE && !csstrcasecmp(tag_get_name(bitmap_tag_index), LEVEL_PICTURES_TAG_NAME) ?
+			preview_bitmap(FAKE_LIBRARY_BASE + i) : NULL;
+	}
+	if (*frame_index >= HMP_MISSING_NAME_BASE && *frame_index < HMP_MISSING_NAME_BASE + HMP_MISSING_NAMES)
+	{
+		*frame_index = HMP_UNKNOWN_PICTURE;   /* (v1.260: a map this console hasn't: not a stock map's picture by wrap) */
+		return NULL;
+	}
 	if (*frame_index >= HMP_COOP_STRING_BASE && *frame_index < HMP_COOP_STRING_BASE + 10)   /* (a co-op game's level) */
 	{
 		long pictures = tag_loaded('bitm', CAMPAIGN_PICTURES_TAG_NAME);

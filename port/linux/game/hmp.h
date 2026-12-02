@@ -56,6 +56,9 @@ enum
 	                                   pictures, sp_levels'), then "Campaign" and "Co-op" (hmp_maps_coop_level) */
 	HMP_LOBBY_READY_STRING = 0x7320, /* the lobby's countdown label while this console downloads the map: "Game ready
 	                                    in:" (v1.191: hmp_share.c's time left beside it) */
+	HMP_LIBRARY_PICTURE_BASE = 0x7400, /* (v1.260) the games list's map this console hasn't: the map library's picture
+	                                    of it (hmp_maps_library_frame; 0x7400-0x77ff) */
+	HMP_LIBRARY_PICTURES = 0x400,
 	HMP_UNKNOWN_PICTURE = 13,       /* the frame Halo itself shows for an unknown map */
 	HMP_STOCK_LEVELS = 13,
 };
