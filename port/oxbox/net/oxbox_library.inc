@@ -9,7 +9,7 @@ map's port (its catalog's link: lines, Halo Map Porter's .h1ulink), and choosing
   is fetched on the masters' thread before their lists, once a load of OXUPD (the list opened). Only the maps with a
   link are kept, with their packs' shared parts: a table on the game's heap, freed when OXUPD unloads.
 - The games list asks it through three hooks of the game's image (hmp_links.c), set while OXUPD is loaded: whether a
-  listing's map is the library's (listed), what a row says ("[GET] ", "GETTING 45%", "(failed) "), and A on a row
+  listing's map is the library's (listed), what a row says ("JOINING... 45%", "(failed) "), and A on a row
   (the map got first: the row says how far, then joined as if A had been pressed again).
 - The download is the installer's (installer/library.c): the zip beside the map's folder, its size and SHA-256 checked
   against the signed catalog, unpacked into <folder>.hmp_dl\ (each file's CRC-32 checked, nothing outside the folder),
@@ -1169,7 +1169,8 @@ static int library_row_hook(unsigned char const *identifier, char const *map, un
 	{
 		unsigned long percent = library.total ? (unsigned long)((unsigned long long)library.done * 100 / library.total) : 0;
 
-		halo_linux_snprintf(text, sizeof(text), "GETTING %lu%%", percent > 99 ? 99 : percent);
+		/* (v1.256: the same JOINING... every join shows, with how far the map is: Llama, a PC server looks like any other) */
+		halo_linux_snprintf(text, sizeof(text), "JOINING... %lu%%", percent > 99 ? 99 : percent);
 		library_row_name(name, size, text, 0);
 		return 1;
 	}
@@ -1186,12 +1187,7 @@ static int library_row_hook(unsigned char const *identifier, char const *map, un
 		library_row_name(name, size, "(failed) ", 1);
 		return 1;
 	}
-	if (!oxbox_online_stock_map(map) && !hmp_links_have(map) && library_find(map) >= 0)
-	{
-		library_row_name(name, size, "[GET] ", 1);
-		return 1;
-	}
-	return 0;
+	return 0;                           /* (v1.256: no "[GET] ": the row keeps the game's own name) */
 }
 
 /* A on a PC game's row: its map got first when the library has it and this Xbox doesn't (TRUE: not joined now) */
@@ -1199,10 +1195,10 @@ static int library_join_hook(char const *map, unsigned char const *identifier)
 {
 	long index;
 
+	if (library.state == LIB_RUNNING)
+		return 1;                       /* (one join at a time, as v1.255: A on any row waits for this one) */
 	if (oxbox_online_stock_map(map) || hmp_links_have(map))
 		return 0;
-	if (library.state == LIB_RUNNING)
-		return 1;                       /* (one at a time: its row says how far it is) */
 	if ((index = library_find(map)) < 0)
 		return 0;
 	if (library.thread)

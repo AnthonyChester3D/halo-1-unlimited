@@ -809,7 +809,7 @@ static int listed_rows(int known_count, void **known)
 		else
 			row_name(row->game_name, NUMBEROF(row->game_name), game->failed ? "(failed) " : "", game->name);
 #if defined(OXBOX_CROSSPLAY)
-		/* (v1.224: a PC game on a map the library has: "[GET] ", how far its download is; got: joined) */
+		/* (v1.224: a PC game on a map the library has: how far its download is, once A got it going; got: joined) */
 		{
 			extern int (*oxbox_library_row)(unsigned char const *, char const *, unsigned short *, int);
 
