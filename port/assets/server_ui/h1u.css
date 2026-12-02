@@ -3,6 +3,10 @@
 :root { --h1u-linked: #ffd84a; }
 @media (prefers-color-scheme: light) { :root { --h1u-linked: #9a6b00; } }
 
+/* (Llama: the page as wide as the browser window, even stretched over two monitors: the Playlist's gametype grid
+   needs the room; app.css stops it at 1280px) */
+main { max-width: none; }
+
 /* (a folder map and its linked Custom Edition map, one entry: yellow, in the list and when chosen) */
 option.h1u-linked, select.h1u-linked { color: var(--h1u-linked); }
 select.h1u-linked option:not(.h1u-linked) { color: var(--text); }
