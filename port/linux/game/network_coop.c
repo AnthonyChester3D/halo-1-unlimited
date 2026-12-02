@@ -2719,6 +2719,12 @@ void network_coop_reverted(
 	}
 	/* (the dropships' riders kept are of the game state reverted from) */
 	coop_enemies_reset();
+	/* (v1.259: and its players those of the game now, not of the checkpoint: network_client_manager.c) */
+	{
+		void network_game_client_port_players_reverted(void);
+
+		network_game_client_port_players_reverted();
+	}
 	network_objects_reverted();
 	error(_error_silent, "co-op: reverted %ld ticks, clock kept at %ld", ticks, now);
 	event_new(_coop_event_reverted);
@@ -2817,6 +2823,16 @@ void network_coop_client_tick(
 			platform_log("co-op test: RESPAWN asked");
 			network_coop_request_respawn(0);
 		}
+	}
+	/* (v1.259 lab: debug.coop_test_make_room = 1: every 20 s the client drops its unseen bodies as if its object
+	memory were short, network_objects.c) */
+	{
+		char const *config_string(char const *key);
+		void network_objects_lab_make_room(void);
+		char const *room = config_string("debug.coop_test_make_room");
+
+		if (room && room[0] == '1' && game_time_get() > 0 && game_time_get() % (20 * TICKS_PER_SECOND) == 0)
+			network_objects_lab_make_room();
 	}
 #endif
 	players_vitality_keep();

@@ -464,6 +464,43 @@ void hmp_carry_coop_test(void)
 	unsigned long now = GetTickCount();
 	if (!global_network_game_server_get())
 		return;
+	/* (v1.259 lab: debug.coop_test_revert = N: the host reverts N s into the level, once; every player datum said
+	then and 15 s later) */
+	{
+		static boolean reverted;
+		static unsigned long report_at;
+		char const *config_string(char const *key);
+		void main_revert_map(void);
+		long game_time_get(void);
+		char const *text = config_string("debug.coop_test_revert");
+		long seconds = 0;
+		int pass;
+
+		while (text && *text >= '0' && *text <= '9')
+			seconds = seconds * 10 + *text++ - '0';
+		for (pass = 0; pass < 2; pass++)
+		{
+			boolean revert_now = pass == 0 && seconds && !reverted &&
+				network_game_server_playing(global_network_game_server_get()) && game_time_get() >= seconds * 30;
+
+			if (!(revert_now || (pass == 1 && report_at && now >= report_at)))
+				continue;
+			data_iterator_new(&iterator, player_data);
+			while ((player = data_iterator_next(&iterator)) != NULL)
+				platform_log("co-op test: %s: player %d (console %d): quit %d, unit %08lx", pass ? "15 s after the revert" :
+					"before the revert", (int)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index), (int)player->network_player_data.machine_index,
+					(int)player->quit_out_of_game, (unsigned long)player->unit_index);
+			if (revert_now)
+			{
+				platform_log("co-op test: reverting");
+				main_revert_map();
+				reverted = TRUE;
+				report_at = now + 15000;
+			}
+			else
+				report_at = 0;
+		}
+	}
 	if (stage == 0 && !network_game_server_playing(global_network_game_server_get()) &&
 		!network_game_server_game_is_loading(global_network_game_server_get()))
 	{
@@ -479,6 +516,14 @@ void hmp_carry_coop_test(void)
 	}
 	if ((stage == 1 || stage == 3) && network_game_server_playing(global_network_game_server_get()) && !since)
 		since = now;
+	/* (a revert test stays on its level) */
+	{
+		char const *config_string(char const *key);
+		char const *revert = config_string("debug.coop_test_revert");
+
+		if (revert && revert[0] >= '1' && revert[0] <= '9')
+			return;
+	}
 	if (stage == 1 && since && now - since > 100000)
 	{
 		data_iterator_new(&iterator, player_data);
@@ -499,7 +544,7 @@ void hmp_carry_coop_test(void)
 			char const *win = config_string("debug.coop_test_win");
 
 			/* (v1.250: debug.coop_test_win = 1: the level won instead, as its last script does) */
-			if (win && win[0] == '1')
+			if (win && (win[0] == '1' || win[0] == '2'))
 			{
 				platform_log("co-op test: the level won");
 				main_won_map();
@@ -536,6 +581,19 @@ void hmp_carry_coop_test(void)
 	}
 	if (stage == 3 && since && now - since > 60000)
 	{
+		/* (v1.259 lab: debug.coop_test_win = 2: every level won, 100 s in) */
+		{
+			char const *config_string(char const *key);
+			char const *again = config_string("debug.coop_test_win");
+
+			if (again && again[0] == '2')
+			{
+				platform_log("co-op test: the next level to win");
+				stage = 1;
+				since = 0;
+				return;
+			}
+		}
 		stage = 4;
 		data_iterator_new(&iterator, player_data);
 		while ((player = data_iterator_next(&iterator)) != NULL)

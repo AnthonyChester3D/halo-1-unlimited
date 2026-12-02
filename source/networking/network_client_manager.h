@@ -158,6 +158,10 @@ long network_game_client_get_next_update_number(
 	struct network_game_client *client);
 long unstrip_player_index(
 	long player_index);
+/* port (v1.259): the players of a network co-op host's game state after its revert matched with the game's
+(port/linux/game/network_coop.c network_coop_reverted) */
+void network_game_client_port_players_reverted(
+	void);
 
 /* ---------- globals */
 
