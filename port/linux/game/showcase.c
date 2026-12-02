@@ -1329,7 +1329,7 @@ static void showcase_plan(
 		}
 	}
 	showcase.plan[showcase.plan_count++] = count - 1;
-	platform_log("showcase: %d of %d shots fit in %d seconds: the first, %d in a random order, the last",
+	platform_log("showcase: %d of %d shots in %d s: first, %d random, last",
 		(int)showcase.plan_count, (int)count, oxbox_setting_showcase_map_seconds, (int)showcase.plan_count - 2);
 }
 
@@ -1353,7 +1353,7 @@ static void showcase_shot_check(
 		if (showcase.camera.location.cluster_index == NONE && showcase.outside_serial != showcase.shot_serial)
 		{
 			showcase.outside_serial = showcase.shot_serial;
-			platform_log("showcase: shot %d of %d (file's %d) goes outside the map %.1f s in, at (%.2f %.2f %.2f)",
+			platform_log("showcase: shot %d/%d (%d) leaves the map %.1f s in (%.2f %.2f %.2f)",
 				(int)showcase.shot_index + 1, (int)showcase.plan_count, (int)showcase.plan[showcase.shot_index] + 1,
 				showcase.shot_time, showcase.camera.position.x, showcase.camera.position.y, showcase.camera.position.z);
 		}
@@ -1363,7 +1363,7 @@ static void showcase_shot_check(
 	file_index = showcase.plan[showcase.shot_index];
 	if (showcase.camera.location.cluster_index == NONE)
 	{
-		platform_log("showcase: shot %d of %d (file's %d) starts outside the map at (%.2f %.2f %.2f): skipped",
+		platform_log("showcase: shot %d/%d (%d) starts outside the map (%.2f %.2f %.2f)",
 			(int)showcase.shot_index + 1, (int)showcase.plan_count, (int)file_index + 1, showcase.camera.position.x,
 			showcase.camera.position.y, showcase.camera.position.z);
 		if (++showcase.skipped_in_row >= showcase.plan_count && showcase.sweep_kind == _oxbox_sweep_multiplayer &&

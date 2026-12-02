@@ -2365,15 +2365,16 @@ short hmp_maps_coop_level(char const *map_name)
 }
 
 /* (v1.260) the games list's panel, a map this console hasn't (Halo's unknown picture, or a folder map's missing name):
-the map library's picture of it when ONLINE PLAY has the library's list (net/oxbox_library.inc), else a folder map's
-from its host (oxbox_menus.c, by way of oxbox_sdk.c); else frame as it is */
-int oxbox_host_picture(void const *server, char const *map, long slot);
+the map library's picture of it (ONLINE PLAY's catalog: net/oxbox_library.inc; else the index of the last one,
+oxbox_menus.c), and only when the library hasn't one, a folder map's from its host (oxbox_menus.c, by way of
+oxbox_sdk.c: Llama); else frame as it is */
+int oxbox_host_picture(void const *server, char const *map, long slot, int library_unread);
 #if defined(OXBOX_CROSSPLAY)
 extern int (*oxbox_library_picture)(char const *map, int *changed);
 #endif
 short hmp_maps_library_frame(char const *map_name, short frame, void const *server)
 {
-	int changed = 0, p = -1;
+	int changed = 0, p = -3;
 	long k, slot = frame - HMP_MISSING_NAME_BASE;
 	if (!map_name || (frame != HMP_UNKNOWN_PICTURE && (slot < 0 || slot >= HMP_MISSING_NAMES))) return frame;
 #if defined(OXBOX_CROSSPLAY)
@@ -2383,7 +2384,8 @@ short hmp_maps_library_frame(char const *map_name, short frame, void const *serv
 	for (k = 0; changed && k < PREVIEW_SLOTS; k++)
 		if (hmp_maps_globals.previews[k].map_index >= FAKE_LIBRARY_BASE) previews_forget(hmp_maps_globals.previews[k].map_index);
 	if (p >= 0 && p < HMP_LIBRARY_PICTURES) return (short)(HMP_LIBRARY_PICTURE_BASE + p);
-	if (frame == HMP_UNKNOWN_PICTURE || !(p = oxbox_host_picture(server, map_name, slot))) return frame;
+	if (frame == HMP_UNKNOWN_PICTURE || p == -2 || !(p = oxbox_host_picture(server, map_name, slot, p == -3))) return frame;
+	if (p & 0x10000) return (short)(HMP_LIBRARY_PICTURE_BASE + (p & (HMP_LIBRARY_PICTURES - 1)));   /* (the index's) */
 	if (p & 2) previews_forget(FAKE_HOST_BASE + slot);   /* (the slot's picture just got: another map's before) */
 	return (short)(HMP_HOST_PICTURE_BASE + slot);
 }

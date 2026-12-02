@@ -1558,11 +1558,13 @@ boolean oxbox_menus_loaded(
 }
 
 static void host_picture_stop(void);
+static void library_index_forget(void);
 
 void oxbox_menus_unloaded(
 	void)
 {
 	host_picture_stop();
+	library_index_forget();
 	release(TRUE);
 }
 
@@ -1660,6 +1662,8 @@ int __stdcall XNetXnAddrToInAddr(void const *xnaddr, void const *key_id, unsigne
 void *__stdcall CreateFileA(char const *name, unsigned long access, unsigned long share, void *security,
 	unsigned long disposition, unsigned long flags, void *template_file);
 int __stdcall WriteFile(void *file, void const *buffer, unsigned long size, unsigned long *put, void *overlapped);
+int __stdcall ReadFile(void *file, void *buffer, unsigned long size, unsigned long *got, void *overlapped);
+unsigned long __stdcall GetFileSize(void *file, unsigned long *high);
 unsigned long __stdcall SetFilePointer(void *file, long distance, long *high, unsigned long method);
 int __stdcall CloseHandle(void *handle);
 
@@ -1682,7 +1686,17 @@ static struct
 	struct share_rep r;
 	unsigned char *picture;
 	unsigned char skip[2048];
+	/* the library's index (net/oxbox_library.inc's library_pictures.idx): which folder maps it has pictures of */
+	unsigned long (*index)[4];               /* {folder hash, item hash, cut folder hash, picture} */
+	unsigned long index_count, index_read_at;
+	int index_read;
 } host_picture;
+
+#define LIBRARY_INDEX_FILE "d:\\updater\\library_pictures.idx"
+#define LIBRARY_PICTURES_FILE "d:\\updater\\library_pictures.bin"
+#define LIBRARY_INDEX_MOST 4096
+#define LIBRARY_INDEX_AGAIN_MS 10000         /* read again after this: ONLINE PLAY may have made a new one */
+#define LIBRARY_ADVERT_KEY 18                /* (oxbox_library.inc's: a server's linked game's advert key, cut) */
 
 static unsigned long host_picture_crc(unsigned long crc, unsigned char const *data, unsigned long size)
 {
@@ -1692,6 +1706,79 @@ static unsigned long host_picture_crc(unsigned long crc, unsigned char const *da
 		for (crc ^= *data++, k = 0; k < 8; k++)
 			crc = crc & 1 ? 0xEDB88320ul ^ (crc >> 1) : crc >> 1;
 	return crc;
+}
+
+/* (oxbox_library.inc's library_name_hash: FNV-1a, lower case, '\\' as '/', length characters (-1: all)) */
+static unsigned long library_index_hash(char const *name, int length)
+{
+	unsigned long hash = 2166136261ul;
+
+	for (; length && *name; name++, length--)
+	{
+		unsigned char c = (unsigned char)*name;
+
+		if (c >= 'A' && c <= 'Z')
+			c = (unsigned char)(c + 32);
+		if (c == '\\')
+			c = '/';
+		hash = (hash ^ c) * 16777619ul;
+	}
+	return hash;
+}
+
+static void library_index_forget(void)
+{
+	if (host_picture.index)
+		free(host_picture.index);
+	host_picture.index = NULL;
+	host_picture.index_count = 0;
+	host_picture.index_read = 0;
+}
+
+/* the library's picture of folder map map by the last catalog's index (its pictures file the same size), -1 none */
+static long library_index_picture(char const *map)
+{
+	unsigned long now = system_milliseconds(), hash, k, words[4];
+	char const *leaf = map, *p;
+	int which;
+
+	if (!host_picture.index_read || now - host_picture.index_read_at > LIBRARY_INDEX_AGAIN_MS)
+	{
+		void *file = CreateFileA(LIBRARY_INDEX_FILE, 0x80000000, 1, NULL, 3 /* OPEN_EXISTING */, 0, NULL);
+		void *pictures = CreateFileA(LIBRARY_PICTURES_FILE, 0x80000000, 1, NULL, 3, 0, NULL);
+		unsigned long got = 0, size = pictures != (void *)-1 ? GetFileSize(pictures, NULL) : 0;
+
+		library_index_forget();
+		host_picture.index_read = 1;
+		host_picture.index_read_at = now;
+		if (pictures != (void *)-1)
+			CloseHandle(pictures);
+		if (file != (void *)-1)
+		{
+			if (ReadFile(file, words, sizeof(words), &got, NULL) && got == sizeof(words) && !memcmp(words, "OXLI", 4) &&
+				words[1] == 1 && words[2] == size && words[3] && words[3] <= LIBRARY_INDEX_MOST &&
+				(host_picture.index = (unsigned long (*)[4])malloc(words[3] * sizeof(words))) != NULL &&
+				ReadFile(file, host_picture.index, words[3] * sizeof(words), &got, NULL) && got == words[3] * sizeof(words))
+			{
+				host_picture.index_count = words[3];
+			}
+			CloseHandle(file);
+		}
+	}
+	/* (as the catalog's table looks: the folder, a server's cut advert key, then the folder's name alone) */
+	for (p = map; *p; p++)
+		if (*p == '/' || *p == '\\')
+			leaf = p + 1;
+	for (which = 0; which < 3; which++)
+	{
+		if (which == 1 && strlen(map) != LIBRARY_ADVERT_KEY)
+			continue;
+		hash = which == 2 ? library_index_hash(leaf + (*leaf == '+'), -1) : library_index_hash(map + 1, -1);
+		for (k = 0; k < host_picture.index_count; k++)
+			if (host_picture.index[k][which == 0 ? 0 : which == 1 ? 2 : 1] == hash)
+				return (long)host_picture.index[k][3];
+	}
+	return -1;
 }
 
 static void host_picture_stop(void)
@@ -1925,14 +2012,23 @@ static void host_picture_step(void)
 	host_picture_stop();
 }
 
-/* the games list's panel, each frame: a folder map's picture from the game's host (server: its advertised game), at
-its missing name's slot: 1 in the file, 3 just got, 0 not (yet) */
-int oxbox_menus_host_picture(void const *server, char const *map, long slot)
+/* the games list's panel, each frame: a folder map's picture (server: its advertised game). The catalog not read now
+(library_unread: system link's list, or ONLINE PLAY's first seconds), the library's index of the last one first:
+0x10000 | its picture there. Only when the library hasn't one, its host's, at its missing name's slot: 1 in the file,
+3 just got, 0 not (yet) */
+int oxbox_menus_host_picture(void const *server, char const *map, long slot, int library_unread)
 {
 	int result;
+	long library_picture;
 
 	if (!map || map[0] != '+' || strlen(map) >= sizeof(host_picture.want) || slot < 0 || slot >= HOST_PICTURE_SLOTS)
 		return 0;
+	if (library_unread && (library_picture = library_index_picture(map)) >= 0)
+	{
+		if (host_picture.phase && !strcmp(host_picture.want, map))
+			host_picture_stop();
+		return (int)(0x10000 | (library_picture & 0x3FF));
+	}
 	if (!strcmp(host_picture.key[slot], map))
 	{
 		result = host_picture.fresh[slot] ? 3 : 1;
