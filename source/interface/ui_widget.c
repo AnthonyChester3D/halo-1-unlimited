@@ -3318,6 +3318,18 @@ static void widget_instance_go_back_to_previous(
 	the main menu; the menu's own world loads its shell. */
 	else if (widget_name_is_postgame_map_list(closed_name))
 	{
+#if defined(HALO_XBOX_TARGET)
+		/* oxbox (v1.258): a network game's host backing out of the scores' map list goes to its lobby, the same map and
+		gametype set up there (it ended the game for everyone: Llama, 2026-12-02) */
+		if (global_network_game_server_get() && !network_game_is_splitscreen_local() &&
+			ui_widget_load_by_name_or_tag(
+				pc_menus_screen("ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen"),
+				NONE, NULL, NONE, NONE, NONE, NONE))
+		{
+			network_game_server_pause_countdown(global_network_game_server_get(), FALSE);
+			return;
+		}
+#endif
 		if (global_network_game_server_get() || global_network_game_client_get())
 			network_game_abort();
 		else if (main_menu_is_active())
