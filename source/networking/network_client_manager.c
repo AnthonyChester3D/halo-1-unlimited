@@ -2145,7 +2145,7 @@ boolean network_game_client_update_local_player_data(
 		}
 		else
 		{
-			network_event("network_game_client_update_local_player_data() failed while sending a message_client_player_settings_request message");
+			network_event("client: player settings request not sent");
 		}
 	}
 

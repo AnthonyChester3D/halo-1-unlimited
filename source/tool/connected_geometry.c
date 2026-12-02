@@ -433,7 +433,7 @@ long connected_geometry_add_triangle(
 						global_real_argb_orange);
 					if (!warned_about_duplicate_triangles)
 					{
-						printf("### WARNING: found duplicate triangle building connected geometry. YOU SHOULD FIX THIS. (see orange in error geometry)\r\n");
+						printf("### WARNING: duplicate triangle in connected geometry (orange in error geometry)\r\n");
 						warned_about_duplicate_triangles = TRUE;
 					}
 

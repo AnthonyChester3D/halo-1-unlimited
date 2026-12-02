@@ -513,6 +513,81 @@ unsigned long long oxbox_search_lab[3][4];
 #define LIGHT_COUNT_END(caller, slot) (light_count_lab[caller][slot] += __builtin_ia32_rdtsc() - light_count_t0)
 #endif
 
+#if defined(OXBOX_RUN_COUNT)
+/* lab (v1.261, Llama: could the level's triangles be drawn straight from the BSP, saving the frame's index buffer?):
+each built list's surfaces kept (the frame's, in list order), so each material's draw counts the runs of consecutive
+surfaces it covers: the draws it would take from the BSP's own surface block. 'runs' lines every 300 frames */
+void platform_log(char const *format, ...);
+static long run_lab_surface[32768], run_lab_start[1024], run_lab_next, run_lab_last = -1;
+static struct { unsigned long frames, draws, runs, triangles, draws_most, runs_most, frame_draws, frame_runs, frame_triangles,
+	lists, frame_lists; } run_lab;
+
+static void run_lab_frame_end(void)
+{
+	run_lab.frames++;
+	run_lab.draws += run_lab.frame_draws;
+	run_lab.runs += run_lab.frame_runs;
+	run_lab.triangles += run_lab.frame_triangles;
+	run_lab.lists += run_lab.frame_lists;
+	if (run_lab.frame_draws > run_lab.draws_most) run_lab.draws_most = run_lab.frame_draws;
+	if (run_lab.frame_runs > run_lab.runs_most) run_lab.runs_most = run_lab.frame_runs;
+	run_lab.frame_draws = run_lab.frame_runs = run_lab.frame_triangles = run_lab.frame_lists = 0;
+	if (run_lab.frames >= 300)
+	{
+		platform_log("runs %lu frames: level draws a frame %lu (most %lu), from the BSP they'd be %lu (most %lu); level "
+			"triangles copied a frame %lu in %lu lists", run_lab.frames, run_lab.draws / run_lab.frames, run_lab.draws_most,
+			run_lab.runs / run_lab.frames, run_lab.runs_most, run_lab.triangles / run_lab.frames, run_lab.lists / run_lab.frames);
+		csmemset(&run_lab, 0, sizeof(run_lab));
+	}
+}
+
+static void run_lab_record(long index, long *surface_indices, long surface_count, unsigned long *surface_flags,
+	long structure_surface_count)
+{
+	long k, n = 0;
+
+	if (index < 0 || index >= 1024)
+		return;
+	if (index <= run_lab_last)
+	{
+		run_lab_frame_end();
+		run_lab_next = 0;
+	}
+	run_lab_last = index;
+	run_lab_start[index] = run_lab_next;
+	if (run_lab_next + surface_count > (long)NUMBEROF(run_lab_surface))
+		return;
+	if (surface_flags)
+	{
+		for (k = 0; k < structure_surface_count && n < surface_count; k++)
+			if (surface_flags[k >> 5] >> (k & 31) & 1)
+				run_lab_surface[run_lab_next + n++] = k;
+	}
+	else
+		for (n = 0; n < surface_count; n++)
+			run_lab_surface[run_lab_next + n] = surface_indices[n];
+	run_lab_next += surface_count;
+	run_lab.frame_triangles += (unsigned long)surface_count;
+	run_lab.frame_lists++;
+}
+
+static void run_lab_draw(long index, long first, long count)
+{
+	long k, at;
+
+	if (index < 0 || index >= 1024 || count <= 0)
+		return;
+	at = run_lab_start[index] + first;
+	if (at < 0 || at + count > run_lab_next)
+		return;
+	run_lab.frame_draws++;
+	run_lab.frame_runs++;
+	for (k = 1; k < count; k++)
+		if (run_lab_surface[at + k] != run_lab_surface[at + k - 1] + 1)
+			run_lab.frame_runs++;
+}
+#endif
+
 static long structure_render_build_dynamic_triangles(
 	long *surface_indices,
 	long surface_count,
@@ -551,6 +626,10 @@ static long structure_render_build_dynamic_triangles(
 			}
 
 			rasterizer_dynamic_triangles_unlock(dynamic_triangles_index);
+#if defined(OXBOX_RUN_COUNT)
+			run_lab_record(dynamic_triangles_index, surface_indices, surface_count, surface_flags,
+				structure_bsp->surfaces.count);
+#endif
 		}
 		else if (report_dynamic_structure_triangle_failure)
 		{
@@ -600,6 +679,9 @@ static void structure_render_pass_chunk(
 	if (breakable_surface_extant(material->breakable_surface_index))
 	{
 		struct shader *shader = shader_definition_get(material->shader.index);
+#if defined(OXBOX_RUN_COUNT)
+		run_lab_draw(dynamic_triangles_index, first_triangle_index, chunk_count);
+#endif
 
 		if (!shader_type_is_transparent(shader->base.type))
 		{

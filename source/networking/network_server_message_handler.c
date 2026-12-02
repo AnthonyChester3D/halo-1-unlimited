@@ -1150,7 +1150,7 @@ boolean network_game_server_send_player_joined_info_ingame(
 		if (!result)
 		{
 			network_event(
-				"network_game_server_send_message_to_all_machines() failed in network_game_server_send_player_joined_info_ingame()");
+				"server: player joined info not sent to all (in game)");
 		}
 
 		return result;
@@ -2516,7 +2516,7 @@ static boolean network_game_server_handle_message_client_add_player_request_preg
 			else
 			{
 				network_event(
-					"server failed to add a network player in network_game_server_handle_message_client_add_player_request_pregame()");
+					"server: couldn't add a player (pregame request)");
 			}
 		}
 		else
@@ -2593,7 +2593,7 @@ static boolean network_game_server_handle_message_client_remove_player_request_p
 			else
 			{
 				network_event(
-					"server failed to remove a network player in network_game_server_handle_message_client_remove_player_request_pregame()");
+					"server: couldn't remove a player (pregame request)");
 			}
 		}
 		else
@@ -3166,7 +3166,7 @@ static boolean network_game_server_handle_message_client_graceful_game_exit_post
 	else
 	{
 		network_event(
-			"failed to handle a message_client_graceful_game_exit_postgame message because the server is not in post-game");
+			"postgame graceful exit message refused: not in postgame");
 	}
 
 	return TRUE;
