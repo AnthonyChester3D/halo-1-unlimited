@@ -94,6 +94,8 @@ enum
 	LIBRARY_PIECE = 32 * 1024,
 	LIBRARY_MOST_NAME = 84,
 	LIBRARY_MOST_PICTURES = 1024,
+	LIBRARY_ADVERT_KEY = 18,         /* (a linked game's "+folder" in a dedicated server's games list advert, cut to this:
+	                                    halo_port_limits.h's HALO_PORT_ADVERTISED_LINKED_KEY_SIZE) */
 	LIBRARY_MOST_PICTURES_FILE = 1024 * 16384 + 12
 };
 
@@ -126,7 +128,7 @@ struct library_map
 hashed) */
 struct library_picture
 {
-	unsigned long key_hash, leaf_hash;
+	unsigned long key_hash, leaf_hash, cut_hash;   /* (cut: its first LIBRARY_ADVERT_KEY - 1 characters) */
 	short picture;
 };
 
@@ -573,10 +575,11 @@ static int library_take(char const *lines, char const *end)
 		library.picture_count < LIBRARY_MOST_PICTURES)
 	{
 		struct library_picture *picture = &library.pictures[library.picture_count++];
+		char folder[80];
 
-		picture->key_hash = library_name_hash(library_name_hash(2166136261ul, entry.pack[0] ? entry.pack : "library", -1),
-			"/", -1);
-		picture->key_hash = library_name_hash(picture->key_hash, entry.item, -1);
+		halo_linux_snprintf(folder, sizeof(folder), "%s/%s", entry.pack[0] ? entry.pack : "library", entry.item);
+		picture->key_hash = library_name_hash(2166136261ul, folder, -1);
+		picture->cut_hash = library_name_hash(2166136261ul, folder, LIBRARY_ADVERT_KEY - 1);
 		picture->leaf_hash = library_name_hash(2166136261ul, entry.item, -1);
 		picture->picture = entry.picture;
 	}
@@ -1236,6 +1239,10 @@ static int library_picture_hook(char const *map, int *changed)
 		hash = library_name_hash(2166136261ul, map + 1, -1);
 		for (k = 0; k < library.picture_count; k++)
 			if (library.pictures[k].key_hash == hash)
+				return library.pictures[k].picture;
+		/* (a dedicated server's linked game: its key cut in the advert) */
+		for (k = 0; strlen(map) == LIBRARY_ADVERT_KEY && k < library.picture_count; k++)
+			if (library.pictures[k].cut_hash == hash)
 				return library.pictures[k].picture;
 	}
 	else if ((k = library_find(map)) >= 0 && library.maps[k].picture >= 0)
