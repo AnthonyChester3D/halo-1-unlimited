@@ -1557,9 +1557,12 @@ boolean oxbox_menus_loaded(
 	return oxbox_menus.original_instances != NULL;
 }
 
+static void host_picture_stop(void);
+
 void oxbox_menus_unloaded(
 	void)
 {
+	host_picture_stop();
 	release(TRUE);
 }
 
@@ -1609,4 +1612,344 @@ short oxbox_menus_frame(
 	if (index == oxbox_menus.edit_row_position)
 		return (short)(oxbox_menus.edit_row_position - 2);
 	return index > oxbox_menus.edit_row_position ? (short)(index - 1) : index;
+}
+
+/* ---------- (v1.260) a game's picture from its host
+
+The games list's panel, a game on a folder map this console hasn't and the map library has no picture of
+(hmp_maps.c hmp_maps_library_frame, by way of oxbox_sdk.c oxbox_host_picture): its host's preview.bin, asked for as a
+console joining asks for the map (hmp_share.c's request, port 5152, with PICTURE_FLAG). A host from v1.260 (and the
+Linux server) sends preview.bin alone, quietly; an older one sends the folder, its small files first (the info .txt,
+then preview.bin), and the connection is closed once preview.bin is in. Its block's CRC checked, it's kept in
+d:\hmp_pictures.bin at its missing name's slot (16 KB each), where the texture cache reads it (hmp_texture_read).
+One host at a time, the one the panel shows, moved on each frame the panel draws (no thread: OXMENU unloads with
+ui.map, and the connection is closed then). */
+
+#define HOST_PICTURE_SLOTS 8                  /* (hmp.h's HMP_MISSING_NAMES) */
+#define HOST_PICTURE_SIZE 16384
+#define HOST_PICTURE_FILE "d:\\hmp_pictures.bin"
+#define HOST_PICTURE_MOST_MS 8000            /* a host that hasn't sent it by then: given up on... */
+#define HOST_PICTURE_AGAIN_MS 15000          /* ...and asked again after this */
+/* (hmp_share.c's: map sharing version 8) */
+#define SHARE_PORT_BE 0x2014
+#define SHARE_REQ_MAGIC 0x71504d48
+#define SHARE_REP_MAGIC 0x72504d48
+#define SHARE_VERSION 8
+#define SHARE_REP_SENDING 1
+#define SHARE_PICTURE_FLAG 0x400
+#define SHARE_FILES 5
+#define SHARE_CHUNK 16384
+
+struct share_req { unsigned long magic, version; char key[32]; unsigned long have_size, have_chk, resume_size, resume_chk,
+	resume_offset, flags, rtt, token, stream, machine, shared_ok; char shared[32]; unsigned long small; };
+struct share_rep { unsigned long magic, version, status, nfiles, map_chk, start, streams, token, in_game, map_version,
+	map_size, file_chk; struct { char name[44]; unsigned long size; } f[SHARE_FILES];
+	struct { char name[32]; unsigned long chk, length, size; } shared[2]; };
+typedef char share_req_size_assert[sizeof(struct share_req) == 120 ? 1 : -1];
+typedef char share_rep_size_assert[sizeof(struct share_rep) == 376 ? 1 : -1];
+
+int __stdcall retail_ws_socket(int af, int type, int protocol);
+int __stdcall retail_ws_connect(int s, void const *name, int length);
+int __stdcall retail_ws_send(int s, char const *buffer, int length, int flags);
+int __stdcall retail_ws_recv(int s, char *buffer, int length, int flags);
+int __stdcall retail_ws_closesocket(int s);
+int __stdcall halo_ws_ioctlsocket(unsigned int s, long command, unsigned long *argument);
+int __stdcall halo_ws_select(int count, void *reading, void *writing, void *errors, void const *timeout);
+int __stdcall WSAGetLastError(void);
+int __stdcall XNetXnAddrToInAddr(void const *xnaddr, void const *key_id, unsigned long *in_addr);
+void *__stdcall CreateFileA(char const *name, unsigned long access, unsigned long share, void *security,
+	unsigned long disposition, unsigned long flags, void *template_file);
+int __stdcall WriteFile(void *file, void const *buffer, unsigned long size, unsigned long *put, void *overlapped);
+unsigned long __stdcall SetFilePointer(void *file, long distance, long *high, unsigned long method);
+int __stdcall CloseHandle(void *handle);
+
+enum { HOST_PICTURE_CONNECTING = 1, HOST_PICTURE_ASKING, HOST_PICTURE_REPLY, HOST_PICTURE_HEAD, HOST_PICTURE_DATA,
+	HOST_PICTURE_CRC };
+
+static struct
+{
+	char key[HOST_PICTURE_SLOTS][32];         /* the map whose picture each slot of the file holds ("" none) */
+	char fresh[HOST_PICTURE_SLOTS];           /* just got: the panel forgets the slot's last picture */
+	char failed[32];                          /* the last map whose host didn't send it, and when */
+	unsigned long failed_at;
+	/* the one being got */
+	int s;                                    /* (0 none: a good socket is never 0 here, as hmp_share.c's says) */
+	int phase, preview;
+	long slot;
+	char want[32];
+	unsigned long started, need, have, where, said_crc, crc, file;
+	struct share_req q;
+	struct share_rep r;
+	unsigned char *picture;
+	unsigned char skip[2048];
+} host_picture;
+
+static unsigned long host_picture_crc(unsigned long crc, unsigned char const *data, unsigned long size)
+{
+	int k;
+
+	while (size--)
+		for (crc ^= *data++, k = 0; k < 8; k++)
+			crc = crc & 1 ? 0xEDB88320ul ^ (crc >> 1) : crc >> 1;
+	return crc;
+}
+
+static void host_picture_stop(void)
+{
+	if (host_picture.s)
+		retail_ws_closesocket(host_picture.s);
+	host_picture.s = 0;
+	host_picture.phase = 0;
+	if (host_picture.picture)
+		free(host_picture.picture);
+	host_picture.picture = NULL;
+}
+
+static void host_picture_fail(char const *why)
+{
+	platform_log("menus: no picture of %s from its host (%s)", host_picture.want, why);
+	strcpy(host_picture.failed, host_picture.want);
+	host_picture.failed_at = system_milliseconds();
+	host_picture_stop();
+}
+
+static void host_picture_start(void const *server, char const *map, long slot)
+{
+	struct { short family; unsigned short port; unsigned long address; char zero[8]; } a;
+	unsigned char const *row = (unsigned char const *)server;   /* (an advertised game: its key id at 0, XNADDR at 0x18) */
+	unsigned long address = 0, one = 1;
+
+	strcpy(host_picture.want, map);
+	host_picture.slot = slot;
+	host_picture.key[slot][0] = 0;
+	host_picture.started = system_milliseconds();
+	if (!row || XNetXnAddrToInAddr(row + 0x18, row, &address) || !address)
+	{
+		host_picture_fail("no address");
+		return;
+	}
+	host_picture.s = retail_ws_socket(2, 1, 0);
+	if (host_picture.s == -1)
+	{
+		host_picture.s = 0;
+		host_picture_fail("no socket");
+		return;
+	}
+	halo_ws_ioctlsocket((unsigned int)host_picture.s, 0x8004667e /* FIONBIO */, &one);
+	memset(&a, 0, sizeof(a));
+	a.family = 2;
+	a.port = SHARE_PORT_BE;
+	a.address = address;
+	retail_ws_connect(host_picture.s, &a, sizeof(a));
+	host_picture.phase = HOST_PICTURE_CONNECTING;
+}
+
+/* the phase that's done: what comes next (0: the picture's in) */
+static int host_picture_next(void)
+{
+	struct share_rep *r = &host_picture.r;
+	unsigned long k, length;
+
+	host_picture.have = 0;
+	switch (host_picture.phase)
+	{
+	case HOST_PICTURE_REPLY:
+		host_picture.preview = -1;
+		for (k = 0; r->magic == SHARE_REP_MAGIC && r->status == SHARE_REP_SENDING && k < r->nfiles && k < SHARE_FILES; k++)
+			if (!strcmp(r->f[k].name, "preview.bin") && r->f[k].size == HOST_PICTURE_SIZE)
+				host_picture.preview = (int)k;
+		if (host_picture.preview < 0)
+		{
+			host_picture_fail(r->magic != SHARE_REP_MAGIC || r->version != SHARE_VERSION ? "another map sharing version" :
+				r->status != SHARE_REP_SENDING ? "not sent" : "the map has none");
+			return -1;
+		}
+		host_picture.phase = HOST_PICTURE_HEAD;
+		host_picture.need = 4;
+		return 1;
+	case HOST_PICTURE_HEAD:
+		/* (a block: its file << 28 | its number, its data, the CRC32 of both) */
+		host_picture.file = host_picture.where >> 28;
+		k = (host_picture.where & 0x0FFFFFFF) * SHARE_CHUNK;
+		if (host_picture.file >= r->nfiles || host_picture.file >= SHARE_FILES || k >= r->f[host_picture.file].size ||
+			(host_picture.file == (unsigned long)host_picture.preview && k))
+		{
+			host_picture_fail("a block it didn't say");
+			return -1;
+		}
+		length = r->f[host_picture.file].size - k;
+		host_picture.need = length > SHARE_CHUNK ? SHARE_CHUNK : length;
+		host_picture.crc = host_picture_crc(~0ul, (unsigned char const *)&host_picture.where, 4);
+		host_picture.phase = HOST_PICTURE_DATA;
+		return 1;
+	case HOST_PICTURE_DATA:
+		host_picture.phase = HOST_PICTURE_CRC;
+		host_picture.need = 4;
+		return 1;
+	default:
+		if (~host_picture.crc != host_picture.said_crc)
+		{
+			host_picture_fail("a block's CRC");
+			return -1;
+		}
+		if (host_picture.file == (unsigned long)host_picture.preview)
+			return 0;
+		host_picture.phase = HOST_PICTURE_HEAD;
+		host_picture.need = 4;
+		return 1;
+	}
+}
+
+/* what's come since the last frame read (the picture's in: kept) */
+static void host_picture_step(void)
+{
+	int n, loops;
+	unsigned long now = system_milliseconds();
+
+	if (!host_picture.phase)
+		return;
+	if (now - host_picture.started > HOST_PICTURE_MOST_MS)
+	{
+		host_picture_fail("nothing in 8 s");
+		return;
+	}
+	if (host_picture.phase == HOST_PICTURE_CONNECTING)
+	{
+		struct { unsigned long count; int s; } writing, errors;
+		struct { long seconds, microseconds; } now_only = {0, 0};
+
+		writing.count = errors.count = 1;
+		writing.s = errors.s = host_picture.s;
+		if (halo_ws_select(0, NULL, &writing, &errors, &now_only) < 0 || errors.count)
+		{
+			host_picture_fail("no connection");
+			return;
+		}
+		if (!writing.count)
+			return;
+		memset(&host_picture.q, 0, sizeof(host_picture.q));
+		host_picture.q.magic = SHARE_REQ_MAGIC;
+		host_picture.q.version = SHARE_VERSION;
+		strcpy(host_picture.q.key, host_picture.want);
+		host_picture.q.flags = 1 | SHARE_PICTURE_FLAG;
+		host_picture.q.machine = 0xFF;            /* (not one of the game's machines) */
+		host_picture.q.shared_ok = 1;             /* (the files at once: no shared files asked about) */
+		host_picture.have = 0;
+		host_picture.phase = HOST_PICTURE_ASKING;
+	}
+	if (host_picture.phase == HOST_PICTURE_ASKING)
+	{
+		n = retail_ws_send(host_picture.s, (char const *)&host_picture.q + host_picture.have,
+			(int)(sizeof(host_picture.q) - host_picture.have), 0);
+		if (n < 0 && WSAGetLastError() != 10035 /* WSAEWOULDBLOCK */)
+		{
+			host_picture_fail("couldn't ask");
+			return;
+		}
+		if (n > 0)
+			host_picture.have += (unsigned long)n;
+		if (host_picture.have < sizeof(host_picture.q))
+			return;
+		if (!host_picture.picture && !(host_picture.picture = (unsigned char *)malloc(HOST_PICTURE_SIZE)))
+		{
+			host_picture_fail("no memory");
+			return;
+		}
+		host_picture.phase = HOST_PICTURE_REPLY;
+		host_picture.need = sizeof(host_picture.r);
+		host_picture.have = 0;
+	}
+	for (loops = 0; loops < 16; loops++)
+	{
+		unsigned long room = host_picture.need - host_picture.have;
+		unsigned char *to;
+
+		switch (host_picture.phase)
+		{
+		case HOST_PICTURE_REPLY: to = (unsigned char *)&host_picture.r + host_picture.have; break;
+		case HOST_PICTURE_HEAD: to = (unsigned char *)&host_picture.where + host_picture.have; break;
+		case HOST_PICTURE_CRC: to = (unsigned char *)&host_picture.said_crc + host_picture.have; break;
+		default:
+			if (host_picture.file == (unsigned long)host_picture.preview)
+				to = host_picture.picture + host_picture.have;
+			else
+			{
+				to = host_picture.skip;
+				if (room > sizeof(host_picture.skip))
+					room = sizeof(host_picture.skip);
+			}
+			break;
+		}
+		n = retail_ws_recv(host_picture.s, (char *)to, (int)room, 0);
+		if (n < 0 && WSAGetLastError() == 10035)
+			return;
+		if (n <= 0)
+		{
+			host_picture_fail("the host hung up");
+			return;
+		}
+		if (host_picture.phase == HOST_PICTURE_DATA)
+			host_picture.crc = host_picture_crc(host_picture.crc, to, (unsigned long)n);
+		host_picture.have += (unsigned long)n;
+		if (host_picture.have < host_picture.need)
+			continue;
+		n = host_picture_next();
+		if (n < 0)
+			return;
+		if (!n)
+			break;
+	}
+	if (loops == 16)
+		return;
+	/* (the picture's in: kept at its slot) */
+	{
+		void *file = CreateFileA(HOST_PICTURE_FILE, 0xC0000000 /* read, write */, 0, NULL, 4 /* OPEN_ALWAYS */, 0x80, NULL);
+		unsigned long put = 0;
+
+		if (file != (void *)-1)
+		{
+			SetFilePointer(file, host_picture.slot * HOST_PICTURE_SIZE, NULL, 0);
+			WriteFile(file, host_picture.picture, HOST_PICTURE_SIZE, &put, NULL);
+			CloseHandle(file);
+		}
+		if (put != HOST_PICTURE_SIZE)
+		{
+			host_picture_fail("couldn't keep it");
+			return;
+		}
+	}
+	strcpy(host_picture.key[host_picture.slot], host_picture.want);
+	host_picture.fresh[host_picture.slot] = 1;
+	platform_log("menus: the picture of %s from its host (%lu ms)", host_picture.want,
+		system_milliseconds() - host_picture.started);
+	host_picture_stop();
+}
+
+/* the games list's panel, each frame: a folder map's picture from the game's host (server: its advertised game), at
+its missing name's slot: 1 in the file, 3 just got, 0 not (yet) */
+int oxbox_menus_host_picture(void const *server, char const *map, long slot)
+{
+	int result;
+
+	if (!map || map[0] != '+' || strlen(map) >= sizeof(host_picture.want) || slot < 0 || slot >= HOST_PICTURE_SLOTS)
+		return 0;
+	if (!strcmp(host_picture.key[slot], map))
+	{
+		result = host_picture.fresh[slot] ? 3 : 1;
+		host_picture.fresh[slot] = 0;
+		return result;
+	}
+	if (host_picture.phase && (strcmp(host_picture.want, map) || host_picture.slot != slot))
+		host_picture_stop();                     /* (another game's panel now: that one's asked for instead) */
+	if (!host_picture.phase)
+	{
+		if (!strcmp(host_picture.failed, map) && system_milliseconds() - host_picture.failed_at < HOST_PICTURE_AGAIN_MS)
+			return 0;
+		host_picture_start(server, map, slot);
+	}
+	host_picture_step();
+	if (strcmp(host_picture.key[slot], map))
+		return 0;
+	host_picture.fresh[slot] = 0;
+	return 3;
 }

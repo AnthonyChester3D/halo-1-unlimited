@@ -171,6 +171,8 @@ static u32 host_rtt(void) { return 0; }   /* (the client's own measure: its conn
                                                downloading (asked again every few seconds while it does). An older host
                                                ignores the flag and answers as to any request: the console asks it then */
 #define REP_LIBRARY 4                       /* the answer to LIBRARY_FLAG: held, nothing sent (the map's identity in the reply) */
+#define PICTURE_FLAG 0x400                  /* ...(v1.260) a games list's console wants the map's picture: preview.bin alone,
+                                               quietly (oxbox_menus.c; an older host sends the folder, small files first) */
 #define LIBRARY_HOLD_MS 15000               /* the host holds a console getting the map from the library this long after
                                                its last word */
 #define LIBRARY_PING_MS 5000                /* ...which it says this often */
@@ -974,14 +976,15 @@ static void slot_request(struct slot *c, struct pend *p, u32 now) {
             for (k = 0; k < MAX_FILES; k++) {
                 const char *f = hmp_maps_file_c(i, k);
                 u32 sz;
-                if (!f || slen(f) >= NAME_LEN) continue;
+                if (!f || slen(f) >= NAME_LEN || ((q->flags & PICTURE_FLAG) && k != 2)) continue;
                 sz = file_size(src_path(g_p2, c->root, c->folder, f));
                 if (sz == 0xffffffff) continue;
                 scpy(c->names[n], f); c->sizes[n] = sz;
                 scpy(g_hrep.f[n].name, f); g_hrep.f[n].size = sz;
                 total += sz; n++;
             }
-            if (n && ends_with(c->names[0], ".map")) {
+            if (n && (q->flags & PICTURE_FLAG)) sending = 1;
+            else if (n && ends_with(c->names[0], ".map")) {
                 if ((m.pack[0] || m.stock[0]) && !q->shared_ok) {   /* first what it draws on: the client says what it lacks */
                     g_hrep.status = REP_SHARED; g_hrep.nfiles = n;
                     if (m.pack[0]) {
@@ -1005,7 +1008,7 @@ static void slot_request(struct slot *c, struct pend *p, u32 now) {
             c->total = total - start;
             c->coff = n == 1 ? start : 0;
             c->want = conn_count(c, q);
-            c->prefetch = ahead && (q->flags & PREFETCH_FLAG);
+            c->prefetch = (ahead && (q->flags & PREFETCH_FLAG)) || (q->flags & PICTURE_FLAG);
             if (c->prefetch) c->want = 1;
             c->token = now ^ (c->addr * 2654435761u) ^ ((u32)kk << 24) ^ 0x5eed;
             g_hrep.streams = (u32)c->want; g_hrep.token = c->token;
@@ -1117,7 +1120,7 @@ static void pend_tick(u32 now) {
 
 static int host_sending(void) {
     int i, n = 0;
-    for (i = 0; i < SLOTS; i++) if (g_sl[i].state == 2) n++;
+    for (i = 0; i < SLOTS; i++) if (g_sl[i].state == 2 && !g_sl[i].prefetch) n++;
     return n;
 }
 
@@ -1140,7 +1143,7 @@ static u32 slot_target(struct slot *c, u32 now) {
         if (c->win_set > least && now - c->cap_t >= 2000) {
             kb = c->win_set * 3 / 4;
             c->win_cap = kb < least ? least : kb;
-            lg("host: player %d: waited %u ms for the client (a lost packet?); window down to %u KB", (int)(c - g_sl), c->stall_ms, c->win_cap);
+            lg("host: player %d: waited %u ms; window down to %u KB", (int)(c - g_sl), c->stall_ms, c->win_cap);
         }
         c->cap_t = now;
     } else if (c->win_cap < most && now - c->cap_t >= REGROW_MS) {
@@ -1920,7 +1923,7 @@ static void cl_reply(u32 now) {
                     g_cl.lib = 0; g_cl.lib_tried = 1; g_cl.state = CL_START; return;
                 }
                 g_cl.lib = 2;
-                lg("client: asking the map library for %s (%u bytes, %x) first; the host holds this console meanwhile",
+                lg("client: the map library first for %s (%u bytes, %x)",
                    g_cl.key, g_cl.r.map_size, g_cl.r.map_chk);
             }
             g_cl.lib_ping = 0; g_cl.lib_ping_at = now + LIBRARY_PING_MS;
@@ -1929,7 +1932,7 @@ static void cl_reply(u32 now) {
         }
         /* (an older host, or its map changed: whatever the library was doing stops; the host's turn) */
         if (g_cl.lib == 2) oxbox_library_lobby_cancel();
-        lg("client: the host doesn't hold consoles getting maps from the library: asking it for %s", g_cl.key);
+        lg("client: no library hold at the host: asking it for %s", g_cl.key);
         g_cl.lib = 0; g_cl.lib_ping = 0; g_cl.lib_tried = 1;
         cl_close(); g_cl.state = CL_START; return;
     }
@@ -2033,7 +2036,7 @@ static void cl_reply(u32 now) {
             scpy(g_cl.fetch, pack->name);
             g_cl.fetch_chk = pack->chk; g_cl.fetch_len = pack->length;
             g_cl.total += pack->size;                 /* (the room both will take) */
-            lg("client: %s draws on %s.shared (%x), which isn't here: fetching it first, %u bytes", g_cl.key, pack->name, pack->chk, pack->size);
+            lg("client: %s needs %s.shared (%x): fetching it first, %u bytes", g_cl.key, pack->name, pack->chk, pack->size);
         }
     }
     {                                                 /* room for it? Older downloads only go when the player says (room_check) */
@@ -2362,7 +2365,7 @@ static void client_tick(u32 now) {
 
 static void client_reset(void) {
     int k;
-    if (g_cl.state == CL_RECV) lg("client: download of %s stopped (map changed or left the lobby); kept for resuming", g_cl.key);
+    if (g_cl.state == CL_RECV) lg("client: %s stopped (map changed or lobby left); kept to resume", g_cl.key);
     if (g_cl.lib == 2) oxbox_library_lobby_cancel();
     if (g_job.run == JOB_RUN) { g_job.stop = 1; g_job.orphan = 1; }   /* the worker lets go within a few ms */
     else if (g_job.run == JOB_DONE) { BARRIER(); cl_take(); }
@@ -2699,7 +2702,7 @@ static void upgrade_check(struct network_game_client *client, const char *map) {
     g_cl.upgrade = 1;
     g_cl.state = CL_START;
     g_dl_root = hmp_root_c(i);
-    lg("client: %s is full size, its pack's shared file here: asking the host for the small copy", map);
+    lg("client: %s full size, pack file here: asking for the small copy", map);
 }
 
 /* (v1.253) the visits (maps\~visit: hosts' other builds, for one game each) deleted, folders and all, three deep
