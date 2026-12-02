@@ -933,7 +933,8 @@ files (`*.shared`) in the folder above; it plays as `+<group>/<map>`.
 
 - A work folder (`--work`, else one in the temporary folder) gets copies of
   those files as a data root, and a folder per server. Each server runs on
-  its own loopback address (127.0.0.10 and up), unlisted, with no web page.
+  its own loopback address (127.a.b.10 and up, a and b from the run's process
+  id, so two runs on one computer don't meet), unlisted, with no web page.
 - Every half minute their learned files are merged with the map's own
   `bots.txt` (nodes by place, links by their ends; walked beats unusable)
   into the work copy, which the servers read again at their next game, so

@@ -13,8 +13,8 @@ the group's pack files, *.shared, in the folder above). The map plays as "+<grou
 
 - A work folder (--work, else the temporary one) gets a data root: maps\ with ui.map, stocktags.shared, the group's
   .shared files and the map's folder (copies). The map's bots.txt there starts as its own (without a trained line).
-- Each server (a copy of this program: --server, on its own loopback address 127.0.0.10+n, LAN only, unlisted, no
-  web page, server.bot_training on) plays the map with bots alone, a tick a frame as fast as its core goes, at low
+- Each server (a copy of this program, under whatever name it has: --server, on its own loopback address
+  127.a.b.10+n (a, b from the run's process id), LAN only, unlisted, no web page, server.bot_training on) plays the map with bots alone, a tick a frame as fast as its core goes, at low
   priority; its learned file is saved in its own folder (bots.c). One that stops is started again; a map that stops
   servers at once, three times, ends the run (it doesn't load on a server).
 - Every half minute the learned files are merged with the map's own bots.txt (nodes by place, links by their two
@@ -683,7 +683,10 @@ static int server_start(int index)
 	join(config, sizeof(config), server->folder, "config.toml");
 	join(log, sizeof(log), server->folder, "out.log");
 	join(saves, sizeof(saves), server->folder, "save");
-	SDL_snprintf(address, sizeof(address), "127.0.0.%d", 10 + index);
+	/* (127.<a>.<b>.<10+n>, a and b from this run's process id: two runs on one computer, or servers on 127.0.0.x,
+	don't take each other's ports) */
+	SDL_snprintf(address, sizeof(address), "127.%lu.%lu.%d", 1 + (unsigned long)posix_process_id() % 250,
+		(unsigned long)posix_process_id() / 250 % 250, 10 + index);
 	/* (the rotation: the map in each gametype asked for) */
 	rotation[0] = 0;
 	SDL_strlcpy(gametypes, train.gametypes, sizeof(gametypes));
