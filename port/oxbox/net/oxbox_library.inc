@@ -16,6 +16,11 @@ map's port (its catalog's link: lines, Halo Map Porter's .h1ulink), and choosing
   the library's mark written, then swapped in. A pack's map brings its pack's shared part when it isn't here. The game
   skips .hmp_ folders, so a cut-off download is never half a map in the list; the installer tidies what it leaves.
 - One TLS connection at a time: the download waits for the masters' thread.
+- (v1.257) The library first in a lobby: a console joining a game on a folder map it hasn't asks the library for the
+  host's map by its identity (map sharing's: hmp_share.c; the catalog's share: line) before the host. OXUPD is loaded
+  for it alone (oxbox_sdk.c), the catalog read for that one map and its pack (a table of a few entries), and the zip
+  unpacked into the host's folder for it, where map sharing would have put it (the library's mark only where the
+  library itself puts it). Not there, or anything in the way, and the host sends it as before.
 - opence.ini library_url = <address> asks a test library's catalog instead; library_unsigned = 1 takes it unsigned.
 */
 
@@ -81,7 +86,8 @@ enum
 	LIBRARY_MOST_NAME = 84
 };
 
-enum { LIB_NONE, LIB_RUNNING, LIB_DONE, LIB_FAILED };
+enum { LIB_NONE, LIB_RUNNING, LIB_DONE, LIB_FAILED, LIB_NOT_THERE };
+enum { LIBRARY_LOBBY_MAPS = 4 };
 
 /* ---------- structures */
 
@@ -96,6 +102,8 @@ struct library_map
 	char shared_file[48];        /* (a pack: its .shared file's name) */
 	short pack_index;            /* (a pack's map: its pack's entry here, -1 none) */
 	char is_pack;
+	char has_share;              /* (v1.257) share: its map sharing identity (hmp_share.c's: size, checksum) */
+	unsigned long share_size, share_chk;
 };
 
 struct library_link
@@ -130,6 +138,12 @@ static struct
 	char error[128];
 	char reply[8193];
 	char where[2048];
+	/* (v1.257) a lobby's map: 1 its map looked for (by identity), 2 its pack; dest: the folder it goes in ("" the
+	library's own) */
+	int lobby;
+	unsigned long want_size, want_chk;
+	char want_pack[32];
+	char dest[64];
 } library;
 
 static int library_join_hook(char const *map, unsigned char const *identifier);
@@ -485,6 +499,16 @@ static int library_take(char const *lines, char const *end)
 				library_copy(entry.shared_file, sizeof(entry.shared_file), value, length);
 			else if (key_length == 4 && !strncmp(line, "link", 4))
 				has_link = 1;
+			else if (key_length == 5 && !strncmp(line, "share", 5))
+			{
+				char const *w;
+
+				if (library_word(value, length, 0, &w))
+					entry.share_size = strtoul(w, NULL, 10);
+				if (library_word(value, length, 1, &w))
+					entry.share_chk = strtoul(w, NULL, 16);
+				entry.has_share = entry.share_size != 0;
+			}
 		}
 		line = next + 1;
 	}
@@ -493,7 +517,20 @@ static int library_take(char const *lines, char const *end)
 	{
 		return 1;
 	}
-	if (!is_pack && (!has_link || !entry.file[0] || !entry.size))
+	if (library.lobby == 1)
+	{
+		/* (a lobby's: only the map whose identity is the host's) */
+		if (is_pack || !entry.has_share || entry.share_size != library.want_size || entry.share_chk != library.want_chk ||
+			!entry.file[0] || !entry.size)
+			return 1;
+		strcpy(library.want_pack, entry.pack);
+	}
+	else if (library.lobby == 2)
+	{
+		if (!is_pack || strcmp(entry.item, library.want_pack))
+			return 1;                  /* (...then its pack alone) */
+	}
+	else if (!is_pack && (!has_link || !entry.file[0] || !entry.size))
 		return 1;                      /* (a map no PC game plays as: not this table's) */
 	if (library.map_count >= LIBRARY_MOST_MAPS)
 		return 0;
@@ -505,7 +542,7 @@ static int library_take(char const *lines, char const *end)
 	k = library.map_count++;
 	library.maps[k] = entry;
 	/* (its links: each ce / mcc line, its PC map's name hashed as hmp_links.c hashes a link's) */
-	for (line = lines; !is_pack && line < end;)
+	for (line = lines; !is_pack && !library.lobby && line < end;)
 	{
 		char const *next = memchr(line, '\n', (size_t)(end - line)), *value, *w;
 		int length, n;
@@ -612,8 +649,9 @@ static void library_fetch(volatile long *stop)
 		free(g.data);
 		return;
 	}
-	library.maps = (struct library_map *)malloc(LIBRARY_MOST_MAPS * sizeof(struct library_map));
-	library.links = (struct library_link *)malloc(LIBRARY_MOST_LINKS * sizeof(struct library_link));
+	library.maps = (struct library_map *)malloc((library.lobby ? LIBRARY_LOBBY_MAPS : LIBRARY_MOST_MAPS) *
+		sizeof(struct library_map));
+	library.links = (struct library_link *)malloc((library.lobby ? 1 : LIBRARY_MOST_LINKS) * sizeof(struct library_link));
 	if (!library.maps || !library.links)
 	{
 		library_free();
@@ -622,6 +660,9 @@ static void library_fetch(volatile long *stop)
 	}
 	text = (char *)data + 12;
 	end = text + text_size;
+	library.want_pack[0] = 0;
+lobby_pack:
+	item_at = NULL;
 	for (line = text; line <= end;)
 	{
 		char *next = line < end ? memchr(line, '\n', (size_t)(end - line)) : NULL;
@@ -639,6 +680,12 @@ static void library_fetch(volatile long *stop)
 		line = next + 1;
 		if (line > end)
 			line = end;
+	}
+	/* (a lobby's map in a pack: the pack's entry too, a second pass) */
+	if (library.lobby == 1 && library.map_count && library.want_pack[0])
+	{
+		library.lobby = 2;
+		goto lobby_pack;
 	}
 	free(g.data);
 	/* (each pack's map to its pack: one whose pack isn't here can't be got) */
@@ -995,7 +1042,7 @@ static void library_write_mark(char const *path, struct library_map const *m)
 }
 
 /* a pack's shared part in D:\maps\<pack>\ (its .shared file's there: the library's, or come by map sharing) */
-static int library_shared_here(struct library_map const *pack)
+static int library_shared_here(struct library_map const *pack, char const *folder_name)
 {
 	char path[320];
 
@@ -1003,21 +1050,22 @@ static int library_shared_here(struct library_map const *pack)
 		return 1;
 	if (pack->shared_file[0])
 	{
-		halo_linux_snprintf(path, sizeof(path), LIBRARY_MAPS "\\%s\\%s", pack->item, pack->shared_file);
+		halo_linux_snprintf(path, sizeof(path), LIBRARY_MAPS "\\%s\\%s", folder_name, pack->shared_file);
 		return GetFileAttributesA(path) != LIB_NO_ATTRIBUTES;
 	}
-	halo_linux_snprintf(path, sizeof(path), LIBRARY_MAPS "\\%s\\" LIBRARY_PACK_MARK, pack->item);
+	halo_linux_snprintf(path, sizeof(path), LIBRARY_MAPS "\\%s\\" LIBRARY_PACK_MARK, folder_name);
 	return GetFileAttributesA(path) != LIB_NO_ATTRIBUTES;
 }
 
-static int library_get_shared(struct library_map const *pack)
+/* (folder_name: the pack's folder in maps: the library's own, its item; a lobby's, the host's) */
+static int library_get_shared(struct library_map const *pack, char const *folder_name)
 {
 	char folder[320], zip[340], fresh[340], pattern[350], from[420], to[420], mark[350];
 	unsigned char *find;
 	HANDLE handle;
 	int failed = 0;
 
-	halo_linux_snprintf(folder, sizeof(folder), LIBRARY_MAPS "\\%s", pack->item);
+	halo_linux_snprintf(folder, sizeof(folder), LIBRARY_MAPS "\\%s", folder_name);
 	CreateDirectoryA(folder, NULL);
 	halo_linux_snprintf(zip, sizeof(zip), "%s\\shared.hmp_dl.zip", folder);
 	halo_linux_snprintf(fresh, sizeof(fresh), "%s\\shared.hmp_dl", folder);
@@ -1058,8 +1106,11 @@ static int library_get_shared(struct library_map const *pack)
 		strcpy(library.error, "couldn't put its pack's shared files in place");
 		return 1;
 	}
-	halo_linux_snprintf(mark, sizeof(mark), "%s\\" LIBRARY_PACK_MARK, folder);
-	library_write_mark(mark, pack);
+	if (!library.dest[0])
+	{
+		halo_linux_snprintf(mark, sizeof(mark), "%s\\" LIBRARY_PACK_MARK, folder);
+		library_write_mark(mark, pack);
+	}
 	return 0;
 }
 
@@ -1067,15 +1118,32 @@ static DWORD NTAPI library_download_thread(PVOID parameter)
 {
 	struct library_map const *m = &library.maps[library.map];
 	struct library_map const *pack = m->pack_index >= 0 ? &library.maps[m->pack_index] : NULL;
-	char final[320], zip[340], fresh[340], old[340], mark[360], parent[320];
+	char final[320], zip[340], fresh[340], old[340], mark[360], parent[320], pack_folder[40];
 	LARGE_INTEGER available, total, free_bytes;
 	unsigned long need;
+	int k, shared_here;
 
 	(void)parameter;
 	/* (one TLS connection at a time: the masters' turn first) */
 	while ((masters.running || update.running) && !library.stop)
 		Sleep(100);
-	if (pack)
+	pack_folder[0] = 0;
+	if (library.dest[0])
+	{
+		/* (v1.257: a lobby's, where map sharing would have put it: "pack/folder" or "folder") */
+		char const *slash = strchr(library.dest, '/');
+
+		halo_linux_snprintf(final, sizeof(final), LIBRARY_MAPS "\\%s", library.dest);
+		for (k = 0; final[k]; k++)
+			if (final[k] == '/')
+				final[k] = '\\';
+		halo_linux_snprintf(parent, sizeof(parent), LIBRARY_MAPS "\\%.*s", slash ? (int)(slash - library.dest) : 0,
+			library.dest);
+		if (!slash)
+			strcpy(parent, LIBRARY_MAPS);
+		strcpy(pack_folder, slash ? parent + sizeof(LIBRARY_MAPS) : "");
+	}
+	else if (pack)
 	{
 		halo_linux_snprintf(parent, sizeof(parent), LIBRARY_MAPS "\\%s", pack->item);
 		halo_linux_snprintf(final, sizeof(final), "%s\\%s", parent, m->item);
@@ -1085,16 +1153,23 @@ static DWORD NTAPI library_download_thread(PVOID parameter)
 		halo_linux_snprintf(parent, sizeof(parent), LIBRARY_MAPS "\\Library");
 		halo_linux_snprintf(final, sizeof(final), "%s\\%s", parent, m->item);
 	}
-	need = (m->size >> 20) + (m->unpacked >> 20) + 2 + (pack && !library_shared_here(pack) ?
-		(pack->size >> 20) + (pack->unpacked >> 20) : 0);
-	library.total = m->size + (pack && !library_shared_here(pack) ? pack->size : 0);
+	if (!library.dest[0] && pack)
+		strcpy(pack_folder, pack->item);
+	if (pack && !pack_folder[0])
+	{
+		strcpy(library.error, "a pack's map, not in a pack's folder there");
+		goto failed;
+	}
+	shared_here = !pack || library_shared_here(pack, pack_folder);
+	need = (m->size >> 20) + (m->unpacked >> 20) + 2 + (!shared_here ? (pack->size >> 20) + (pack->unpacked >> 20) : 0);
+	library.total = m->size + (!shared_here ? pack->size : 0);
 	library.done = 0;
 	if (GetDiskFreeSpaceExA("D:\\", &available, &total, &free_bytes) && (unsigned long)(available.QuadPart >> 20) < need)
 	{
 		halo_linux_snprintf(library.error, sizeof(library.error), "D: needs %lu MB free for it", need);
 		goto failed;
 	}
-	if (pack && !library_shared_here(pack) && library_get_shared(pack))
+	if (!shared_here && library_get_shared(pack, pack_folder))
 		goto failed;
 	CreateDirectoryA(parent, NULL);
 	halo_linux_snprintf(zip, sizeof(zip), "%s.hmp_dl.zip", final);
@@ -1111,8 +1186,11 @@ static DWORD NTAPI library_download_thread(PVOID parameter)
 		goto failed;
 	}
 	DeleteFileA(zip);
-	halo_linux_snprintf(mark, sizeof(mark), "%s\\" LIBRARY_MARK, fresh);
-	library_write_mark(mark, m);
+	if (!library.dest[0])
+	{
+		halo_linux_snprintf(mark, sizeof(mark), "%s\\" LIBRARY_MARK, fresh);
+		library_write_mark(mark, m);
+	}
 	if (library_is_folder(final) && !MoveFileA(final, old))
 	{
 		library_delete_tree(fresh, 2);
@@ -1207,6 +1285,7 @@ static int library_join_hook(char const *map, unsigned char const *identifier)
 		library.thread = NULL;
 	}
 	library.map = index;
+	library.dest[0] = 0;
 	memcpy(library.identifier, identifier, sizeof(library.identifier));
 	library.joined = 0;
 	library.stop = 0;
@@ -1266,4 +1345,66 @@ static void library_off(void)
 	library.fetched = 0;
 	library.state = LIB_NONE;
 	library.map = -1;
+	library.lobby = 0;
+	library.dest[0] = 0;
 }
+
+/* ---------- (v1.257) a lobby's map (oxbox_sdk.c, while OXUPD is loaded for it) */
+
+static DWORD NTAPI library_lobby_thread(PVOID parameter)
+{
+	(void)parameter;
+	while ((masters.running || update.running) && !library.stop)
+		Sleep(100);
+	if (!library.stop)
+		library_fetch(&library.stop);
+	if (library.stop || library.fetched != 1 || !library.map_count)
+	{
+		platform_log("library: %08lx (%lu bytes) %s", library.want_chk, library.want_size,
+			library.stop ? "stopped" : library.fetched != 1 ? "unasked: no list" : "isn't in the library");
+		library.state = library.stop || library.fetched != 1 ? LIB_FAILED : LIB_NOT_THERE;
+		return 0;
+	}
+	library.map = 0;
+	platform_log("library: %s is the host's map: getting it into %s", library.maps[0].name, library.dest);
+	return library_download_thread(NULL);
+}
+
+/* the library asked for the map whose identity is (size, chk), into maps\<folder> ("pack/folder"): 1 under way */
+int oxbox_library_lobby_start(char const *folder, unsigned long size, unsigned long chk)
+{
+	if (library.state == LIB_RUNNING || !folder || strlen(folder) >= sizeof(library.dest) || strstr(folder, ".."))
+		return 0;
+	if (library.thread)
+	{
+		CloseHandle(library.thread);
+		library.thread = NULL;
+	}
+	library_free();
+	library.fetched = 0;
+	library.lobby = 1;
+	library.want_size = size;
+	library.want_chk = chk;
+	strcpy(library.dest, folder);
+	library.map = -1;
+	library.done = library.total = 0;
+	library.stop = 0;
+	library.error[0] = 0;
+	library.state = LIB_RUNNING;
+	library.thread = CreateThread(NULL, UPDATE_STACK, (PVOID)library_lobby_thread, NULL, 0, NULL);
+	if (!library.thread)
+	{
+		library.state = LIB_FAILED;
+		return 0;
+	}
+	return 1;
+}
+
+/* how it is: 2 under way, 3 in, 4 couldn't, 5 not in the library; how far (bytes) */
+int oxbox_library_lobby_status(unsigned long *done, unsigned long *total)
+{
+	*done = library.done;
+	*total = library.total;
+	return library.state == LIB_RUNNING ? 2 : library.state == LIB_DONE ? 3 : library.state == LIB_NOT_THERE ? 5 : 4;
+}
+

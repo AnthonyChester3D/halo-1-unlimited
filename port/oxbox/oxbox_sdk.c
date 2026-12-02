@@ -1083,6 +1083,59 @@ static struct
 	unsigned long asked;               /* (when last asked: 0 none yet) */
 } oxbox_masters;
 
+/* (v1.257) the map library first in a lobby (hmp_share.c): a console joining a game on a folder map it hasn't gets it
+from the library when the library has the host's exact build. OXUPD is loaded for it alone (not with the masters':
+those are only for the games list, before a game's joined), and only with room for it */
+#define LOBBY_LIBRARY_LEAST_KB 520
+static struct
+{
+	volatile int state;                /* 0 none, 1 asked, 2 under way, 3 in, 4 couldn't, 5 not in the library */
+	int cancel;
+	char folder[64];
+	unsigned long size, chk, done, total;
+} oxbox_lobby_library;
+
+int oxbox_library_lobby_possible(void)
+{
+	extern int oxbox_online;
+	unsigned long address;
+	int dhcp;
+	int oxbox_lwip_address(unsigned long *address, int *dhcp);
+
+	return oxbox_online && !oxbox_lobby_library.state && oxbox_update_section() && oxbox_lwip_address(&address, &dhcp) &&
+		free_kb() >= LOBBY_LIBRARY_LEAST_KB;
+}
+
+int oxbox_library_lobby_ask(char const *folder, unsigned long size, unsigned long chk)
+{
+	if (!oxbox_library_lobby_possible() || strlen(folder) >= sizeof(oxbox_lobby_library.folder))
+		return 0;
+	strcpy(oxbox_lobby_library.folder, folder);
+	oxbox_lobby_library.size = size;
+	oxbox_lobby_library.chk = chk;
+	oxbox_lobby_library.done = oxbox_lobby_library.total = 0;
+	oxbox_lobby_library.cancel = 0;
+	oxbox_lobby_library.state = 1;
+	return 1;
+}
+
+/* 1 asked, 2 under way, 3 in, 4 couldn't, 5 not there (kept till oxbox_library_lobby_cancel), 0 none */
+int oxbox_library_lobby_poll(unsigned long *done, unsigned long *total)
+{
+	*done = oxbox_lobby_library.done;
+	*total = oxbox_lobby_library.total;
+	return oxbox_lobby_library.state;
+}
+
+/* stopped, or its result taken */
+void oxbox_library_lobby_cancel(void)
+{
+	if (oxbox_lobby_library.state == 2)
+		oxbox_lobby_library.cancel = 1;
+	else
+		oxbox_lobby_library.state = 0;
+}
+
 /* (v1.191) the masters asked again at the next frame, not up to 30 s later: X on ONLINE PLAY's games list
 (hmp_online_refresh) */
 void oxbox_masters_refresh(void)
@@ -1099,16 +1152,22 @@ static void oxbox_masters_frame(int menus)
 	int p2p_lobby_browsing(void);
 	int hmp_online_list_shown(void);
 	void hmp_online_browse_idle(void);
-	short game_connection(void);
+	int hmp_share_game_joined(void);
 	extern int oxbox_online;
+	int oxbox_library_lobby_start(char const *folder, unsigned long size, unsigned long chk);
+	int oxbox_library_lobby_status(unsigned long *done, unsigned long *total);
 	unsigned long now = GetTickCount();
-	int wanted;
+	int wanted, lobby;
 
 	hmp_online_browse_idle();
 	/* (not once a game is joined or hosted: the list may still be drawn under the join's box, and OXUPD's ~200 KB
 	and its lists' tables were what a joining console's map download and a host's lobby went without: release 8 on
 	Llama's console stopped dead, the masters still fetching) */
-	wanted = menus && oxbox_online && p2p_lobby_browsing() && hmp_online_list_shown() && !game_connection();
+	/* (v1.257: joined is hosting, or a game whose map has been named: Halo's game connection says "client", and its
+	network client object is there, all the while its games lists are up, so v1.247's !game_connection() had kept the
+	masters from ever being asked) */
+	wanted = menus && oxbox_online && p2p_lobby_browsing() && hmp_online_list_shown() && !hmp_share_game_joined();
+	lobby = (oxbox_lobby_library.state == 1 || oxbox_lobby_library.state == 2) && !oxbox_lobby_library.cancel;
 
 	if (!oxbox_masters.loaded)
 	{
@@ -1118,8 +1177,13 @@ static void oxbox_masters_frame(int menus)
 		int dhcp;
 		int oxbox_lwip_address(unsigned long *address, int *dhcp);
 
-		if (!wanted || oxbox_update.state == 1 || !oxbox_lwip_address(&address, &dhcp))
+		if (!(wanted || lobby) || oxbox_update.state == 1 || !oxbox_lwip_address(&address, &dhcp))
+		{
+			if (oxbox_lobby_library.state == 1 || oxbox_lobby_library.state == 2)
+				oxbox_lobby_library.state = oxbox_lobby_library.cancel ? 0 : 4;   /* (can't now: the host's turn) */
+			oxbox_lobby_library.cancel = 0;
 			return;
+		}
 		load_section = (oxbox_section_proc)oxbox_kernel_export(327);
 		section = oxbox_update_section();
 		if (!load_section || !section || load_section(section) < 0)
@@ -1130,7 +1194,22 @@ static void oxbox_masters_frame(int menus)
 		}
 		oxbox_masters.loaded = 1;
 		oxbox_masters.asked = 0;
-		platform_log("masters: OXUPD loaded for the online games list (%lu KB free)", free_kb());
+		platform_log(lobby ? "library: OXUPD loaded for a lobby's map (%lu KB free)" :
+			"masters: OXUPD loaded for the online games list (%lu KB free)", free_kb());
+	}
+	if (lobby)
+	{
+		if (oxbox_lobby_library.state == 1 && !oxbox_masters_running())
+			oxbox_lobby_library.state = oxbox_library_lobby_start(oxbox_lobby_library.folder, oxbox_lobby_library.size,
+				oxbox_lobby_library.chk) ? 2 : 4;
+		else if (oxbox_lobby_library.state == 2)
+		{
+			int state = oxbox_library_lobby_status(&oxbox_lobby_library.done, &oxbox_lobby_library.total);
+
+			if (state != 2)
+				oxbox_lobby_library.state = state;     /* (read by hmp_share.c; OXUPD unloads next frame) */
+		}
+		return;
 	}
 	if (wanted)
 	{
@@ -1144,6 +1223,9 @@ static void oxbox_masters_frame(int menus)
 	oxbox_masters_stop();
 	if (oxbox_masters_running())
 		return;
+	if (oxbox_lobby_library.state == 2)                /* (cancelled: stopped now) */
+		oxbox_lobby_library.state = 0;
+	oxbox_lobby_library.cancel = 0;
 	oxbox_masters_done();
 	{
 		oxbox_section_proc unload_section = (oxbox_section_proc)oxbox_kernel_export(328);

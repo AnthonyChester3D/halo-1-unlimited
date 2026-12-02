@@ -25,6 +25,13 @@ and this console has the exact versions of the files it draws on, it gets the sm
 full-size one's place (an upgrade: docs/shared_maps.md). It never holds the lobby or says the map is missing: anything in
 the way (no such file here, no room, the game starting) and it keeps the copy it has.
 
+The map library first (v1.257): a download into d:\maps (not a small copy, a level ahead, or an older version's visit)
+first asks the host to hold this console (LIBRARY_FLAG: REP_LIBRARY, a hold renewed every 5 s, which the host counts as
+a download), then the library for the host's map by its identity (oxbox_sdk.c: OXUPD's HTTPS, the catalog's share:
+line), into the host's folder for it. Once it's in, the host is asked as before (the same build: nothing comes). The
+library without it, no room or memory for it, a failed download, or an older host (it ignores the flag and answers as
+always) and the host sends it. The Linux server holds too (map_share_xbox.c on Server).
+
 OpenCE's netcode does the rest (map_share.h's hooks, which the PC version's map sharing answers there): while a client
 downloads, the consoles that have the map don't wait for it (cache_files.c gives the map no time to precache, the
 host's server manager starts without it); it joins the game in progress once it has the map. If it can't get the map
@@ -160,6 +167,13 @@ static u32 host_rtt(void) { return 0; }   /* (the client's own measure: its conn
 #define WHY_NEXT 3                          /* ...an answer to "+?next": f[] names the folder maps the host's level's scripts may
                                                switch to (map prefetch; an older host says WHY_NOT_HOSTED) */
 #define PREFETCH_FLAG 0x100                 /* the request's flags: fetched ahead, quietly (one connection, an 8 KB window) */
+#define LIBRARY_FLAG 0x200                  /* ...(v1.257) this console gets the map from the map library: hold it as one
+                                               downloading (asked again every few seconds while it does). An older host
+                                               ignores the flag and answers as to any request: the console asks it then */
+#define REP_LIBRARY 4                       /* the answer to LIBRARY_FLAG: held, nothing sent (the map's identity in the reply) */
+#define LIBRARY_HOLD_MS 15000               /* the host holds a console getting the map from the library this long after
+                                               its last word */
+#define LIBRARY_PING_MS 5000                /* ...which it says this often */
 #define NAME_LEN 44
 #define MAX_FILES 5                         /* the .map, info .txt, preview.bin, series.bin, showcase.txt */
 #define MAX_MAP_SIZE (96u << 20)
@@ -896,6 +910,8 @@ static int next_map(const char *key) {
 }
 
 /* a request from pending connection p: take a slot and answer */
+static u32 g_machine_library[16];           /* (v1.257) when each machine last said it gets the map from the library (0 none) */
+static int machine_by_address(u32 addr);
 static void slot_request(struct slot *c, struct pend *p, u32 now) {
     struct req *q = &p->q;
     struct hst *t = &c->st[0];
@@ -925,6 +941,7 @@ static void slot_request(struct slot *c, struct pend *p, u32 now) {
     else if (i < 0 || !hmp_map_path_c(i, -1, g_p1) || !map_head_read(g_p1, &m) || !map_shared_all_here(g_p1, &m)) why = "can't read its own copy";
     else if (!ahead && !hmp_maps_is_good(q->key)) g_hrep.streams = WHY_CHECKING;   /* (not yet loaded here: ask again) */
     else {
+        int who = c->machine >= 0 ? c->machine : machine_by_address(p->addr);
         size = m.size; chk = m.chk;
         g_hrep.map_size = size;
         g_hrep.map_chk = chk;
@@ -932,7 +949,15 @@ static void slot_request(struct slot *c, struct pend *p, u32 now) {
         g_hrep.map_version = hmp_maps_version(i);
         scpy(c->folder, q->key + 1);
         c->root = hmp_root_c(i);
-        if (q->shared[0]) {                               /* the pack's shared file: only the one the map names, never stock.shared */
+        if (who >= 0 && who < 16 && !(q->flags & LIBRARY_FLAG)) g_machine_library[who] = 0;   /* (asking here now: done with the library) */
+        if ((q->flags & LIBRARY_FLAG) && !(q->have_size == size && q->have_chk == chk)) {
+            /* (v1.257) it gets the map from the map library: held as one downloading, nothing sent */
+            g_hrep.status = REP_LIBRARY;
+            if (who >= 0 && who < 16) {
+                if (!g_machine_library[who]) lg("host: player %d gets %s from the map library: held till it has it", kk, q->key);
+                g_machine_library[who] = now ? now : 1;
+            }
+        } else if (q->shared[0]) {                               /* the pack's shared file: only the one the map names, never stock.shared */
             u32 sz;
             why = "not a shared file of this map";
             if (m.pack[0] && !ieq(q->shared, m.pack) && ieq(m.pack, "stock") && shared_find(g_p1, m.pack, 0, c->shared_path) &&
@@ -986,7 +1011,8 @@ static void slot_request(struct slot *c, struct pend *p, u32 now) {
             g_hrep.streams = (u32)c->want; g_hrep.token = c->token;
         }
     }
-    if (g_hrep.status == REP_SAME) lg("host: player %d asked for %s: has the same build", kk, q->key);
+    if (g_hrep.status == REP_LIBRARY) ;
+    else if (g_hrep.status == REP_SAME) lg("host: player %d asked for %s: has the same build", kk, q->key);
     else if (g_hrep.status == REP_SHARED) lg("host: player %d asked for %s: it draws on shared files: %s%s%s", kk, q->key,
         g_hrep.shared[0].name, g_hrep.shared[0].name[0] && g_hrep.shared[1].name[0] ? " and " : "", g_hrep.shared[1].name);
     else if (g_hrep.status == REP_SENDING && shared) {
@@ -1255,7 +1281,12 @@ ready:
 
 /* ================================================================ client ================ */
 
-enum { CL_IDLE, CL_START, CL_CONNECT, CL_REPLY, CL_RECV, CL_OK, CL_WAIT, CL_LEFT, CL_ASK, CL_NOROOM, CL_ROOM, CL_NOSTOCK };
+enum { CL_IDLE, CL_START, CL_CONNECT, CL_REPLY, CL_RECV, CL_OK, CL_WAIT, CL_LEFT, CL_ASK, CL_NOROOM, CL_ROOM, CL_NOSTOCK, CL_LIBRARY };
+/* (v1.257) the map library (oxbox_sdk.c; OXUPD's HTTPS): asked for the map by its identity, into the host's folder */
+int oxbox_library_lobby_possible(void);
+int oxbox_library_lobby_ask(char const *folder, unsigned long size, unsigned long chk);
+int oxbox_library_lobby_poll(unsigned long *done, unsigned long *total);
+void oxbox_library_lobby_cancel(void);
 static struct {
     int state, s;
     char key[32];
@@ -1281,6 +1312,11 @@ static struct {
     u32 fetched;                  /* ... its size, once here: counted with the map as a download */
     int upgrade;                  /* this console's copy is full size: asking for the host's small one, quietly */
     int prefetch;                 /* map prefetch: 2 asking for the host's list ("+?next"), 1 fetching a level ahead */
+    int lib;                      /* (v1.257) the map library first: 1 asking the host to hold this console, 2 the library
+                                     getting it (CL_LIBRARY, or saying so to the host again: ping) */
+    int lib_tried;                /* the library had its turn for this map (got it, hadn't it, or couldn't): the host's now */
+    int lib_ping;                 /* this request only tells the host it's still being got */
+    u32 lib_ping_at;              /* when to tell it again */
 } g_cl = { .s = NO_SOCK, .xs = { NO_SOCK, NO_SOCK, NO_SOCK } };
 /* map prefetch (a co-op client, during a level): the levels the host says it may switch to, fetched one at a time */
 static struct { char map[32]; u32 since; int asked, count, next; char keys[MAX_FILES][32], missing[MAX_FILES]; } g_pf;
@@ -1435,6 +1471,11 @@ static void cl_give_up(u32 now, int failed, const char *why, int err) {
         if (why) lg("client: not fetching %s ahead: %s (error %d)", g_cl.key, why, err);
         g_cl.state = CL_OK; return;
     }
+    if (g_cl.lib == 2 && !failed) {                   /* (telling the host the library's still at it: tried again soon) */
+        if (why) lg("client: couldn't tell the host the library is getting %s: %s (error %d)", g_cl.key, why, err);
+        g_cl.lib_ping = 0; g_cl.lib_ping_at = now + 2000; g_cl.state = CL_LIBRARY; return;
+    }
+    if (g_cl.lib == 1) { g_cl.lib = 0; g_cl.lib_tried = 1; }   /* (the host couldn't be asked to hold: its own download then) */
     if (why) lg("client: %s: %s (error %d)", failed ? "download failed" : "couldn't check the map with the host", why, err);
     if (failed) { g_cl.tries++; g_cl.misses = 0; } else g_cl.misses++;
     /* (a copy whose shared files aren't all here wouldn't load: hmp_share_map_version says none) */
@@ -1568,7 +1609,7 @@ static void cl_finish(u32 now) {
         rm_folder(old);
     }
 #if defined(OXBOX_TEST_MEMORY_STEPS)
-    { unsigned long oxbox_free_kb(void); lg("memory step: download: in place: %lu KB free", oxbox_free_kb()); }
+    { unsigned long oxbox_free_kb(void); lg("memory step: download: in place: %u KB free", (u32)oxbox_free_kb()); }
 #endif
     g_shared_seen.t = 0;
     if (cache_files_forget_cached_map(g_cl.key)) lg("client: dropped the old build from Halo's map cache");
@@ -1754,7 +1795,7 @@ static void cl_start(u32 now) {
     g_cl.mismatch = 0;
     if (g_cl.prefetch != 2 && !safe_key(g_cl.key + 1)) { cl_give_up(now, 0, "unusable folder name", 0); return; }
     if (!g_host_addr) { cl_give_up(now, 0, "no host address", 0); return; }
-    lg("client: checking %s with the host at %a (window up to %u KB)", g_cl.key, g_host_addr, rcv_window());
+    if (!g_cl.lib_ping) lg("client: checking %s with the host at %a (window up to %u KB)", g_cl.key, g_host_addr, rcv_window());
     g_cl.s = cl_socket(&e);
     if (g_cl.s == NO_SOCK) { cl_give_up(now, 0, e == 10055 || !e ? "socket failed" : "connect failed", e); return; }
     g_cl.state = CL_CONNECT; g_cl.t = g_cl.t0 = now;
@@ -1770,11 +1811,12 @@ static void cl_connect(u32 now) {
     if (c < 0) { cl_give_up(now, 0, "connection refused (is the host on this XBE?)", 0); return; }
     if (!c) { if (now - g_cl.t > 3000) cl_give_up(now, 0, "no answer within 3 s (is the host on this XBE?)", 0); return; }
     g_cl.rtt = now - g_cl.t0;
-    lg("client: connected in %u ms", g_cl.rtt);
+    if (!g_cl.lib_ping) lg("client: connected in %u ms", g_cl.rtt);
     memset(&q, 0, sizeof q);
     q.magic = REQ_MAGIC; q.version = VERSION;
     scpy(q.key, g_cl.key);
     q.flags = g_cl.prefetch ? 1 | PREFETCH_FLAG : my_streams();
+    if (g_cl.lib) q.flags |= LIBRARY_FLAG;
     q.machine = (u32)my_machine();
     q.shared_ok = (u32)g_cl.shared_ok;
     q.small = (u32)g_cl.upgrade;
@@ -1869,6 +1911,28 @@ static void cl_reply(u32 now) {
         return;
     }
     if (g_cl.rlen < (int)sizeof g_cl.r) return;
+    if (g_cl.lib) {                                   /* (v1.257) asked to be held while the library gets the map */
+        if (g_cl.r.magic == REP_MAGIC && g_cl.r.status == REP_LIBRARY) {
+            cl_close();
+            if (g_cl.lib == 1) {
+                if (!oxbox_library_lobby_ask(g_cl.key + 1, g_cl.r.map_size, g_cl.r.map_chk)) {
+                    lg("client: the map library can't be asked now: from the host");
+                    g_cl.lib = 0; g_cl.lib_tried = 1; g_cl.state = CL_START; return;
+                }
+                g_cl.lib = 2;
+                lg("client: asking the map library for %s (%u bytes, %x) first; the host holds this console meanwhile",
+                   g_cl.key, g_cl.r.map_size, g_cl.r.map_chk);
+            }
+            g_cl.lib_ping = 0; g_cl.lib_ping_at = now + LIBRARY_PING_MS;
+            g_cl.state = CL_LIBRARY;
+            return;
+        }
+        /* (an older host, or its map changed: whatever the library was doing stops; the host's turn) */
+        if (g_cl.lib == 2) oxbox_library_lobby_cancel();
+        lg("client: the host doesn't hold consoles getting maps from the library: asking it for %s", g_cl.key);
+        g_cl.lib = 0; g_cl.lib_ping = 0; g_cl.lib_tried = 1;
+        cl_close(); g_cl.state = CL_START; return;
+    }
     if (g_cl.prefetch && (g_cl.r.magic != REP_MAGIC || g_cl.r.status == REP_UNAVAILABLE || g_cl.r.status == REP_SAME)) {
         u32 k;                                        /* (map prefetch: the list, or a level the host won't send ahead) */
         if (g_cl.prefetch == 2 && g_cl.r.magic == REP_MAGIC && g_cl.r.streams == WHY_NEXT)
@@ -1932,6 +1996,13 @@ static void cl_reply(u32 now) {
             } else
                 lg("client: host's %s v%u older than ours (%u), no other folder: replacing ours", g_cl.key, g_cl.r.map_version, g_cl.mine);
         }
+    }
+    /* (v1.257) the map library first: a download (not a small copy, a level ahead, an older version's visit, or a pack
+       file's turn) into d:\maps asks the library for the host's identity; it holds this console meanwhile */
+    if (!g_cl.lib_tried && !g_cl.upgrade && !g_cl.prefetch && !g_cl.visiting && !g_cl.fetch[0] && g_dl_root == 0 &&
+        g_writable && oxbox_library_lobby_possible()) {
+        g_cl.lib = 1;
+        cl_close(); g_cl.state = CL_START; return;
     }
     if (g_cl.r.status == REP_SHARED) {                /* what the map draws on comes first */
         const struct rshared *pack = &g_cl.r.shared[0], *stock = &g_cl.r.shared[1];
@@ -2250,8 +2321,35 @@ static void cl_recv(u32 now) {
     }
 }
 
+/* (v1.257) the library getting the map: how far it is, the host told it's still at it, and once it's in the host is
+   asked as before (the same build, so nothing comes); anything else and the host sends it */
+static void cl_library(u32 now) {
+    unsigned long done = 0, total = 0;
+    int r = oxbox_library_lobby_poll(&done, &total);
+    int pct = total >= 100 ? (int)(done / (total / 100)) : 0;
+    if (r == 1 || r == 2) {
+        status("Downloading map ", pct, 0);
+        L_start("Downloading map: "); L_pct(pct, 0);
+        if (now >= g_cl.lib_ping_at) { g_cl.lib_ping = 1; g_cl.retry_at = 0; g_cl.state = CL_START; }
+        return;
+    }
+    oxbox_library_lobby_cancel();                     /* (its result taken) */
+    g_cl.lib = 0; g_cl.lib_ping = 0; g_cl.lib_tried = 1;
+    if (r == 3) {
+        g_shared_seen.t = 0;
+        if (cache_files_forget_cached_map(g_cl.key)) lg("client: dropped the old build from Halo's map cache");
+        hmp_maps_scan();
+        if (hmp_find_key(g_cl.key) >= 0) hmp_use_root_c(hmp_find_key(g_cl.key), 0);
+        lg("client: the map library's %s is in (%u bytes); checking it with the host", g_cl.key, (u32)total);
+        hmp_stats_downloaded(g_cl.key, (u32)((total + (1u << 20) - 1) >> 20));
+    } else
+        lg("client: %s from the map library: %s; asking the host", g_cl.key, r == 5 ? "it isn't there" : "it didn't come");
+    g_cl.state = CL_START;
+}
+
 static void client_tick(u32 now) {
     switch (g_cl.state) {
+    case CL_LIBRARY: cl_library(now); break;
     case CL_START: cl_start(now); break;
     case CL_CONNECT: cl_connect(now); break;
     case CL_ASK: cl_ask(now); break;
@@ -2265,6 +2363,7 @@ static void client_tick(u32 now) {
 static void client_reset(void) {
     int k;
     if (g_cl.state == CL_RECV) lg("client: download of %s stopped (map changed or left the lobby); kept for resuming", g_cl.key);
+    if (g_cl.lib == 2) oxbox_library_lobby_cancel();
     if (g_job.run == JOB_RUN) { g_job.stop = 1; g_job.orphan = 1; }   /* the worker lets go within a few ms */
     else if (g_job.run == JOB_DONE) { BARRIER(); cl_take(); }
     cl_close();
@@ -2435,6 +2534,12 @@ static void machines_tick(u32 now) {
             g_machine_seen[c->machine] = now ? now : 1;
         }
     }
+    /* (v1.257) getting the map from the library: as one downloading, while it keeps saying so */
+    for (m = 0; m < 16; m++)
+        if (g_machine_library[m]) {
+            if (now && now - g_machine_library[m] < LIBRARY_HOLD_MS) { g_machine_active[m] = 1; g_machine_seen[m] = now; }
+            else g_machine_library[m] = 0;
+        }
 }
 
 /* ---------- map_share.h */
@@ -2456,6 +2561,12 @@ int map_share_machine_percent(long machine_index) {
 int map_share_download_percent(void) {
     int p;
     if (g_cl.upgrade) return -1;                      /* (it has the map: not a download the others wait for) */
+    if (g_cl.lib == 2) {                              /* (the library's: also while the host is told it's still at it) */
+        unsigned long done = 0, total = 0;
+        oxbox_library_lobby_poll(&done, &total);
+        p = total >= 100 ? (int)(done / (total / 100)) : 0;
+        return p < 0 ? 0 : p > 100 ? 100 : p;
+    }
     if (g_cl.state == CL_RECV) {
         p = g_cl.total >= 100 ? (int)(g_job.done / (g_cl.total / 100)) : 0;
         return p < 0 ? 0 : p > 100 ? 100 : p;
@@ -2496,11 +2607,18 @@ boolean map_share_download_begin(char const *level_name, unsigned long version, 
     g_dl_root = g_writable ? 0 : 1;               /* (an older version's download went to the other folder) */
     lg("client: the host's map %s (version %x) isn't here; asking the host for it", level_name, (u32)version);
 #if defined(OXBOX_TEST_MEMORY_STEPS)
-    { unsigned long oxbox_free_kb(void); lg("memory step: download: start: %lu KB free", oxbox_free_kb()); }
+    { unsigned long oxbox_free_kb(void); lg("memory step: download: start: %u KB free", (u32)oxbox_free_kb()); }
 #endif
     status("Map: asking the host", -1, 0);
     L_start("Asking the host for its map");
     return TRUE;
+}
+
+/* (v1.257) a game hosted, or joined (its map named): oxbox_sdk.c keeps the masters' lists (OXUPD) out of it */
+int hmp_share_game_joined(void) {
+    struct network_game_client *client = global_network_game_client_get();
+    if (global_network_game_server_get()) return 1;
+    return client && network_game_client_get_game(client)->map.name[0];
 }
 
 static int client_busy(void) { return g_cl.state != CL_IDLE && g_cl.state != CL_OK; }
@@ -2520,7 +2638,7 @@ boolean map_share_holds_players(void) {
     switch (g_cl.state) {
     case CL_START: case CL_CONNECT: case CL_ASK: case CL_REPLY: case CL_WAIT: case CL_LEFT: case CL_NOROOM: case CL_ROOM: case CL_NOSTOCK:
         return TRUE;
-    case CL_RECV: return g_cl.r.in_game != 0;
+    case CL_RECV: case CL_LIBRARY: return g_cl.r.in_game != 0;
     default: return FALSE;
     }
 }

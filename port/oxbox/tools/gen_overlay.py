@@ -66,8 +66,9 @@ zspaces = [(a, b - SLACK) for a, b in zerofill]
 zcur, zplaced, bss_left = pack(bss, zspaces)
 bspaces = [(a, b - SLACK) for a, b in backed]
 bcur, bplaced, bss_left2 = pack(bss_left, bspaces)
-# the loadable after the .bss in each backed space (its alignment padding estimated generously: 1/64 of it)
-lspaces = [((c + 63) & -64, b - (b - c) // 64) for c, (a, b) in zip(bcur, bspaces)]
+# the loadable after the .bss in each backed space (padding the estimate misses: 1/512 of it, the link checks each
+# space; v1.257: 1/64 had left ~22 KB of the biggest unused)
+lspaces = [((c + 63) & -64, b - (b - c) // 512) for c, (a, b) in zip(bcur, bspaces)]
 lcur, lplaced, load_left = pack(loadable, lspaces)
 
 n = 0
