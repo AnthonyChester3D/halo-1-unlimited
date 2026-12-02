@@ -307,6 +307,7 @@ def item_lines(item, fmt=FORMAT2, volatile=True):
         put('shared', '%s %s %s %s' % (item['file'], item['size'], item['unpacked'], item['sha256']))
     else:
         put('identity', item.get('identity'))
+        put('share', item.get('share'))
         for link in item.get('link', []):
             put('link', link)
         for key in ('file', 'size', 'unpacked', 'files', 'sha256'):
@@ -389,8 +390,10 @@ def map_file(folder):
 
 
 def map_facts(path):
-    """a .map's play (campaign or multiplayer: its header's scenario type, a u16 at 0x60: 0 or 1) and identity (its
-    size, CRC-32 of its first and of its last 64 KiB, all of it when it's smaller)"""
+    """a .map's play (campaign or multiplayer: its header's scenario type, a u16 at 0x60: 0 or 1), identity (its
+    size, CRC-32 of its first and of its last 64 KiB, all of it when it's smaller) and share (map sharing's identity,
+    the game's hmp_share.c map_head_read: a converted map's standalone build's size and checksum from its shared
+    reference at 0x700, else the file's size and the header's checksum at 0x64; None for no header)"""
     size = os.path.getsize(path)
     with open(path, 'rb') as f:
         head = f.read(IDENTITY_PART)
@@ -398,7 +401,13 @@ def map_facts(path):
         tail = f.read(IDENTITY_PART)
     kind = struct.unpack_from('<H', head, 0x60)[0] if len(head) >= 0x800 and head[:4] == b'daeh' else None
     play = {0: 'campaign', 1: 'multiplayer'}.get(kind)
-    return play, '%d %08x %08x' % (size, zlib.crc32(head), zlib.crc32(tail))
+    share = None
+    if len(head) >= 0x800:
+        share_size, share_chk = size, struct.unpack_from('<I', head, 0x64)[0]
+        if head[0x700:0x704] == b'drhs' and 1 <= struct.unpack_from('<I', head, 0x704)[0] <= 4:
+            share_size, share_chk = struct.unpack_from('<II', head, 0x730)
+        share = '%d %08x' % (share_size, share_chk)
+    return play, '%d %08x %08x' % (size, zlib.crc32(head), zlib.crc32(tail)), share
 
 
 def link_lines(folder):
@@ -441,7 +450,9 @@ def make_item(folder, group, base='', pack=None, pictures=None):
     the_map = map_file(folder)
     if the_map:
         item['map'] = the_map
-        play, item['identity'] = map_facts(os.path.join(folder, the_map))
+        play, item['identity'], share = map_facts(os.path.join(folder, the_map))
+        if share:
+            item['share'] = share
         if play:
             item['play'] = play
     item['link'] = link_lines(folder)

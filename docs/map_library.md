@@ -77,6 +77,10 @@ signature covers it through its SHA-256.
     picture: 7                its picture in the pictures file
     identity: 61710336 3a2b1c0d 99887766   its .map: size, CRC-32 of its first 64 KiB and of its last 64 KiB: a copy
                               that came another way (map sharing, by hand) is known by it
+    share: 14064640 f954bffa   its map sharing identity (the game's hmp_share.c): a converted map's standalone build's
+                              size and checksum (its shared reference, 0x730/0x734), else the .map's size and its
+                              header's checksum (0x64). A console joining a lobby on a map it hasn't asks the library
+                              for this first (v1.257), the host's copy only when the library hasn't it
     link: ce custom_maps\Ambry_CE 95333756 bf3530...   its .h1ulink's ce / mcc lines (as in the file, after "link:"),
                               one each: the PC game's map it plays as; the game finds a PC server's map by it
 
