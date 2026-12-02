@@ -7,7 +7,8 @@ name: Halo 1 Unlimited
 # - Online (the Xbox builds): the game and the Xbox layer compiled for the Xbox, as port/oxbox/build.sh compiles
 #   them for the online test builds. Not linked: the link needs a retail Halo XBE, which isn't (and mustn't be) here.
 # - Server (the dedicated server): the Linux build the server kit makes (configure.py --portable, ninja linux), and
-#   its --version.
+#   its --version; and the Windows build (tools/ci_build.py windows release: --portable, halo.exe and SDL3.dll),
+#   uploaded as the artifact "h1u-server-windows": what Halo Map Porter's "Train bots" runs (halo --train-map).
 on:
   push:
     branches: [Online, Server]
@@ -74,3 +75,42 @@ jobs:
 
       - name: Its version
         run: build/linux/halo --version || echo "(its --version did not run here; the build itself passed)"
+
+  server_windows:
+    if: github.ref_name == 'Server'
+    # (as OpenCE's own Windows job, .github/workflows/build.yml: the runner image has LLVM, Python and Visual Studio's
+    # x86 libraries and Windows SDK; ninja downloaded, checked against its pinned hash)
+    runs-on: windows-2025
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install ninja
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -OutFile ninja.zip https://github.com/ninja-build/ninja/releases/download/v1.12.1/ninja-win.zip
+          if ((Get-FileHash ninja.zip -Algorithm SHA256).Hash -ne "F550FEC705B6D6FF58F2DB3C374C2277A37691678D6ABA463ADCBB129108467A") { throw "ninja.zip: unexpected SHA-256" }
+          Expand-Archive ninja.zip -DestinationPath "$env:RUNNER_TEMP\tools"
+          Remove-Item ninja.zip
+          "$env:RUNNER_TEMP\tools" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+
+      - uses: actions/checkout@v4
+
+      # SDL's development package, which configure.py fetches
+      - uses: actions/cache@v4
+        with:
+          path: build/windows/third_party
+          key: h1u-windows-third-party-${{ hashFiles('tools/windows_build.py') }}
+
+      - name: Build the dedicated server for Windows (configure.py --portable --release, ninja windows)
+        run: python tools/ci_build.py windows release
+
+      - name: Its version
+        run: dist/halo-windows-release/halo.exe --version || echo "(its --version did not run here; the build itself passed)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: h1u-server-windows
+          path: dist/halo-windows-release
+          retention-days: 30
