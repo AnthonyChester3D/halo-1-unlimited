@@ -273,6 +273,22 @@ static long server_player_count(
 	return count;
 }
 
+/* the lobby's players, bots too: a server training bots (server.bot_training) plays games of bots alone */
+static long server_player_count_with_bots(
+	void)
+{
+	struct network_game *game = server_game();
+	long count = 0;
+	long index;
+
+	for (index = 0; game && index < MAXIMUM_SLOTS; index++)
+	{
+		if (network_player_is_valid(&game->players[index]))
+			count++;
+	}
+	return count;
+}
+
 /* the people in the lobby whose machines have the game's map (not still downloading it: map_share.c,
 map_share_xbox.c) */
 static long server_people_with_map(
@@ -2056,7 +2072,8 @@ static void server_lobby(
 	real seconds)
 {
 	struct network_game_server *network_server = global_network_game_server_get();
-	long players = server_player_count();
+	/* (a server training bots: its bots are its players, server.bot_training) */
+	long players = server_mode_bot_training() ? server_player_count_with_bots() : server_player_count();
 	long minimum = PIN(config_integer("server.min_players"), 1, 16);
 	boolean skip_teams = !strcmp(config_string("server.team_start"), "skip");
 	long countdown;
@@ -2133,7 +2150,7 @@ static void server_lobby(
 	is still downloading the map: a game started then had no one in it but the bots (the downloaders' players are
 	held until they have it), the bots left with nobody to play, the game ended, and the next map's download began */
 	countdown = network_game_server_port_countdown_milliseconds(network_server);
-	if (players < minimum || (players > 0 && !server_people_with_map()))
+	if (players < minimum || (players > 0 && !server_mode_bot_training() && !server_people_with_map()))
 	{
 		if (players >= minimum && !server.waiting_for_download)
 		{

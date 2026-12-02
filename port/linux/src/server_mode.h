@@ -31,6 +31,8 @@ enum
 
 /* whether this run is a dedicated server */
 int halo_server_mode(void);
+/* whether it trains bots (server.bot_training): bots play alone, a tick a frame with no wait between frames */
+int server_mode_bot_training(void);
 
 /* main()'s first (source/shell/shell_xbox.c): --version, --help, --keygen
 and --sign answered (and the process ended), and a dedicated server's

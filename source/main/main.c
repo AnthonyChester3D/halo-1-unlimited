@@ -2596,6 +2596,12 @@ static void main_update_time_unthrottled(
 		sees the game's time, and the game plays the same every time */
 		seconds_elapsed = 1.0f / TICKS_PER_SECOND;
 	}
+	else if (server_mode_bot_training())
+	{
+		/* port: a dedicated server training bots (server.bot_training): a tick a frame, and no wait between frames
+		(server_mode.c), so its bots play as fast as the processor goes */
+		seconds_elapsed = 1.0f / TICKS_PER_SECOND;
+	}
 	else
 	{
 		seconds_elapsed = PIN(seconds_elapsed, 0.0f, 1.0f);

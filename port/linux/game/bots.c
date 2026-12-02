@@ -8268,6 +8268,9 @@ static void bots_server_settings(
 		bots_globals.mode = count > 0 ? _bots_mode_custom : _bots_mode_off;
 		bots_globals.custom_count = (short)(count > NETWORK_BOT_MAXIMUM_COUNT ? NETWORK_BOT_MAXIMUM_COUNT : count);
 	}
+	/* (a server training bots has them whatever server.bots says: the map's suggested count if it says none) */
+	if (server_mode_bot_training() && bots_globals.mode == _bots_mode_off)
+		bots_globals.mode = _bots_mode_suggested;
 	if (difficulty && bots_setting_is(difficulty, "easy"))
 		bots_globals.difficulty = _bots_difficulty_easy;
 	else if (difficulty && (bots_setting_is(difficulty, "heroic") || bots_setting_is(difficulty, "hard")))
@@ -8332,7 +8335,12 @@ void bots_update(
 		return;
 	bots = network_game_server_bot_count(&people);
 	/* (the host's own player first: a lobby being set up has none yet) */
+#if !defined(HALO_XBOX_TARGET)
+	/* (a dedicated server training bots: games of bots alone, server.bot_training) */
+	if (!people && !server_mode_bot_training())
+#else
 	if (!people)
+#endif
 	{
 #if !defined(HALO_XBOX_TARGET)
 		/* (a dedicated server's bots leave with the last person: no game of bots alone) */

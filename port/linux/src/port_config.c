@@ -1008,6 +1008,13 @@ static const struct config_setting config_settings[] =
 		"In a team game, an odd number of players made even by one bot more\n"
 		"(on the smaller team), within server.max_players. It counts with\n"
 		"server.bots' bots, and works with server.bots off too." },
+	{ "server.bot_training", _config_boolean, "false", "HALO_SERVER_BOT_TRAINING", _environment_value,
+		_platform_server,
+		"A server that trains bots: they play its rotation alone (no person\n"
+		"needed, server.bots or the map's suggested count), a tick a frame with\n"
+		"no wait between frames, as fast as the processor goes. What they learn\n"
+		"goes to bots_<map>.txt in the server's storage folder. Not for people:\n"
+		"set server.public false and keep it off the internet." },
 	{ "server.host_scripts", _config_boolean, "false", "HALO_SERVER_HOST_SCRIPTS", _environment_value, _platform_server,
 		"Only the server runs the map's scripts in multiplayer, as in co-op, and\n"
 		"sends the players what they change (doors, elevators, objects, sounds,\n"

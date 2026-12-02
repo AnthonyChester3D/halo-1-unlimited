@@ -81,6 +81,19 @@ int halo_server_mode(void)
 	return server_mode.active;
 }
 
+/* whether the server trains bots (server.bot_training): read once */
+int server_mode_bot_training(void)
+{
+	static int checked, training;
+
+	if (!checked)
+	{
+		checked = 1;
+		training = halo_server_mode() && config_boolean("server.bot_training") != 0;
+	}
+	return training;
+}
+
 int halo_server_debug_echo(void)
 {
 	static int echo = -1;
@@ -456,7 +469,8 @@ void server_mode_pace_frame(void)
 	server_mode.deadline += period;
 	if (now > server_mode.deadline + SERVER_RESYNCHRONISE_NANOSECONDS)
 		server_mode.deadline = now;
-	else if (server_mode.deadline > now)
+	/* (a server training bots doesn't wait: a tick a frame, as fast as the processor goes, main.c) */
+	else if (server_mode.deadline > now && !server_mode_bot_training())
 		SDL_DelayPrecise(server_mode.deadline - now);
 	server_mode.frame_began = SDL_GetTicksNS();
 }
@@ -480,6 +494,11 @@ void server_mode_frame_times(double *longest, double *mean)
 #else
 
 int halo_server_mode(void)
+{
+	return 0;
+}
+
+int server_mode_bot_training(void)
 {
 	return 0;
 }

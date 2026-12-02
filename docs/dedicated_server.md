@@ -897,6 +897,20 @@ A format 4 map (the library's) needs `stocktags.shared` in the maps folder
 and its pack's `.shared` file beside its folder or in the folder above, as on
 an Xbox; without them it isn't loaded and the log names what's missing.
 
+## Training bots
+
+`server.bot_training = true` makes a server that teaches bots its maps: they
+play the rotation alone (`server.bots`, or the map's suggested count when it
+says off), a tick a frame with no wait between frames, so a game runs as fast
+as one processor core goes (15 bots on Blood Gulch: about 15 times real time).
+What they learn goes to `bots_<map>.txt` in the save folder's `t` folder
+(`paths.saves`; a folder map's named for its folder, `+CEX/Abyss`:
+`bots_CEX_Abyss.txt`), the same lines an Xbox's `bots_learned.txt` has, which
+Halo Map Porter can bake into a map's `bots.txt`. It's not for people: set
+`server.public = false` and keep it off the internet. Several can run on one
+machine, each with its own `network.address` (127.0.0.2, 127.0.0.3...), save
+folder and log folder.
+
 ## Gametype files
 
 A gametype file, `gametypes/<name>.toml` (the name `a`–`z`, `0`–`9`, `_`
