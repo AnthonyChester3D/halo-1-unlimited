@@ -433,7 +433,7 @@ static int own_xbe_read(unsigned long offset, void *buffer, unsigned long size)
 		if (!reported)
 		{
 			reported = 1;
-			platform_log("the XBE's own file: %s couldn't be opened; by the kernel's path %s: %s (status %08lx)",
+			platform_log("XBE file %s not opened; kernel path %s: %s (%08lx)",
 				oxbox_image_name, oxbox_image_path, ok ? "read" : "failed", (unsigned long)status);
 		}
 		return ok;

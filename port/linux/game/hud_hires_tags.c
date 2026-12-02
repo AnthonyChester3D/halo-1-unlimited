@@ -272,7 +272,7 @@ void hud_hires_tags_loaded(
 			hires_bitmap_count++;
 		}
 	}
-	platform_log("high-res hud: %ld of %ld bitmaps in this map, %ld for some of their sprites (%ld not in it)",
+	platform_log("hires hud: %ld/%ld bitmaps, %ld partly (%ld not in it)",
 		hires_bitmap_count + hires_sprite_bitmap_count, asset_count, hires_sprite_bitmap_count, missing);
 	/* (their PNGs decoded now, ahead of the HUD's first frame: not the main
 	menu's, which draws no HUD) */

@@ -1559,12 +1559,14 @@ boolean oxbox_menus_loaded(
 
 static void host_picture_stop(void);
 static void library_index_forget(void);
+static void confirm_forget(void);
 
 void oxbox_menus_unloaded(
 	void)
 {
 	host_picture_stop();
 	library_index_forget();
+	confirm_forget();
 	release(TRUE);
 }
 
@@ -2048,4 +2050,70 @@ int oxbox_menus_host_picture(void const *server, char const *map, long slot, int
 		return 0;
 	host_picture.fresh[slot] = 0;
 	return 3;
+}
+
+/* ---------- (v1.261) the update offer in one of Bungie's boxes
+
+Llama: the main menu's offer of a newer release in a Bungie box, not ours: ui.map's profile delete confirmation
+(ATTENTION, its text, B=CANCEL A=OK), its text box showing ours (ui_widget.c ui_widget_port_text_set). Its A and B
+call the profile delete's event functions (76 delete_player_profile_final, 78 cancel_profile_delete), which ask
+oxbox_confirm_answer first: while the box is ours, they answer the offer (oxbox_sdk.c oxbox_update_answer). */
+
+#define CONFIRM_WIDGET "ui\\shell\\error\\confirm_delete_profile_modal_fullscreen"
+
+void *ui_widget_load_by_name_or_tag(char const *name, long tag_index, void *parent, short local_player_index,
+	long topmost_tag, long parent_tag, short child_index);
+void *ui_widget_get_active_widget(short local_player_index);
+void ui_widget_port_text_set(void *text_box, wchar_t const *text);
+void oxbox_update_answer(int ok);
+
+static struct
+{
+	struct menu_widget_instance *widget;     /* (the box open for our question, NULL none) */
+	wchar_t text[160];
+} confirm;
+
+/* the offer's box opened at the main menu (oxbox_sdk.c oxbox_update_frame): TRUE when it's up */
+int oxbox_menus_update_dialog(long found_release, long installed_release, long found_build, long build)
+{
+	struct menu_widget_instance *top = (struct menu_widget_instance *)ui_widget_get_active_widget(0), *widget;
+	char text[160];
+	int k;
+
+	if (found_release > installed_release)
+		text_print(text, sizeof(text), "Halo 1 Unlimited Update Available\rDownload update?\rV%ld -> V%ld",
+			installed_release, found_release);
+	else
+		text_print(text, sizeof(text), "Halo 1 Unlimited Update Available\rDownload update?\rv1.%02ld -> v1.%02ld", build,
+			found_build);
+	for (k = 0; text[k] && k < (int)NUMBEROF(confirm.text) - 1; k++)
+		confirm.text[k] = (wchar_t)(unsigned char)text[k];
+	confirm.text[k] = 0;
+	widget = (struct menu_widget_instance *)ui_widget_load_by_name_or_tag(CONFIRM_WIDGET, NONE, NULL, NONE,
+		top ? top->definition_tag_index : NONE, NONE, NONE);
+	/* (its box, then the text box: confirm_delete_profile's first child) */
+	if (!widget || !widget->child || !widget->child->child)
+	{
+		platform_log("menus: no update box (%s): the offer in our own", CONFIRM_WIDGET);
+		return FALSE;
+	}
+	ui_widget_port_text_set(widget->child->child, confirm.text);
+	confirm.widget = widget;
+	platform_log("update: offered in Bungie's box");
+	return TRUE;
+}
+
+static void confirm_forget(void)
+{
+	confirm.widget = NULL;
+}
+
+/* A (ok 1) or B in a profile delete box: 1 when it's ours, the offer answered */
+int oxbox_menus_confirm_answer(void *widget, int ok)
+{
+	if (!confirm.widget || (struct menu_widget_instance *)widget != confirm.widget)
+		return 0;
+	confirm.widget = NULL;
+	oxbox_update_answer(ok);
+	return 1;
 }

@@ -541,7 +541,7 @@ static boolean showcase_load(
 	}
 	CloseHandle(file);
 	if (!why && showcase_file.full)
-		platform_log("showcase: %s's showcase.txt has more than %d shots or %d keys: its first %d shots", key,
+		platform_log("showcase: %s: over %d shots or %d keys: first %d used", key,
 			SHOWCASE_MAXIMUM_SHOTS, SHOWCASE_MAXIMUM_KEYS, (int)showcase_file.shot_count);
 	for (index = 0; !why && index < showcase_file.shot_count; index++)
 	{
@@ -1514,7 +1514,7 @@ static void showcase_frame_rate(
 	showcase.bots--;
 	showcase.drop_seconds = showcase.map_seconds;
 	bots_showcase(showcase.bots);
-	platform_log("showcase: %ld.%ld frames a second over %lu seconds (under %d): a bot drops out, %d left", fps10 / 10,
+	platform_log("showcase: %ld.%ld fps over %lu s (under %d): a bot out, %d left", fps10 / 10,
 		fps10 % 10, elapsed / 1000, oxbox_setting_showcase_min_fps, (int)showcase.bots);
 }
 
