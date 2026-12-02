@@ -476,6 +476,66 @@ leaf_index_ready:
 
 /* ---------- private code */
 
+#if defined(OXBOX_SURFACE_COUNT)
+/* lab (v1.261, Llama's maps with "portal issues"): how many structure triangles each pass would draw without the
+cap (the visible subclusters' surfaces, each once), against MAXIMUM_RENDERED_ENVIRONMENT_SURFACES: 'surfaces' lines */
+void platform_log(char const *format, ...);
+static unsigned long surface_lab_flags[MAXIMUM_SURFACES_PER_STRUCTURE / 32];
+static struct { unsigned long passes, over, wanted, wanted_most, drawn_most; } surface_lab;
+
+static void surface_count_lab(struct structure_bsp *structure)
+{
+	long rendered_cluster_index, wanted = 0;
+
+	csmemset(surface_lab_flags, 0, (structure->surfaces.count + 31) / 32 * 4);
+	for (rendered_cluster_index = 0; (short)rendered_cluster_index < render.rendered_cluster_count; rendered_cluster_index++)
+	{
+		struct rendered_cluster *rendered_cluster = rendered_cluster_get(rendered_cluster_index);
+		struct structure_visibility_cluster *cluster = TAG_BLOCK_GET_ELEMENT(&structure->clusters,
+			rendered_cluster->cluster_index, struct structure_visibility_cluster);
+		struct render_frustum *frustum = structures_use_pvs_for_vs || render.cluster_index == NONE ?
+			&render.frustum : &rendered_cluster->frustum;
+		long subcluster_index, k;
+
+		for (subcluster_index = 0; (short)subcluster_index < cluster->subclusters.count; subcluster_index++)
+		{
+			struct structure_visibility_subcluster *subcluster = TAG_BLOCK_GET_ELEMENT(&cluster->subclusters,
+				(short)subcluster_index, struct structure_visibility_subcluster);
+			long *surfaces;
+
+			if (!render_frustum_cube_visible(frustum, &subcluster->world_bounds, FALSE))
+				continue;
+			surfaces = TAG_BLOCK_GET_ELEMENT(&subcluster->surface_indices, 0, long);
+			for (k = 0; k < subcluster->surface_indices.count; k++)
+			{
+				unsigned long i = (unsigned long)surfaces[k];
+
+				if (i >= (unsigned long)structure->surfaces.count || (surface_lab_flags[i >> 5] >> (i & 31) & 1))
+					continue;
+				surface_lab_flags[i >> 5] |= 1ul << (i & 31);
+				wanted++;
+			}
+		}
+	}
+	surface_lab.passes++;
+	surface_lab.wanted += (unsigned long)wanted;
+	if ((unsigned long)wanted > surface_lab.wanted_most)
+		surface_lab.wanted_most = (unsigned long)wanted;
+	if ((unsigned long)render.environment_surface_count > surface_lab.drawn_most)
+		surface_lab.drawn_most = (unsigned long)render.environment_surface_count;
+	if (wanted > render.environment_surface_count)
+		surface_lab.over++;
+	if (surface_lab.passes >= 300)
+	{
+		platform_log("surfaces %lu passes: wanted %lu a pass (most %lu), drawn most %lu, over the cap in %lu; %ld surfaces, "
+			"%ld clusters (rendered %ld now)", surface_lab.passes, surface_lab.wanted / surface_lab.passes,
+			surface_lab.wanted_most, surface_lab.drawn_most, surface_lab.over, structure->surfaces.count,
+			structure->clusters.count, (long)render.rendered_cluster_count);
+		csmemset(&surface_lab, 0, sizeof(surface_lab));
+	}
+}
+#endif
+
 static void structure_visibility_traverse_subclusters(
 	struct structure_bsp *structure)
 {
@@ -2440,6 +2500,9 @@ void structure_visibility_compute(
 		struct structure_visibility_cluster)->subclusters.count)
 	{
 		structure_visibility_traverse_subclusters(structure);
+#if defined(OXBOX_SURFACE_COUNT)
+		surface_count_lab(structure);
+#endif
 	}
 	else
 	{
