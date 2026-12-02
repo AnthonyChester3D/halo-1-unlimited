@@ -59,7 +59,7 @@ into the next program's memory) */
 #define TITLE "Halo 1 Unlimited installer"
 /* the installer's version: a package carrying a higher one can update it (tools/mkpackage.py reads it from the mark) */
 #ifndef INSTALLER_VERSION
-#define INSTALLER_VERSION 83
+#define INSTALLER_VERSION 84
 #endif
 __attribute__((used)) static struct
 {
@@ -7113,7 +7113,7 @@ static void send_logs(struct halo *h, int ask)
 	struct download_report report = {library_step, library_progress, "Sending"};
 	char code[9], error[256], text[400];
 	unsigned long kilobytes;
-	int files, removed, left;
+	int files, removed, left, stuck;
 	if (ask && menu("Send your logs?", "Sends Halo 1 Unlimited's logs to its developers, so they can see what went wrong: what "
 		"the game and this installer did, the maps played and the profile names in them (internet addresses are hidden). "
 		"Nothing else on your Xbox is sent, and they're deleted after 30 days.", sure, 2, 0) != 0)
@@ -7123,7 +7123,7 @@ static void send_logs(struct halo *h, int ask)
 	screen_text(MENU_TOP, 1, COLOUR_GREY, "Packing the logs and sending them...");
 	screen_show();
 	if (logs_send(logs_url(), h ? h->path : NULL, LOG_PATH, package_ok ? package.build : 0, INSTALLER_VERSION, developer,
-		code, &files, &kilobytes, &removed, &left, &report, error))
+		code, &files, &kilobytes, &removed, &left, &stuck, &report, error))
 	{
 		text_print(text, sizeof(text), "logs: not sent: %s", error);
 		log_file(text);
@@ -7132,17 +7132,25 @@ static void send_logs(struct halo *h, int ask)
 		page("Your logs weren't sent", text);
 		return;
 	}
-	text_print(text, sizeof(text), "logs: sent, code %s (%d files, %lu KB; per-map perf logs sent and deleted %d, left %d)",
-		code, files, kilobytes, removed, left);
+	text_print(text, sizeof(text), "logs: sent, code %s (%d files, %lu KB; per-map perf logs sent and deleted %d, left %d, "
+		"can't be sent %d)", code, files, kilobytes, removed, left, stuck);
 	log_file(text);
 	/* (installer 74: no file count or size on the screen, Llama: they only raise questions; the log keeps them.
 	Installer 77, developer mode: what happened to perf\logs\) */
 	text_print(text, sizeof(text), "Your code is %.4s-%.4s\n\nTell the Halo 1 Unlimited developers this code, and they'll "
 		"find your logs with it.", code, code + 4);
-	if (developer && (removed || left))
-		text_print(text + strlen(text), sizeof(text) - strlen(text), left ?
-			"\n\n%d per-map perf logs were sent and deleted. %d more didn't fit: Send logs again for them." :
-			"\n\n%d per-map perf logs were sent and deleted.", removed, left);
+	if (developer && (removed || left || stuck))
+	{
+		text_print(text + strlen(text), sizeof(text) - strlen(text), "\n\n%d per-map perf logs were sent and deleted.",
+			removed);
+		if (left)
+			text_print(text + strlen(text), sizeof(text) - strlen(text), " %d more didn't fit: Send logs again for them.",
+				left);
+		/* (installer 84: these never go, however often it's sent: said so, not "again") */
+		if (stuck)
+			text_print(text + strlen(text), sizeof(text) - strlen(text), " %d can't be sent (unreadable, or too big): "
+				"they stay in perf\\logs.", stuck);
+	}
 	if (!ask)
 		text_print(text + strlen(text), sizeof(text) - strlen(text), "\n\nPress A to go back to the game.");
 	page("Your logs were sent", text);
