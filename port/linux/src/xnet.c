@@ -76,7 +76,13 @@ static struct
 	unsigned long local_address;
 	int broadcast_count;
 	unsigned long broadcast_targets[MAXIMUM_BROADCAST_TARGETS];
+	/* (a bot trainer's servers, halo --train-map (server_train.c): every port they listen on moved up by this, so
+	none meets a real server's on this computer: one listening on every address takes its port on all of them) */
+	int port_shift;
 } net_settings;
+
+u_short WSAAPI halo_ws_htons(u_short value);
+u_short WSAAPI halo_ws_ntohs(u_short value);
 
 /* a dotted quad of decimal numbers up to 255 filling [text, end), spaces
 around it allowed; the address in network byte order */
@@ -121,6 +127,14 @@ static void net_settings_read(void)
 
 	if (net_settings.read)
 		return;
+	text = getenv("HALO_TRAIN_PORT_SHIFT");
+	if (text && *text)
+	{
+		long shift = strtol(text, NULL, 10);
+
+		if (shift > 0 && shift < 40000)
+			net_settings.port_shift = (int)shift;
+	}
 	text = config_string("network.address");
 	if (text && *text)
 	{
@@ -195,6 +209,9 @@ static const struct sockaddr *outgoing_address(const struct sockaddr *address, i
 	{
 		memcpy(storage, address, sizeof(*storage));
 		storage->sin_addr.s_addr = local;
+		/* (a bot trainer's server talking to itself: its ports are moved up, halo_ws_bind) */
+		if (net_settings.port_shift && storage->sin_port)
+			storage->sin_port = halo_ws_htons((u_short)(halo_ws_ntohs(storage->sin_port) + net_settings.port_shift));
 		return (const struct sockaddr *)storage;
 	}
 	return address;
@@ -210,6 +227,10 @@ static void incoming_address(struct sockaddr *address, const int *address_length
 		((struct sockaddr_in *)address)->sin_addr.s_addr == local)
 	{
 		((struct sockaddr_in *)address)->sin_addr.s_addr = loopback_address();
+		/* (a bot trainer's server: the port it came from, as the game gave it, halo_ws_bind) */
+		if (net_settings.port_shift && halo_ws_ntohs(((struct sockaddr_in *)address)->sin_port) > net_settings.port_shift)
+			((struct sockaddr_in *)address)->sin_port = halo_ws_htons((u_short)(halo_ws_ntohs(
+				((struct sockaddr_in *)address)->sin_port) - net_settings.port_shift));
 	}
 }
 
@@ -399,6 +420,15 @@ int WSAAPI halo_ws_bind(SOCKET socket, const struct sockaddr *address, int addre
 	{
 		memcpy(&local, address, sizeof(local));
 		local.sin_addr.s_addr = override;
+		address = (const struct sockaddr *)&local;
+	}
+	net_settings_read();
+	if (net_settings.port_shift && address && address->sa_family == AF_INET && address_length >= (int)sizeof(local) &&
+		((const struct sockaddr_in *)address)->sin_port)
+	{
+		if (address != (const struct sockaddr *)&local)
+			memcpy(&local, address, sizeof(local));
+		local.sin_port = halo_ws_htons((u_short)(halo_ws_ntohs(local.sin_port) + net_settings.port_shift));
 		address = (const struct sockaddr *)&local;
 	}
 	result = posix_socket_bind((int)socket, address, address_length);
@@ -975,7 +1005,16 @@ int WSAAPI halo_ws_getsockopt(SOCKET socket, int level, int name, char *value, i
 
 int WSAAPI halo_ws_getsockname(SOCKET socket, struct sockaddr *address, int *address_length)
 {
-	return winsock_result(posix_socket_getsockname((int)socket, address, address_length));
+	int result = posix_socket_getsockname((int)socket, address, address_length);
+
+	/* (a bot trainer's server: the port as the game asked for it, halo_ws_bind) */
+	if (result >= 0 && net_settings.port_shift && address && address->sa_family == AF_INET &&
+		halo_ws_ntohs(((struct sockaddr_in *)address)->sin_port) > net_settings.port_shift)
+	{
+		((struct sockaddr_in *)address)->sin_port = halo_ws_htons((u_short)(halo_ws_ntohs(
+			((struct sockaddr_in *)address)->sin_port) - net_settings.port_shift));
+	}
+	return winsock_result(result);
 }
 
 int WSAAPI halo_ws_getpeername(SOCKET socket, struct sockaddr *address, int *address_length)

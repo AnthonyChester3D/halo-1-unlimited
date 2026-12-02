@@ -702,6 +702,10 @@ static int server_start(int index)
 	SDL_SetEnvironmentVariable(environment, "HALO_LOG_ROOT", server->folder, true);
 	SDL_SetEnvironmentVariable(environment, "HALO_NET_ONLINE", "false", true);
 	SDL_SetEnvironmentVariable(environment, "HALO_NET_ADDRESS", address, true);
+	/* (and its ports moved up, 10000-39999 from the process id: a real server on this computer listens on 5150 and 5152
+	on every address, which takes them on these too, xnet.c) */
+	SDL_snprintf(value, sizeof(value), "%lu", 10000 + (unsigned long)posix_process_id() % 30000);
+	SDL_SetEnvironmentVariable(environment, "HALO_TRAIN_PORT_SHIFT", value, true);
 	SDL_SetEnvironmentVariable(environment, "HALO_SERVER_PUBLIC", "false", true);
 	SDL_SetEnvironmentVariable(environment, "HALO_SERVER_MASTER_PUBLISH", "false", true);
 	SDL_SetEnvironmentVariable(environment, "HALO_SERVER_AUTO_UPDATE", "off", true);
@@ -1127,7 +1131,7 @@ int server_train_main(int first_argument)
 					stopping = 1;
 				}
 			}
-			if (now >= deadline)
+			if (now >= deadline && !stopping)
 				stopping = 1;
 		}
 	}

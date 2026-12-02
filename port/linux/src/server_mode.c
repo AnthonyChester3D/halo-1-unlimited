@@ -465,6 +465,9 @@ void server_mode_pace_frame(void)
 		{
 			alive = SDL_getenv("HALO_TRAIN_ALIVE");
 			looked = 1;
+			/* (a training server gives way to everything else on the computer: a real server there, its players, the
+			person using it) */
+			SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_LOW);
 		}
 		if (alive && *alive && now >= next_look)
 		{
