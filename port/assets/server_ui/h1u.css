@@ -24,10 +24,12 @@ option.h1u-unsupported { color: var(--soft); }
 .h1u-chips { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; }
 .h1u-chip { display: inline-flex; align-items: center; gap: 4px; }
 .h1u-chip.h1u-file { font-weight: 600; }
-.h1u-pool-scroll { overflow-x: auto; margin: 8px 0; }
+/* (the grid scrolls inside its own box, at most the window's height, so its header row stays pinned like a
+   spreadsheet's: sticky needs the box that scrolls both ways; the page's scroll can't pin it past overflow-x) */
+.h1u-pool-scroll { overflow: auto; max-height: calc(100vh - 140px); margin: 8px 0; }
 .h1u-pool { border-collapse: collapse; width: 100%; }
 .h1u-pool th, .h1u-pool td { padding: 4px 8px; border-bottom: 1px solid var(--edge-dim); text-align: left; white-space: nowrap; }
-.h1u-pool th { position: sticky; top: 0; background: var(--navy-deep); font-size: 13px; }
+.h1u-pool th { position: sticky; top: 0; z-index: 1; background: var(--navy-deep); font-size: 13px; box-shadow: inset 0 -1px 0 var(--edge-dim); }
 .h1u-pool td.h1u-tick { text-align: center; }
 .h1u-pool td.h1u-no { opacity: 0.35; }
 .h1u-pool td.h1u-bad { outline: 2px solid var(--bad, #e05a5a); outline-offset: -3px; }
