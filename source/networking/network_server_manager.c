@@ -5750,11 +5750,34 @@ static boolean network_game_server_setup_game_from_playlist(
 	struct network_game_server *server)
 {
 	boolean success = FALSE;
+	boolean staged;
+#if defined(HALO_XBOX_TARGET)
+	struct game_variant previous_variant;
+	char previous_map[sizeof(server->game.map.name)];
+#endif
 
 	match_assert(NETWORK_SERVER_MANAGER_FILE, 0x961, server);
 
 	network_event("setting up a net game");
-	if (game_engine_get_current_stage(&server->game.variant, server->game.map.name))
+#if defined(HALO_XBOX_TARGET)
+	/* oxbox (v1.258): after a multiplayer round, the next is set up on the round's map and gametype. H1U's lobbies set
+	the game's map and variant straight (network_game_server_change_map_name/_change_game_variant), never the stage
+	(game_engine_playlist_next), so the stage gave the next round Halo's default map (carousel) and an empty variant
+	(game engine none), which v1.250 took for co-op's: the host went to the lobby, not the map list, and the next game
+	started with no gametype (Llama, 2026-12-02). A co-op round (no game engine) or the first setup
+	takes the stage's, as before */
+	csmemcpy(&previous_variant, &server->game.variant, sizeof(previous_variant));
+	csmemcpy(previous_map, server->game.map.name, sizeof(previous_map));
+	staged = game_engine_get_current_stage(&server->game.variant, server->game.map.name);
+	if (staged && previous_variant.game_engine_index && previous_map[0])
+	{
+		csmemcpy(&server->game.variant, &previous_variant, sizeof(server->game.variant));
+		csmemcpy(server->game.map.name, previous_map, sizeof(server->game.map.name));
+	}
+#else
+	staged = game_engine_get_current_stage(&server->game.variant, server->game.map.name);
+#endif
+	if (staged)
 	{
 		wchar_t machine_name[MAXIMUM_MACHINE_NAME_LENGTH] = L"<unknown>";
 
