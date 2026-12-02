@@ -698,6 +698,9 @@ PC game's map is one the library has a port of, what its row says, and A on it (
 int (*oxbox_library_listed)(char const *map);
 int (*oxbox_library_join)(char const *map, unsigned char const *identifier);
 int (*oxbox_library_row)(unsigned char const *identifier, char const *map, unsigned short *name, int size);
+/* (v1.260) the library's picture of a listed game's map (a PC game's, or a folder map's "+pack/folder"): its number in
+the pictures file (d:\updater\library_pictures.bin, checked against the list), -1 none; *changed: a new file */
+int (*oxbox_library_picture)(char const *map, int *changed);
 
 /* (for oxbox_library.c: the hash, kind and "a link here" of hmp_links.c's own) */
 unsigned long hmp_links_hash(char const *name, int kind) { return link_match_hash(name, (short)kind); }

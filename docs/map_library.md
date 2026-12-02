@@ -61,6 +61,12 @@ The pictures file: `"OXLP"`, u32 1, u32 count, then count pictures of 16384 byte
 Map Porter makes it (256 x 128 DXT1, Halo's own level-select picture); an item's `picture:` is its index. The catalog's
 signature covers it through its SHA-256.
 
+The installer keeps it as `<install>\updater\library_pictures.bin`. The game (v1.260) uses the same copy: in ONLINE
+PLAY, a listed game's map the console hasn't shows the library's picture of it in the games list's panel, found by the
+map's library folder (`+Library/<item>`, `+<pack>/<item>`, else the folder's name alone) or, for a PC game, by the
+map's `link:` lines. When the copy isn't the catalog's file (size and SHA-256), the game gets it after the masters'
+lists, on their thread, so a player who never opened the installer's library sees the pictures too.
+
 **A map** (no `kind:`). Besides format 1's fields (`name`, `group`, `about`, `version`, `file`, `size`, `unpacked`,
 `files`, `sha256`; `group` only tells two versions of a standalone map apart):
 
