@@ -59,6 +59,7 @@ enum
 	TRAIN_MERGE_MS = 30000,
 	TRAIN_LOOK_MS = 2000,
 	TRAIN_QUICK_STOP_MS = 20000,           /* a server that stops this soon after starting: the map didn't load */
+	TRAIN_NOTHING_MS = 120000,             /* no training counted after this long: the servers aren't playing */
 	TRAIN_QUICK_STOPS = 3,
 	TRAIN_HISTORY = 512,
 };
@@ -785,13 +786,13 @@ static void servers_stop(void)
 	}
 }
 
-/* the reason a server gave for stopping (its log's "cannot be played" line, else its last error line): printed as
-"train: why: ..." */
+/* the reason a server gave for stopping or not playing (its log's "cannot be played" line, else its last error line,
+else its last warning): printed as "train: why: ..." */
 static void print_why(char const *folder)
 {
 	char path[1300];
 	size_t size = 0;
-	char *text, *line, *best = NULL, *last_error = NULL;
+	char *text, *line, *best = NULL, *last_error = NULL, *last_warning = NULL;
 
 	join(path, sizeof(path), folder, "out.log");
 	text = (char *)SDL_LoadFile(path, &size);
@@ -809,15 +810,36 @@ static void print_why(char const *folder)
 				best = line;
 			last_error = line;
 		}
+		else if (strstr(line, " WARN ") && strlen(line) > 40)
+			last_warning = line;
 		line = end ? end + 1 : NULL;
 	}
-	if (best || last_error)
+	if (best || last_error || last_warning)
 	{
-		char const *why = best ? best : last_error, *fatal = strstr(why, "fatal: ");
+		char const *why = best ? best : last_error ? last_error : last_warning, *fatal = strstr(why, "fatal: ");
 
 		fprintf(stdout, "train: why: %s\n", fatal ? fatal + 7 : why);
 	}
 	SDL_free(text);
+}
+
+/* no server's learned file counts any training: an error, with the first server's reason */
+static int fail_nothing_learned(void)
+{
+	char text[1500];
+	int result;
+
+	SDL_snprintf(text, sizeof(text), "the servers learned nothing: they aren't playing the map; see %s%cout.log (the work "
+		"folder is kept)", train.servers[0].folder,
+#if defined(_WIN32)
+		'\\'
+#else
+		'/'
+#endif
+	);
+	result = fail(text);
+	print_why(train.servers[0].folder);
+	return result;
 }
 
 /* ---------- the run */
@@ -1092,7 +1114,14 @@ int server_train_main(int first_argument)
 				fprintf(stdout, "train: elapsed=%lu servers=%d bot_seconds=%ld nodes=%d links=%ld links_last_bot_hour=%ld\n",
 					(unsigned long)((now - started) / 1000), train.server_count, seconds, model.node_count, links,
 					links_last_bot_hour(seconds, links));
-				if (learning_stopped(seconds, links))
+				/* (servers that play learn within a minute: none counted after two = they aren't playing, and the
+				work folder is kept for their logs) */
+				if (!seconds && now - started >= TRAIN_NOTHING_MS)
+				{
+					result = fail_nothing_learned();
+					stopping = 2;
+				}
+				else if (learning_stopped(seconds, links))
 				{
 					fprintf(stdout, "train: the map has stopped learning\n");
 					stopping = 1;
@@ -1103,6 +1132,11 @@ int server_train_main(int first_argument)
 		}
 	}
 	servers_stop();
+	if (stopping == 1 && !seconds && merge(&model, &seconds, &games, &facts) && !seconds)
+	{
+		result = fail_nothing_learned();
+		stopping = 2;
+	}
 	if (stopping == 1)
 	{
 		if (!merge(&model, &seconds, &games, &facts))
