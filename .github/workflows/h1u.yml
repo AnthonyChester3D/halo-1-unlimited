@@ -9,9 +9,12 @@ name: Halo 1 Unlimited
 # - Server (the dedicated server): the Linux build the server kit makes (configure.py --portable, ninja linux), and
 #   its --version; and the Windows build (tools/ci_build.py windows release: --portable, halo.exe and SDL3.dll),
 #   uploaded as the artifact "h1u-server-windows": what Halo Map Porter's "Train bots" runs (halo --train-map).
+# (Llama, 2026-12-02: no emails about these builds. GitHub emails a run's failures by default, so every job carries
+# continue-on-error: a run never ends "failed", whatever its jobs did (each job's own result still shows on its page);
+# and pushes to Online start none: its check runs only when asked, workflow_dispatch)
 on:
   push:
-    branches: [Online, Server]
+    branches: [Server]
     paths-ignore:
       - "**.md"
       - "**.txt"
@@ -27,6 +30,7 @@ permissions:
 jobs:
   xbox:
     if: github.ref_name == 'Online'
+    continue-on-error: true
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -50,6 +54,7 @@ jobs:
 
   server:
     if: github.ref_name == 'Server'
+    continue-on-error: true
     # (Arch Linux, as OpenCE's own Linux build: a current clang and lld, and what the portable build's SDL needs)
     runs-on: ubuntu-24.04
     container: archlinux:latest
@@ -78,6 +83,7 @@ jobs:
 
   server_windows:
     if: github.ref_name == 'Server'
+    continue-on-error: true
     # (as OpenCE's own Windows job, .github/workflows/build.yml: the runner image has LLVM, Python and Visual Studio's
     # x86 libraries and Windows SDK; ninja downloaded, checked against its pinned hash)
     runs-on: windows-2025
