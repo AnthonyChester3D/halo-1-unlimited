@@ -90,6 +90,10 @@ Lines go to the log ("hmp: ..."). Custom Edition maps go to PCs by OpenCE's own 
 #define REP_UNAVAILABLE 2
 #define REP_SHARED 3                         /* the map draws on shared files: named in the reply, nothing sent yet */
 #define WHY_NOT_HOSTED 1                     /* REP_UNAVAILABLE's reason (in .streams): not the map hosted now */
+#define LIBRARY_FLAG 0x200                   /* the request's flags (H1U v1.257): the Xbox gets the map from the map library:
+                                                held as one downloading while it says so (every few seconds) */
+#define REP_LIBRARY 4                        /* ...the answer: held, nothing sent */
+#define LIBRARY_HOLD_MS 15000                /* held this long after its last word */
 #define NAME_LEN 44
 #define MAX_FILES 5                          /* the .map, info .txt, preview.bin, series.bin, showcase.txt */
 #define CHUNK 16384                          /* a block; each is followed by its CRC32 */
@@ -212,6 +216,7 @@ static struct
 	unsigned int crc_table[256];
 	unsigned long machine_seen[16];
 	byte machine_active[16];
+	unsigned long machine_library[16];       /* when each machine last said the library is getting it the map (0 none) */
 } share = { INVALID_SOCKET };
 
 /* ---------- helpers */
@@ -1128,6 +1133,8 @@ static boolean host_in_game(void)
 	return server && network_game_server_playing(server);
 }
 
+static int machine_by_address(unsigned long address);
+
 /* a request from a pending connection: a slot taken, and the reply on its way */
 static void slot_request(struct share_slot *slot, struct share_pending *pending, unsigned long now)
 {
@@ -1175,6 +1182,7 @@ static void slot_request(struct share_slot *slot, struct share_pending *pending,
 	else
 	{
 		struct folder_map const *map = &folder_maps.maps[map_index];
+		int who = slot->machine != NONE ? slot->machine : (int)machine_by_address(slot->address);
 
 		size = head.size;
 		checksum = head.checksum;
@@ -1213,7 +1221,21 @@ static void slot_request(struct share_slot *slot, struct share_pending *pending,
 			}
 		}
 		snprintf(slot->key, sizeof(slot->key), "%s", map->key);
-		if (request->shared[0])
+		if (who >= 0 && who < 16 && !(request->flags & LIBRARY_FLAG))
+			share.machine_library[who] = 0;          /* (asking here now: done with the library) */
+		if ((request->flags & LIBRARY_FLAG) && !(request->have_size == size && request->have_chk == checksum))
+		{
+			/* (the map library gets the Xbox the map: held as one downloading, nothing sent) */
+			reply.status = REP_LIBRARY;
+			if (who >= 0 && who < 16)
+			{
+				if (!share.machine_library[who])
+					share_log("host: player %d (machine #%d) gets %s from the map library: held till it has it", index, who,
+						request->key);
+				share.machine_library[who] = now ? now : 1;   /* (not now | 1: a millisecond ahead, it read as long ago) */
+			}
+		}
+		else if (request->shared[0])
 		{
 			/* (the pack's shared file: only the one the map names, never stock.shared, which every Xbox builds its own of) */
 			unsigned long file_size = 0;
@@ -1318,13 +1340,15 @@ static void slot_request(struct share_slot *slot, struct share_pending *pending,
 			reply.start = (unsigned int)start;
 			slot->total = total - start;
 			slot->cursor_offset = count == 1 ? start : 0;
-			slot->want = request->flags >= MAXS ? MAXS : request->flags ? (int)request->flags : 1;
+			slot->want = (request->flags & 0xFF) >= MAXS ? MAXS : (request->flags & 0xFF) ? (int)(request->flags & 0xFF) : 1;
 			slot->token = (now ^ (slot->address * 2654435761UL) ^ ((unsigned long)index << 24) ^ 0x5eed) & 0xFFFFFFFFUL;
 			reply.streams = (unsigned int)slot->want;
 			reply.token = (unsigned int)slot->token;
 		}
 	}
-	if (reply.status == REP_SAME)
+	if (reply.status == REP_LIBRARY)
+		;
+	else if (reply.status == REP_SAME)
 		share_log("host: player %d asked for %s: has the same build", index, request->key);
 	else if (reply.status == REP_SHARED)
 	{
@@ -1559,6 +1583,23 @@ static void machines_update(unsigned long now)
 		{
 			share.machine_active[slot->machine] = 1;
 			share.machine_seen[slot->machine] = now | 1;
+		}
+	}
+	/* (the map library getting it the map: as one downloading, while it keeps saying so) */
+	for (machine = 0; machine < 16; machine++)
+	{
+		if (!share.machine_library[machine])
+			continue;
+		if (now - share.machine_library[machine] < LIBRARY_HOLD_MS)
+		{
+			share.machine_active[machine] = 1;
+			share.machine_seen[machine] = now | 1;
+		}
+		else
+		{
+			share_log("host: machine #%d's map library hold ended (%lu ms since it said so)", machine,
+				now - share.machine_library[machine]);
+			share.machine_library[machine] = 0;
 		}
 	}
 }
