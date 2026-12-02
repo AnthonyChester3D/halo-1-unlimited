@@ -1502,6 +1502,13 @@ static wchar_t const *ui_widget_port_error_pending_text = NULL;
 static wchar_t const *ui_widget_port_error_text = NULL;
 static struct widget_instance *ui_widget_port_error_text_box = NULL;
 
+/* port (v1.261): a Bungie box OXMENU opened (oxbox_menus.c's update offer) shows the port's text in its text box */
+void ui_widget_port_text_set(struct widget_instance *text_box, wchar_t const *text)
+{
+	ui_widget_port_error_text_box = text_box;
+	ui_widget_port_error_text = text;
+}
+
 static struct ui_widget_bss_prefix ui_widget_globals_storage;
 
 #define string_data ui_widget_globals_storage.string_data

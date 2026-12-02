@@ -2081,6 +2081,12 @@ static boolean cancel_profile_delete(
 	struct event_record *event,
 	boolean *widget_deleted)
 {
+#if defined(HALO_XBOX_TARGET)
+	extern int oxbox_confirm_answer(void *widget, int ok);
+
+	if (oxbox_confirm_answer(widget, 0))     /* (oxbox, v1.261: B in OXMENU's box) */
+		return TRUE;
+#endif
 	event_handler_functions.profile_index = NONE;
 	return TRUE;
 }
@@ -2538,6 +2544,13 @@ static boolean delete_player_profile_final(
 	boolean result = FALSE;
 	long profile_index = event_handler_functions.profile_index;
 
+#if defined(HALO_XBOX_TARGET)
+	/* oxbox (v1.261): A in the profile delete's box OXMENU opened for its own question (oxbox_sdk.c) */
+	extern int oxbox_confirm_answer(void *widget, int ok);
+
+	if (oxbox_confirm_answer(widget, 1))
+		return TRUE;
+#endif
 	if (!(profile_index & 0x40000000))
 	{
 		if ((profile_index & 0xF) == 0)

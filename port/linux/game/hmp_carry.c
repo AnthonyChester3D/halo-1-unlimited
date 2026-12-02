@@ -438,7 +438,7 @@ boolean hmp_carry_spawned(long player_index, short local_player_index, long unit
 		player_control_set_desired_weapon(unit_index, hand_slot);
 		unit_get(unit_index)->unit.desired_weapon_index = hand_slot;
 	}
-	platform_log("hmp carry: player (console %d, controller %d) given what was carried (%d weapons%s%s)",
+	platform_log("hmp carry: console %d controller %d given %d weapons%s%s",
 		(int)machine_index, (int)controller_index, (int)p.weapon_count, p.vehicle[0] ? ", in " : "", p.vehicle);
 	/* (every record given: the memory back; a later vehicle share has nobody left to share it) */
 	if (!left)

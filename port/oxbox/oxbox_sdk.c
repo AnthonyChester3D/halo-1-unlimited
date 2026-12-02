@@ -821,13 +821,13 @@ static DWORD WINAPI boot_watch_thread(void *unused)
 		{
 			char const *detail = oxbox_boot_detail;
 
-			platform_log("boot watch: %lu s in, no frame drawn yet (the log writer still %lu s); last step: %s%s%.64s",
+			platform_log("boot watch: %lu s, no frame yet (log writer %lu s); step: %s%s%.64s",
 				seconds, writer_still, oxbox_boot_step, detail ? ": " : "", detail ? detail : "");
 			oxbox_log_flush();
 		}
 		if (main_still == 4 || main_still == 15 || writer_still == 4 || writer_still == 15)
 		{
-			platform_log("boot watch: %lu s in, the loop still %lu s, the log writer %lu s; last step: %s; movie %s, "
+			platform_log("boot watch: %lu s, loop %lu s, log writer %lu s; step: %s; movie %s, "
 				"loading screen %s; %lu KB free", seconds, main_still, writer_still, oxbox_boot_step,
 				bink_playback_in_progress() ? "yes" : "no", progress_bar_is_active() ? "yes" : "no", free_kb());
 			oxbox_log_flush();
@@ -988,6 +988,7 @@ static struct
 	int forced;                        /* (asked for now: the main menu's OPTIONS' CHECK FOR UPDATES) */
 	int status;                        /* (that look's answer on the main menu: oxbox_update_status) */
 	unsigned long status_at;
+	int dialog;                        /* (v1.261: the offer in Bungie's box, OXMENU's: 1 open, 2 couldn't: our own box) */
 } oxbox_update;
 
 /* what a look asked for now says on the main menu (no newer release found is said; one found is offered) */
@@ -1249,11 +1250,21 @@ static void oxbox_masters_frame(int menus)
 }
 #endif
 
+int oxbox_menus_update_dialog(long found_release, long installed_release, long found_build, long build);
+boolean main_menu_screen_is_active(void);
+
 void oxbox_update_frame(int menus)
 {
 #if defined(OXBOX_NET_P2P) && defined(OXBOX_CROSSPLAY)
 	oxbox_masters_frame(menus);
 #endif
+	/* (v1.261, Llama: the offer in one of Bungie's boxes, ATTENTION with B=CANCEL A=OK: once, at the main menu) */
+	if (oxbox_update.offer && !oxbox_update.dismissed && !oxbox_update.updater_missing && !oxbox_update.dialog && menus &&
+		oxbox_menus_section && main_menu_screen_is_active())
+	{
+		oxbox_update.dialog = oxbox_menus_update_dialog(oxbox_update_found_release, oxbox_update.installed_release,
+			oxbox_update_found_build, OXBOX_BUILD_NUMBER) ? 1 : 2;
+	}
 #if defined(OXBOX_NET_P2P)
 	int oxbox_update_check_start(char const *url);
 	int oxbox_update_check_running(void);
@@ -1473,14 +1484,16 @@ int oxbox_update_prompt_lines(wchar_t lines[5][100])
 			"B: hide (a newer release is still offered)" : "B: OK");
 		goto widen;
 	}
+	if (oxbox_update.dialog == 1 || (!oxbox_update.dialog && !oxbox_update.updater_missing))
+		return 0;                      /* (Bungie's box has it: v1.261) */
 	if (oxbox_update_found_release == oxbox_update.installed_release)
-		halo_linux_snprintf(text[count++], 100, "Halo 1 Unlimited v1.%02ld is available (you have v1.%02d).",
-			oxbox_update_found_build, OXBOX_BUILD_NUMBER);
+		halo_linux_snprintf(text[count++], 100, "Halo 1 Unlimited update available: v1.%02d -> v1.%02ld",
+			OXBOX_BUILD_NUMBER, oxbox_update_found_build);
 	else
-		halo_linux_snprintf(text[count++], 100, "Halo 1 Unlimited release %ld is available (you have release %ld).",
-			oxbox_update_found_release, oxbox_update.installed_release);
+		halo_linux_snprintf(text[count++], 100, "Halo 1 Unlimited update available: V%ld -> V%ld",
+			oxbox_update.installed_release, oxbox_update_found_release);
 	if (oxbox_update_found_network > oxbox_update.installed_network && oxbox_update.installed_network)
-		halo_linux_snprintf(text[count++], 100, "Online games need it: yours can't join them until it's updated.");
+		halo_linux_snprintf(text[count++], 100, "Online games need it.");
 	text[count++][0] = 0;
 	if (oxbox_update.updater_missing)
 	{
@@ -1489,8 +1502,8 @@ int oxbox_update_prompt_lines(wchar_t lines[5][100])
 	}
 	else
 	{
-		halo_linux_snprintf(text[count++], 100, "A: update now (the updater starts, then the game again)");
-		halo_linux_snprintf(text[count++], 100, "B: later");
+		halo_linux_snprintf(text[count++], 100, "A: download update");
+		halo_linux_snprintf(text[count++], 100, "B: cancel");
 	}
 widen:
 	for (line = 0; line < count; line++)
@@ -1512,6 +1525,8 @@ int oxbox_update_prompt_showing(void)
 
 /* a button pressed (or held) while the offer may be on the screen: 1 when it's the offer's (the menu doesn't get
 it); a is 1 for A, b 1 for B, pressed 1 for a press (not a hold) */
+void oxbox_update_answer(int ok);
+
 int oxbox_update_prompt_button(int a, int b, int pressed)
 {
 	unsigned long now = GetTickCount();
@@ -1533,12 +1548,22 @@ int oxbox_update_prompt_button(int a, int b, int pressed)
 	if (!pressed)
 		return 1;
 	if (b)
+		oxbox_update_answer(0);
+	else if (a)
+		oxbox_update_answer(1);
+	return 1;
+}
+
+/* (v1.261) the offer answered: B (0) later, A (1) the updater started; Bungie's box's (oxbox_confirm_answer) or ours */
+void oxbox_update_answer(int ok)
+{
+	if (!ok)
 	{
 		oxbox_update.dismissed = 1;
-		oxbox_update.closed = now;
+		oxbox_update.closed = GetTickCount();
 		platform_log("update: later (asked again next boot)");
 	}
-	else if (a && !oxbox_update.updater_missing)
+	else if (!oxbox_update.updater_missing)
 	{
 		HANDLE note = CreateFileA(OXBOX_UPDATER_NOTE, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
 		char text[96];
@@ -1552,7 +1577,7 @@ int oxbox_update_prompt_button(int a, int b, int pressed)
 				CloseHandle(note);
 			platform_log("update: couldn't write %s: not started", OXBOX_UPDATER_NOTE);
 			oxbox_update.updater_missing = 1;
-			return 1;
+			return;
 		}
 		CloseHandle(note);
 		platform_log("update: starting the updater");
@@ -1562,7 +1587,14 @@ int oxbox_update_prompt_button(int a, int b, int pressed)
 		DeleteFileA(OXBOX_UPDATER_NOTE);
 		oxbox_update.updater_missing = 1;
 	}
-	return 1;
+}
+
+/* (v1.261) A (ok 1) or B in a Bungie box: 1 when it's OXMENU's (its question answered), 0 Bungie's own */
+int oxbox_menus_confirm_answer(void *widget, int ok);
+
+int oxbox_confirm_answer(void *widget, int ok)
+{
+	return oxbox_menus_section ? oxbox_menus_confirm_answer(widget, ok) : 0;
 }
 
 /* ---------- the video mode: 480p when the dashboard allows it
