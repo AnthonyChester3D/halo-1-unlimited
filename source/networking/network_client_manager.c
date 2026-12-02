@@ -390,6 +390,7 @@ symbols in this file:
 #include "networking/network_game_protocol.h"
 #include "networking/network_messages.h"
 #include "networking/network_server_manager.h"
+#include "objects/objects.h"
 #include "text/unicode.h"
 #include "map_share.h" /* port: port/linux/game/map_share.c */
 #include "custom_edition_cache.h" /* port: port/linux/game/custom_edition_cache.c */
@@ -1818,6 +1819,10 @@ boolean network_game_client_game_has_started(
 
 	client->seconds_to_game_start = NONE;
 	network_connection_keep_alive(client->connection);
+	/* port (v1.259): the last level's win, said: the next is saved when the host says it again. The host clears its
+	own word once every machine has loaded, but sends no settings once a game has started, so this copy kept it,
+	and a client saved only the first level it saw won (Llama's co-op: a10 or a30, none after) */
+	SET_FLAG(client->game.cooperative_flags, _network_game_cooperative_won_bit, FALSE);
 
 #if defined(HALO_XBOX_TARGET)
 	/* oxbox: a folder map this Xbox hasn't got, or is still downloading the host's build of (it joined as the game
@@ -2230,6 +2235,111 @@ boolean network_game_client_add_player_to_game(
 	}
 
 	return success;
+}
+
+/* port (v1.259): a network co-op host's revert (main.c main_coop_host_revert) put back the player datums of its last
+checkpoint, and every machine's players live in the host's game state: a player whose console had left since stood
+in the game again, as if away (Llama's co-op: two who had left came back), and one who had joined since had none.
+Each datum is matched with the game's players by console and controller (not by slot: the host's own can be at
+another, lab v1.259): one that no player in the game is is out of the game at once, its unit gone with no body; a
+player in the game with no datum is added again as a player joining the game in progress is (no unit: co-op spawns
+it beside the others) */
+static boolean network_game_client_player_datum_live(
+	struct network_player const *player)
+{
+	struct data_iterator iterator;
+	struct player_datum *datum;
+
+	data_iterator_new(&iterator, player_data);
+	while ((datum = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		if (!datum->quit_out_of_game && datum->network_player_data.machine_index == player->machine_index &&
+			datum->network_player_data.controller_index == player->controller_index)
+		{
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+void network_game_client_port_players_reverted(
+	void)
+{
+	struct network_game_client *client = global_network_game_client_get();
+	struct data_iterator iterator;
+	struct player_datum *datum;
+	long slot;
+
+	if (!client || !global_network_game_server_get() || !player_data || !player_data->valid ||
+		!client->game.local_data.game_objects_loaded)
+	{
+		return;
+	}
+	data_iterator_new(&iterator, player_data);
+	while ((datum = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		long player_index = iterator.datum_index;
+		short local_player_index = datum->local_player_index;
+
+		if (datum->quit_out_of_game)
+			continue;
+		for (slot = 0; slot < MAXIMUM_NUMBER_OF_PLAYERS; slot++)
+		{
+			struct network_player const *player = &client->game.players[slot];
+
+			if (network_player_is_present(player) &&
+				player->machine_index == datum->network_player_data.machine_index &&
+				player->controller_index == datum->network_player_data.controller_index)
+			{
+				break;
+			}
+		}
+		if (slot < MAXIMUM_NUMBER_OF_PLAYERS)
+			continue;
+		error(_error_silent, "co-op: revert: player %d (machine %d) left since the checkpoint: out of the game",
+			(int)DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index), (int)datum->network_player_data.machine_index);
+		datum->quit_out_of_game = TRUE;
+		datum->quit_out_of_game_time = game_time_get();
+		machine_remove_player(player_index);
+		if (local_player_index != NONE && local_player_get_player_index(local_player_index) == player_index)
+		{
+			local_player_set_player_index(local_player_index, NONE);
+			player_control_new_unit(local_player_index, NONE);
+		}
+		/* (players.c players_handle_deleted_object: the player's unit NONE) */
+		if (datum->unit_index != NONE && object_try_and_get(datum->unit_index))
+			object_delete(datum->unit_index);
+		datum->unit_index = NONE;
+	}
+	for (slot = 0; slot < MAXIMUM_NUMBER_OF_PLAYERS; slot++)
+	{
+		struct network_player *player = &client->game.players[slot];
+		long player_index;
+
+		if (!network_player_is_present(player) || network_game_client_player_datum_live(player))
+			continue;
+		/* (the slot's entries in the machines' lists name the datum the revert took) */
+		if (VALID_INDEX(player->player_list_index, player_data->maximum_count))
+			machine_remove_player(player->player_list_index);
+		if (!network_game_spawn_player(player))
+		{
+			error(_error_silent, "co-op: revert: a player of machine %d couldn't be added again",
+				(int)player->machine_index);
+			continue;
+		}
+		player_index = unstrip_player_index(player->player_list_index);
+		{
+			extern void game_engine_player_added(long player_index);
+
+			game_engine_player_added(player_index);
+		}
+		if (player->machine_index == client->machine_index && !network_player_is_bot(player))
+			local_player_set_player_index(player->controller_index, player_index);
+		update_client_add_player(player_index);
+		update_server_add_player(player_index);
+		error(_error_silent, "co-op: revert: player %d (machine %d) joined since the checkpoint: added again",
+			(int)DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index), (int)player->machine_index);
+	}
 }
 
 boolean network_game_client_initiate_join_game(

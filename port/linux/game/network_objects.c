@@ -2574,6 +2574,129 @@ as it is) */
 	}
 }
 
+#if defined(HALO_XBOX_TARGET)
+/* oxbox (v1.259): room in the object memory (1 MB, the Xbox game's) for a host's object this machine couldn't make.
+A campaign level in network co-op filled it on the clients (Llama's co-op, Send logs PKY7NJTY: 'pool 99% used',
+130-180 of the host's objects not made a console, grenades thrown at them among them: their damage came, they never
+showed), as the host keeps its own memory near the edge its garbage rules allow and a client's copies of the host's
+objects are never its garbage (distributed_client_apply_change). The memory's free room gathered in one piece, and
+up to MAKE_ROOM_BODIES of this machine's copies of the host's bodies dropped, farthest from its players first:
+bodies none of its players can see and no player's own. The host keeps them; one that moves again comes back with
+the host's next word on it (distributed_client_create). TRUE: try again */
+#define MAKE_ROOM_BODIES 8
+#define MAKE_ROOM_ENOUGH (64 * 1024)
+
+static boolean distributed_client_make_room(
+	void)
+{
+	long objects_port_compact_memory(void);
+	long chosen[MAKE_ROOM_BODIES];
+	real chosen_distance[MAKE_ROOM_BODIES];
+	short chosen_count = 0;
+	short chosen_index;
+	long index;
+
+	/* (gathering its room in one piece may be enough: what a body or a vehicle takes, and more) */
+	if (objects_port_compact_memory() >= MAKE_ROOM_ENOUGH)
+	{
+		OBJECTS_DIAGNOSTIC(("netobj: room made for the host's objects: the memory gathered"));
+		return TRUE;
+	}
+	for (index = 0; index < MAXIMUM_TRACKED_OBJECTS && index < object_header_data->maximum_count; index++)
+	{
+		long object_index = objects_client_has[index];
+		struct object_datum *object = object_index != NONE ? object_try_and_get(object_index) : NULL;
+		real nearest = REAL_MAX;
+		boolean a_players = FALSE;
+		long player_index;
+		short at;
+
+		if (!object || !TEST_FLAG(_object_mask_unit, object->object.type) ||
+			!TEST_FLAG(object->object.damage_flags, _object_dead_bit) || object->object.parent_object_index != NONE ||
+			object_visible_to_any_player(object_index))
+		{
+			continue;
+		}
+		for (player_index = data_next_index(player_data, NONE); player_index != NONE;
+			player_index = data_next_index(player_data, player_index))
+		{
+			struct player_datum *player = player_get(player_index);
+
+			if (player->unit_index == object_index || player->dead_unit_index == object_index)
+			{
+				a_players = TRUE;
+				break;
+			}
+			if (player->local_player_index != NONE && player->unit_index != NONE && object_try_and_get(player->unit_index))
+			{
+				real distance = distance_squared3d(&object->object.position,
+					&object_get(player->unit_index)->object.position);
+
+				nearest = MIN(nearest, distance);
+			}
+		}
+		if (a_players)
+			continue;
+		/* (kept farthest first) */
+		for (at = chosen_count; at > 0 && chosen_distance[at - 1] < nearest; at--)
+		{
+			if (at < MAKE_ROOM_BODIES)
+			{
+				chosen[at] = chosen[at - 1];
+				chosen_distance[at] = chosen_distance[at - 1];
+			}
+		}
+		if (at < MAKE_ROOM_BODIES)
+		{
+			chosen[at] = object_index;
+			chosen_distance[at] = nearest;
+			chosen_count = (short)MIN(chosen_count + 1, MAKE_ROOM_BODIES);
+		}
+	}
+	for (chosen_index = 0; chosen_index < chosen_count; chosen_index++)
+	{
+		distributed_client_delete(chosen[chosen_index]);
+		objects_client_has[DATUM_INDEX_TO_ABSOLUTE_INDEX(chosen[chosen_index])] = NONE;
+	}
+	{
+		long room = objects_port_compact_memory();
+
+		OBJECTS_DIAGNOSTIC(("netobj: room made for the host's objects: %d bodies dropped, %ld bytes in one piece",
+			(int)chosen_count, room));
+	}
+	return TRUE;
+}
+
+#if defined(OXBOX_COOP_TEST)
+/* (lab: network_coop.c's debug.coop_test_make_room: the bodies dropped as if the memory were short) */
+void network_objects_lab_make_room(
+	void)
+{
+	long objects_port_compact_memory(void);
+	long index;
+	short dropped = 0;
+
+	for (index = 0; index < MAXIMUM_TRACKED_OBJECTS && index < object_header_data->maximum_count && dropped < MAKE_ROOM_BODIES;
+		index++)
+	{
+		long object_index = objects_client_has[index];
+		struct object_datum *object = object_index != NONE ? object_try_and_get(object_index) : NULL;
+
+		if (object && TEST_FLAG(_object_mask_unit, object->object.type) &&
+			TEST_FLAG(object->object.damage_flags, _object_dead_bit) && object->object.parent_object_index == NONE &&
+			!object_visible_to_any_player(object_index) && unit_get(object_index)->unit.player_index == NONE)
+		{
+			distributed_client_delete(object_index);
+			objects_client_has[index] = NONE;
+			dropped++;
+		}
+	}
+	platform_log("co-op test: make room: %d bodies dropped, %ld bytes in one piece", (int)dropped,
+		objects_port_compact_memory());
+}
+#endif
+#endif
+
 static void distributed_client_create(
 	struct distributed_object_change const *change)
 {
@@ -2644,6 +2767,11 @@ static void distributed_client_create(
 	objects_client_creating_index = change->object_index;
 	objects_client_creating = TRUE;
 	object_index = object_new(&placement);
+#if defined(HALO_XBOX_TARGET)
+	/* (v1.259: no room for it: made, then tried again once) */
+	if (object_index == NONE && distributed_client_make_room())
+		object_index = object_new(&placement);
+#endif
 	objects_client_creating = FALSE;
 	objects_client_creating_index = NONE;
 	objects_statistics.creates++;

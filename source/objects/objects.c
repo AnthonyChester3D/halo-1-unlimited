@@ -584,8 +584,18 @@ void objects_information_get(
 	}
 	
 	information->used_memory = 1.f - (real)memory_pool_get_contiguous_free_size(object_memory_pool) / (real)OBJECT_MEMORY_POOL_SIZE;
-	
+
 	return;
+}
+
+/* port (v1.259): the object memory's free room gathered in one piece (objects_garbage_collection does it only once
+the contiguous room is under a twentieth), for a network co-op client making room for a host's object
+(port/linux/game/network_objects.c); the contiguous room after */
+long objects_port_compact_memory(
+	void)
+{
+	memory_pool_compact(object_memory_pool);
+	return memory_pool_get_contiguous_free_size(object_memory_pool);
 }
 
 void object_pvs_set_object(

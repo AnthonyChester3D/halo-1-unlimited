@@ -2579,7 +2579,10 @@ boolean vehicle_resting_idle(
 	{
 		return FALSE;
 	}
+	/* (v1.259: and no flip asked for: a player's flip only sets _vehicle_upending_bit (players.c), which this vehicle's
+	update acts on, so a parked vehicle flipped later, when a shot woke it: Llama's co-op) */
 	if (vehicle->vehicle.stop_time != 0 || vehicle->vehicle.upending_ticks != 0 ||
+		TEST_FLAG(vehicle->vehicle.flags, _vehicle_upending_bit) ||
 		vehicle->vehicle.speed != 0.0f || vehicle->vehicle.slide != 0.0f || VEHICLE_TURNING(vehicle) ||
 		vehicle->unit.seat_power[0] != 0.0f || vehicle->unit.seat_power[1] != 0.0f)
 	{
