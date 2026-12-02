@@ -120,3 +120,10 @@ jobs:
           name: h1u-server-windows
           path: dist/halo-windows-release
           retention-days: 30
+
+      # (halo.pdb and SDL3.pdb: a Windows crash line's addresses looked up, port/windows/src/win32_crash.c)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: h1u-server-windows-symbols
+          path: dist/halo-windows-release-symbols
+          retention-days: 30
