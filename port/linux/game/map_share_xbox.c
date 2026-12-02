@@ -94,6 +94,7 @@ Lines go to the log ("hmp: ..."). Custom Edition maps go to PCs by OpenCE's own 
                                                 held as one downloading while it says so (every few seconds) */
 #define REP_LIBRARY 4                        /* ...the answer: held, nothing sent */
 #define LIBRARY_HOLD_MS 15000                /* held this long after its last word */
+#define PICTURE_FLAG 0x400                   /* (H1U v1.260) an Xbox's games list wants the map's picture: preview.bin alone */
 #define NAME_LEN 44
 #define MAX_FILES 5                          /* the .map, info .txt, preview.bin, series.bin, showcase.txt */
 #define CHUNK 16384                          /* a block; each is followed by its CRC32 */
@@ -1276,7 +1277,7 @@ static void slot_request(struct share_slot *slot, struct share_pending *pending,
 				HANDLE file;
 				unsigned long file_size;
 
-				if (!names[which] || strlen(names[which]) >= NAME_LEN)
+				if (!names[which] || strlen(names[which]) >= NAME_LEN || ((request->flags & PICTURE_FLAG) && which != 2))
 					continue;
 				slot_file_path(slot, names[which], file_path, sizeof(file_path));
 				file = CreateFileA(file_path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
@@ -1291,7 +1292,9 @@ static void slot_request(struct share_slot *slot, struct share_pending *pending,
 				total += file_size;
 				count++;
 			}
-			if (count && ends_with(slot->names[0], ".map"))
+			if (count && (request->flags & PICTURE_FLAG))
+				sending = TRUE;
+			else if (count && ends_with(slot->names[0], ".map"))
 			{
 				if ((head.pack[0] || head.stock[0]) && !request->shared_ok)
 				{
