@@ -2493,7 +2493,7 @@ boolean network_game_server_accept_client_machine_into_game(
 	if (!success)
 	{
 		network_event(
-			"network_game_server_accept_client_machine_into_game() failed to find an available opening for the new machine");
+			"server: no opening for a new machine");
 	}
 
 	return success;
@@ -3176,7 +3176,7 @@ void network_game_server_update_ticks(
 				}
 				else
 				{
-					network_event("server failed to add a network player in-game");
+					network_event("server: couldn't add a player in-game");
 					/* port: a machine joining the game in progress whose last
 					player could not join (the game is full): started with those
 					that did, or refused, not left waiting for ever */
@@ -4390,7 +4390,7 @@ boolean network_game_server_remove_machine_from_game(
 				if (!success)
 				{
 					network_event(
-						"network_game_server_remove_client_machine_from_game() failed in network_game_server_remove_machine_from_game()");
+						"server: couldn't remove a client machine from the game");
 				}
 				break;
 			}

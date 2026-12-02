@@ -1690,10 +1690,16 @@ A map can also come with what's known to work: bots.txt in a folder map's folder
 one), the same lines, read first and never written (Halo Map Porter can bake it from what testers' bots learned).
 The lines (text, one link each; points in world units, matched to the nearest waypoint within 0.6):
     link <from x y z> <to x y z> [g] [b] [j] [J] [v<hex>]
+    l <from> <to> [g] [b] [j] [J] [v<hex>]      (v1.262: the ends as numbers of the file's node lines, from 0)
 g walked, b unusable, j a jump over a gap, J a jump that failed, v the vehicle types (vehicle_bot_type: bit 0 the tank,
-1 the jeep, 4 the scout...) that don't fit. */
+1 the jeep, 4 the scout...) that don't fit. The files are written with l lines (a quarter of a link line's size: a fully
+trained map passed the Xbox's 64 KB with link lines, and what came after was cut off every save). */
 
+#if defined(HALO_XBOX_TARGET)
 #define BOTS_LEARNED_FILE_MAXIMUM (64 * 1024)
+#else
+#define BOTS_LEARNED_FILE_MAXIMUM (1024 * 1024)     /* (v1.262: a server, the bot trainer's: never cut) */
+#endif
 
 static void bots_gap_failed(short from, short link);
 #define BOTS_LEARNED_MATCH 0.6f
@@ -1865,12 +1871,21 @@ static long bots_learned_read(
 	boolean nodes)
 {
 	long size = oxbox_read_data_file(path, text, BOTS_LEARNED_FILE_MAXIMUM - 1);
-	long lines = 0;
+	long lines = 0, node_count = 0, node_room = 0;
 	char const *c = text;
+	real_point3d *node_points = NULL;   /* (the links pass: the file's node lines, for its l lines' numbers) */
 
 	if (size <= 0)
 		return 0;
 	text[size] = 0;
+	if (!nodes)
+	{
+		for (c = text; *c; c++)
+			if ((c == text || c[-1] == '\n') && c[0] == 'n' && !csstrncmp(c, "node", 4))
+				node_room++;
+		node_points = node_room ? (real_point3d *)malloc((size_t)node_room * sizeof(real_point3d)) : NULL;
+		c = text;
+	}
 	while (*c)
 	{
 		real numbers[8];
@@ -1881,14 +1896,21 @@ static long bots_learned_read(
 
 		while (*end && *end != '\n')
 			end++;
-		/* (a waypoint: added where there's ground, or merged with one within a world unit) */
-		if (nodes && !csstrncmp(c, "node", 4))
+		/* (a waypoint: added where there's ground, or merged with one within a world unit; the links pass notes where
+		it is, for the l lines) */
+		if (!csstrncmp(c, "node", 4))
 		{
 			c += 4;
 			for (k = 0; k < 3 && bots_learned_number(&c, &numbers[k]); k++)
 				;
-			if (k == 3 && bots_route_add((real_point3d const *)&numbers[0]) != NONE)
+			if (nodes && k == 3 && bots_route_add((real_point3d const *)&numbers[0]) != NONE)
 				lines++;
+			if (!nodes && node_points && node_count < node_room)
+			{
+				node_points[node_count].x = k == 3 ? numbers[0] : 1e9f;
+				node_points[node_count].y = numbers[1];
+				node_points[node_count++].z = numbers[2];
+			}
 		}
 		/* (a ladder: its foot, its top end, and the way it faces, into it: the link between them climbed) */
 		else if (!nodes && !csstrncmp(c, "ladder", 6))
@@ -1916,11 +1938,30 @@ static long bots_learned_read(
 				bots_route.learned_facts = (long)numbers[2];
 			}
 		}
-		else if (!nodes && !csstrncmp(c, "link", 4))
+		else if (!nodes && (!csstrncmp(c, "link", 4) || (c[0] == 'l' && c[1] == ' ')))
 		{
-			c += 4;
-			for (k = 0; k < 6 && bots_learned_number(&c, &numbers[k]); k++)
-				;
+			if (c[1] == ' ')
+			{
+				/* (v1.262: l <from> <to>, the numbers of the file's node lines) */
+				c += 1;
+				for (k = 0; k < 2 && bots_learned_number(&c, &numbers[k]); k++)
+					;
+				if (k == 2 && node_points && numbers[0] >= 0.f && numbers[0] < (real)node_count && numbers[1] >= 0.f &&
+					numbers[1] < (real)node_count)
+				{
+					real_point3d const from_point = node_points[(long)numbers[0]], to_point = node_points[(long)numbers[1]];
+
+					numbers[0] = from_point.x, numbers[1] = from_point.y, numbers[2] = from_point.z;
+					numbers[3] = to_point.x, numbers[4] = to_point.y, numbers[5] = to_point.z;
+					k = 6;
+				}
+			}
+			else
+			{
+				c += 4;
+				for (k = 0; k < 6 && bots_learned_number(&c, &numbers[k]); k++)
+					;
+			}
 			if (k == 6)
 			{
 				for (; c < end; c++)
@@ -1974,6 +2015,8 @@ static long bots_learned_read(
 		}
 		c = *end ? end + 1 : end;
 	}
+	if (node_points)
+		free(node_points);
 	return lines;
 }
 #endif
@@ -2033,7 +2076,7 @@ static void bots_learned_save(
 	char path[260];
 	char *text;
 	long length, lines = 0;
-	short from, link;
+	short from, link, nodes_written;
 
 	if ((!bots_route.learned_dirty && bots_route.trained_ticks - bots_route.trained_saved < 60 * BOTS_TICKS_PER_SECOND) ||
 		!bots_learned_path(TRUE, path, sizeof(path)))
@@ -2045,7 +2088,7 @@ static void bots_learned_save(
 	length = halo_linux_snprintf(text, BOTS_LEARNED_FILE_MAXIMUM,
 		"# What the bots learned on %s; deleting this file forgets it.\r\n"
 		"# node <x y z>: a waypoint\r\n"
-		"# link <from> <to>: g walked, b unusable, j gap jump, J failed jump, c straight, v too narrow for vehicles\r\n"
+		"# l <from> <to>, node numbers: g walked, b unusable, j gap jump, J failed jump, c straight, v too narrow\r\n"
 		"# ladder <foot> <top> <facing i j>\r\n"
 		"# trained <bot-seconds> <games> <facts learned>\r\n"
 		"trained %ld %ld %ld\r\n",
@@ -2057,23 +2100,24 @@ static void bots_learned_save(
 		length += halo_linux_snprintf(text + length, BOTS_LEARNED_FILE_MAXIMUM - length, "node %.2f %.2f %.2f\r\n",
 			bots_route.waypoints[from].point.x, bots_route.waypoints[from].point.y, bots_route.waypoints[from].point.z);
 	}
+	nodes_written = from;
 	for (from = 0; from < bots_route.waypoint_count && length > 0; from++)
 	{
 		struct bots_waypoint const *waypoint = &bots_route.waypoints[from];
 
 		for (link = 0; link < waypoint->link_count; link++)
 		{
-			struct bots_waypoint const *to = &bots_route.waypoints[waypoint->links[link]];
+			short to = waypoint->links[link];
 			boolean bad = !waypoint->link_good[link] && waypoint->link_failures[link] >= BOTS_LINK_FAILURES_UNUSABLE;
 
 			if (TEST_FLAG(waypoint->teleport_links, link) || !(waypoint->link_good[link] || bad ||
-				TEST_FLAG(waypoint->jump_links | waypoint->climb_links, link) || waypoint->vehicle_bad[link]))
+				TEST_FLAG(waypoint->jump_links | waypoint->climb_links, link) || waypoint->vehicle_bad[link]) ||
+				from >= nodes_written || to >= nodes_written)
 				continue;
 			if (length >= BOTS_LEARNED_FILE_MAXIMUM - 128)
 				break;
 			length += halo_linux_snprintf(text + length, BOTS_LEARNED_FILE_MAXIMUM - length,
-				"link %.2f %.2f %.2f %.2f %.2f %.2f%s%s%s%s", waypoint->point.x, waypoint->point.y, waypoint->point.z,
-				to->point.x, to->point.y, to->point.z, waypoint->link_good[link] ? " g" : "", bad ? " b" : "",
+				"l %d %d%s%s%s%s", (int)from, (int)to, waypoint->link_good[link] ? " g" : "", bad ? " b" : "",
 				TEST_FLAG(waypoint->jump_links, link) ? " j" : "", TEST_FLAG(waypoint->jump_failed, link) ? " J" : "");
 			if (TEST_FLAG(waypoint->climb_links, link))
 				length += halo_linux_snprintf(text + length, BOTS_LEARNED_FILE_MAXIMUM - length, " c");
@@ -3626,15 +3670,12 @@ static void bots_report(
 				brain->last_position.x, brain->last_position.y, brain->last_position.z);
 		}
 #endif
-		bots_log("bots 10s:%d planless, %d waiting for a search, %d without corners, %d stuck; "
-			"longest since a waypoint %ld s", planless, waiting, straight, stuck, slowest / BOTS_TICKS_PER_SECOND);
-		bots_log("bots 10s:fighting: %ld sightings, %ld ticks firing, %ld grenades, %ld melee, %ld pickups; "
-			"longest walk %.2f ms (search %.2f), fight %.2f",
+		bots_log("bots 10s:%d planless, %d await search, %d no corners, %d stuck; longest off a waypoint %ld s", planless, waiting, straight, stuck, slowest / BOTS_TICKS_PER_SECOND);
+		bots_log("bots 10s:fight: %ld seen, %ld firing, %ld grenades, %ld melee, %ld pickups; walk most %.2f ms (search %.2f), fight %.2f",
 			bots_route.sightings, bots_route.firing_ticks, bots_route.grenades, bots_route.melees, bots_route.pickups,
 			(double)bots_route.walk_cycles_maximum / 733000.0, (double)bots_route.search_cycles_maximum / 733000.0,
 			(double)bots_route.fight_cycles_maximum / 733000.0);
-		bots_log("bots 10s:moving: %ld jumps (%ld crouch), %ld over, %ld crouched; "
-			"straight: %ld up, %ld down, %ld done; %ld under ramps; look-ahead %.2f ms/tick",
+		bots_log("bots 10s:move: %ld jumps (%ld crouch), %ld over, %ld crouched; straight %ld up %ld down %ld done; %ld under ramps; look %.2f ms",
 			bots_route.jumps, bots_route.crouch_jumps, bots_route.jumps_landed, bots_route.crouches,
 			bots_route.straight_up, bots_route.straight_down, bots_route.straight_done, bots_route.overhangs,
 			(double)bots_route.probe_cycles / 733000.0 / (double)bots_route.ticks);
@@ -3643,30 +3684,27 @@ static void bots_report(
 			long const *counts = bots_route.goal_counts;
 
 			/* (a count a third of a second: bot-s x 3) */
-			bots_log("bots 10s:objectives (bot-s): %ld carry, %ld take, %ld return, %ld hunt a carrier, %ld escort, "
-				"%ld defend, %ld hill or race, %ld none",
+			bots_log("bots 10s:goals (bot-s): carry %ld, take %ld, return %ld, hunt %ld, escort %ld, defend %ld, hill/race %ld, none %ld",
 				counts[_bots_reason_carry] / 3, counts[_bots_reason_take] / 3, counts[_bots_reason_return] / 3,
 				counts[_bots_reason_hunt] / 3, counts[_bots_reason_escort] / 3, counts[_bots_reason_defend] / 3,
 				counts[_bots_reason_hill] / 3, counts[_bots_reason_none] / 3);
 		}
-		bots_log("bots 10s:%s: %ld bot-s after power items (%ld taken), %ld retreats, %ld regroups",
+		bots_log("bots 10s:%s: %ld bot-s for power items (%ld got), %ld retreats, %ld regroups",
 			bots_skill()->name, bots_route.goal_counts[_bots_reason_item] / 3, bots_route.items_taken, bots_route.retreats,
 			bots_route.regroups);
 		bots_route.items_taken = bots_route.retreats = bots_route.regroups = 0;
-		bots_log("bots 10s:vehicles: %ld in, %ld out (%ld for an objective), %.1f bot-s driving, %.1f gunning, "
-			"%ld reversed (%ld to turn), %ld to a fight; %ld bot-s going for one", bots_route.vehicle_entries,
+		bots_log("bots 10s:vehicles: %ld in, %ld out (%ld goal), %.1f bot-s driving, %.1f gunning, %ld reversed (%ld turn), %ld to fights; %ld bot-s fetching", bots_route.vehicle_entries,
 			bots_route.vehicle_exits, bots_route.objective_dismounts,
 			(double)bots_route.driving_ticks / BOTS_TICKS_PER_SECOND, (double)bots_route.gunning_ticks / BOTS_TICKS_PER_SECOND,
 			bots_route.vehicle_reverses, bots_route.turn_reverses, bots_route.fight_drives,
 			bots_route.goal_counts[_bots_reason_vehicle] / 3);
 		bots_route.vehicle_entries = bots_route.vehicle_exits = bots_route.driving_ticks = bots_route.gunning_ticks = 0;
 		bots_route.vehicle_reverses = bots_route.objective_dismounts = bots_route.turn_reverses = bots_route.fight_drives = 0;
-		bots_log("bots 10s:%.1f bot-s firing in vehicles, %ld crew waits (%ld in vain); %ld weapon switches (%ld done), "
-			"%ld reloads; %ld sniper looks; %ld dodged vehicles",
+		bots_log("bots 10s:%.1f bot-s firing aboard, %ld crew waits (%ld vain); %ld switches (%ld done), %ld reloads; %ld scopes; %ld dodges",
 			(double)bots_route.vehicle_firing_ticks / BOTS_TICKS_PER_SECOND, bots_route.crew_waits, bots_route.crew_gave_up,
 			bots_route.weapon_switches, bots_route.weapon_switches_done, bots_route.reloads, bots_route.scouts,
 			bots_route.evades);
-		bots_log("bots 10s:%ld seats not got in time; %ld went round a parked vehicle; %ld left a slow one",
+		bots_log("bots 10s:%ld seats missed; %ld went round parked; %ld left slow ones",
 			bots_route.seat_misses, bots_route.went_around, bots_route.slow_exits);
 		bots_route.crew_gave_up = bots_route.seat_misses = bots_route.went_around = bots_route.slow_exits = 0;
 		bots_route.vehicle_firing_ticks = bots_route.crew_waits = bots_route.weapon_switches = bots_route.reloads = 0;
@@ -3686,13 +3724,12 @@ static void bots_report(
 		bots_route.edge_stops = 0;
 #endif
 		if (bots_route.gap_hops || bots_route.gap_links_found || bots_route.vehicle_links_learned)
-			bots_log("bots 10s:gaps: %ld jump links found, %ld hops over, %ld edge jumps; %ld vehicle misfits", bots_route.gap_links_found, bots_route.gap_hops, bots_route.gap_jumps,
+			bots_log("bots 10s:gaps: %ld jump links, %ld hops, %ld edge jumps; %ld vehicle misfits", bots_route.gap_links_found, bots_route.gap_hops, bots_route.gap_jumps,
 				bots_route.vehicle_links_learned);
 		bots_route.gap_links_found = bots_route.gap_hops = bots_route.gap_jumps = bots_route.vehicle_links_learned = 0;
 	}
 	/* (the Xbox's processor: 733 MHz) */
-	bots_log("bots 10s:%d walking, %ld searches (%ld failed), %ld arrivals (%ld by teleporter), %ld give-ups; "
-		"%d of %d waypoints seen; bots %.2f ms/tick (searches %.2f), most %.2f",
+	bots_log("bots 10s:%d walking, %ld searches (%ld failed), %ld arrived (%ld teleported), %ld gave up; %d/%d waypoints seen; %.2f ms/tick (search %.2f), most %.2f",
 		bots_route.walking, bots_route.searches, bots_route.searches_failed, bots_route.arrivals, bots_route.teleports,
 		bots_route.give_ups,
 		visited, bots_route.waypoint_count,
