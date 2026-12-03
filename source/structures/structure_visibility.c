@@ -482,6 +482,100 @@ cap (the visible subclusters' surfaces, each once), against MAXIMUM_RENDERED_ENV
 void platform_log(char const *format, ...);
 static unsigned long surface_lab_flags[MAXIMUM_SURFACES_PER_STRUCTURE / 32];
 static struct { unsigned long passes, over, wanted, wanted_most, drawn_most; } surface_lab;
+#if defined(OXBOX_FACING_COUNT)
+/* lab (v1.262, Llama: do back-facing triangles count toward the cap?): of the wanted surfaces, how many face away from
+the camera (the renderer, D3DCULL_CCW, drops a triangle whose (edge0 x edge1) . (camera - point0) is positive), and
+how many of them a 64-surface run of a material would drop whole (all of its wanted surfaces facing away: a rough
+stand-in for OpenCE's facing buckets): 'facing' lines, beside 'surfaces' */
+static struct
+{
+	unsigned long passes, wanted, back, runs_back, over_after;
+	unsigned long most_wanted, most_back, most_runs_back;   /* (the pass that wanted the most) */
+} facing_lab;
+
+static void facing_count_lab(struct structure_bsp *structure, long wanted)
+{
+	real_point3d const *camera = &render.camera.position;
+	long lightmap_index, back = 0, runs_back = 0;
+
+	for (lightmap_index = 0; lightmap_index < structure->lightmaps.count; lightmap_index++)
+	{
+		struct structure_lightmap *lightmap = TAG_BLOCK_GET_ELEMENT(&structure->lightmaps, lightmap_index,
+			struct structure_lightmap);
+		long material_index;
+
+		for (material_index = 0; material_index < lightmap->materials.count; material_index++)
+		{
+			struct structure_material *material = TAG_BLOCK_GET_ELEMENT(&lightmap->materials, material_index,
+				struct structure_material);
+			long vertex_limit = material->compressed_vertex_data.size / COMPRESSED_STRUCTURE_VERTEX_SIZE;
+			long k, run_wanted = 0, run_back = 0;
+
+			for (k = 0; k < material->surface_count; k++)
+			{
+				unsigned long i = (unsigned long)(material->first_surface_index + k);
+
+				if (i < (unsigned long)structure->surfaces.count && (surface_lab_flags[i >> 5] >> (i & 31) & 1))
+				{
+					struct structure_visibility_surface *surface = TAG_BLOCK_GET_ELEMENT(&structure->surfaces, (long)i,
+						struct structure_visibility_surface);
+
+					if (surface->vertex_indices[0] < vertex_limit && surface->vertex_indices[1] < vertex_limit &&
+						surface->vertex_indices[2] < vertex_limit)
+					{
+						real_point3d const *p0 = (real_point3d const *)((byte *)material->compressed_vertex_data.address +
+							surface->vertex_indices[0] * COMPRESSED_STRUCTURE_VERTEX_SIZE);
+						real_point3d const *p1 = (real_point3d const *)((byte *)material->compressed_vertex_data.address +
+							surface->vertex_indices[1] * COMPRESSED_STRUCTURE_VERTEX_SIZE);
+						real_point3d const *p2 = (real_point3d const *)((byte *)material->compressed_vertex_data.address +
+							surface->vertex_indices[2] * COMPRESSED_STRUCTURE_VERTEX_SIZE);
+						real ax = p1->x - p0->x, ay = p1->y - p0->y, az = p1->z - p0->z;
+						real bx = p2->x - p0->x, by = p2->y - p0->y, bz = p2->z - p0->z;
+						real nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+						real facing = nx * (camera->x - p0->x) + ny * (camera->y - p0->y) + nz * (camera->z - p0->z);
+
+						run_wanted++;
+						if (facing > 0.0f)
+						{
+							back++;
+							run_back++;
+						}
+					}
+				}
+				if ((k & 63) == 63 || k == material->surface_count - 1)
+				{
+					if (run_wanted && run_back == run_wanted)
+						runs_back += run_back;
+					run_wanted = run_back = 0;
+				}
+			}
+		}
+	}
+	facing_lab.passes++;
+	facing_lab.wanted += (unsigned long)wanted;
+	facing_lab.back += (unsigned long)back;
+	facing_lab.runs_back += (unsigned long)runs_back;
+	if (wanted - back > MAXIMUM_RENDERED_ENVIRONMENT_SURFACES)
+		facing_lab.over_after++;
+	if ((unsigned long)wanted >= facing_lab.most_wanted)
+	{
+		facing_lab.most_wanted = (unsigned long)wanted;
+		facing_lab.most_back = (unsigned long)back;
+		facing_lab.most_runs_back = (unsigned long)runs_back;
+	}
+	if (facing_lab.passes >= 300)
+	{
+		platform_log("facing %lu passes: wanted %lu a pass, facing away %lu (%lu%%), in whole runs %lu (%lu%%); busiest "
+			"pass wanted %lu, facing away %lu, in whole runs %lu: %lu left; over the cap even without them in %lu",
+			facing_lab.passes, facing_lab.wanted / facing_lab.passes, facing_lab.back / facing_lab.passes,
+			facing_lab.wanted ? facing_lab.back * 100 / facing_lab.wanted : 0, facing_lab.runs_back / facing_lab.passes,
+			facing_lab.wanted ? facing_lab.runs_back * 100 / facing_lab.wanted : 0, facing_lab.most_wanted,
+			facing_lab.most_back, facing_lab.most_runs_back, facing_lab.most_wanted - facing_lab.most_back,
+			facing_lab.over_after);
+		csmemset(&facing_lab, 0, sizeof(facing_lab));
+	}
+}
+#endif
 
 static void surface_count_lab(struct structure_bsp *structure)
 {
@@ -517,6 +611,9 @@ static void surface_count_lab(struct structure_bsp *structure)
 			}
 		}
 	}
+#if defined(OXBOX_FACING_COUNT)
+	facing_count_lab(structure, wanted);
+#endif
 	surface_lab.passes++;
 	surface_lab.wanted += (unsigned long)wanted;
 	if ((unsigned long)wanted > surface_lab.wanted_most)
