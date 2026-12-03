@@ -3516,6 +3516,9 @@ static boolean weapon_idle_inside(
 
 	if (weapon->object.first_child_object_index != NONE)
 		NOT_IDLE(3)
+	/* (v1.265: a CTF flag or an Oddball ball is never idle: the game engine looks after it every tick) */
+	if (weapon_is_flag(weapon_index))
+		NOT_IDLE(12)
 	if (TEST_FLAG(weapon->weapon.flags, _weapon_runtime_game_engine_active_bit) ||
 		TEST_FLAG(definition->weapon.flags, _weapon_detonates_when_dropped_bit))
 	{

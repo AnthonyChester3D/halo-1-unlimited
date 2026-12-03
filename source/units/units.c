@@ -12720,6 +12720,11 @@ boolean unit_corpse_still(
 		NOT_STILL(1)
 	if (!TEST_FLAG(unit->object.flags, _object_at_rest_bit))
 		NOT_STILL(2)
+	/* (v1.265: a weapon still to drop: unit_update drops it when weapon_drop_delay_ticks runs out (unit_die drops the
+	current weapon at once only without a delay); a body skipped before then kept a CTF flag or an Oddball ball, and
+	garbage collection deleting the body then deleted the flag: objects.c's assert, a server's halt) */
+	if (unit->unit.weapon_drop_delay_ticks > 0)
+		NOT_STILL(9)
 	/* (anything attached but idle weapons: a stuck grenade, ...) */
 	{
 		boolean weapon_held_idle(long weapon_index);
