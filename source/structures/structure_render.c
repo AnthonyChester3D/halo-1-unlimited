@@ -1353,17 +1353,20 @@ static void structure_render_pass(
 /* ---------- public code */
 
 #if defined(HALO_XBOX_TARGET)
-/* oxbox (v1.264 test, Llama: which is better for levels whose views want more than the Xbox's 16,384 triangles: back
-faces culled with the farthest dropped, or a bigger cap). opence.ini level_triangles:
+/* oxbox (v1.265): levels whose views want more than the Xbox's 16,384 triangles. The console test (v1.264, four modes
+on the maps that left pieces out) found drawing them all cheapest on the CPU, at a cost in memory, and back faces
+culled on the CPU no lighter on the GPU (it discards them itself, D3DCULL_CCW). So, opence.ini level_triangles:
+	1 (the default): a map that needs it borrows room for 32,768 at load, from the AI's idle memory, before the texture
+	   cache gets the rest (structure_level_triangles_memory: 288 KB for the triangle buffer; the buffer's own 192 KB
+	   holds the longer list meanwhile). It needs it when its folder's showcase.txt says so (Halo Map Porter writes
+	   "# h1u level_triangles <its busiest view's count>"; over LEVEL_TRIANGLES_HINT) or when it went over on this
+	   console before (d:\level_triangles.bin, written as the map closes). Without the room, a frame that wants more
+	   drops the triangles facing away (opaque environment shaders), then if still more the farthest (8 world-unit
+	   rings from the camera); with it, the same past 32,768
+	2: every map borrows the room when there's enough (lab)
 	0: as retail: the first 16,384 in the level's own order (structure_visibility's gather stops there)
-	1: in a frame that wants more, the triangles facing away dropped (opaque environment shaders: the renderer culls
-	   them anyway, D3DCULL_CCW), then if still more, the farthest (8 world-unit rings from the camera)
-	2: the cap 32,768 in the level's own order (a 32,768-long list and a 49,152-triangle buffer: +160 KB at boot)
-	3: as 1, the facing-away ones dropped in every frame
-	4: mode 2's room made at boot, and a perf sweep pass plays its maps once in each mode (0, 2, 1, 3: oxbox_perf.c's
-	   rounds, sweep_p<N> to sweep_p<N+3>); 0 outside the sweep
-The sweep logs a run's counts (oxbox_perf.c) */
-int oxbox_setting_level_triangles;
+The perf sweep logs a run's counts and writes each run's busiest view to perf\sweep_triangles.txt (oxbox_perf.c) */
+int oxbox_setting_level_triangles = 1;
 struct structure_level_triangle_counts structure_level_triangles;
 long structure_level_gather_limit = MAXIMUM_RENDERED_ENVIRONMENT_SURFACES;
 static long level_indices_storage[MAXIMUM_RENDERED_ENVIRONMENT_SURFACES];
@@ -1445,14 +1448,14 @@ static long level_triangle_ring(
 	return ring < 31 ? ring : 31;
 }
 
-/* mode 1 (a frame over the cap) and mode 3 (every frame): the visible surfaces facing away dropped, then the farthest
-past the cap; render.environment_surface_count left as what's drawn */
+/* a frame over the cap: the visible surfaces facing away dropped, then the farthest past the cap;
+render.environment_surface_count left as what's drawn */
 static void level_triangles_filter(
-	struct structure_bsp *structure)
+	struct structure_bsp *structure,
+	long const cap)
 {
 	unsigned long *flags = render.environment_surface_flags;
 	long const count = structure->surfaces.count;
-	long const cap = MAXIMUM_RENDERED_ENVIRONMENT_SURFACES;
 	struct structure_surface const *surfaces;
 	struct level_material_cursor cursor;
 	long base, back = 0, front, rings[32], ring, kept, keep_in_ring;
@@ -1551,38 +1554,107 @@ static void level_triangles_filter(
 	render.environment_surface_count = cap;
 }
 
-/* each frame, before the level's triangles are built: the list's room (once), the gather's limit for the next frame,
-and modes 1 and 3's filter */
+/* the map's room for 32,768 (structure_level_triangles_memory) */
+static struct
+{
+	boolean lent;           /* (the room borrowed for this map) */
+	boolean went_over;      /* (a frame wanted more than the cap without it: remembered as the map closes) */
+	boolean listed;         /* (in d:\level_triangles.bin already) */
+	unsigned long identity; /* (FNV-1a of the map's header) */
+} level_room;
+
+#define LEVEL_TRIANGLES_HINT 12000          /* (a showcase.txt count over this borrows: HMP's views aren't the console's) */
+/* (port/linux/game/hmp_maps.c: the folder's showcase.txt hint, and d:\level_triangles.bin) */
+extern long hmp_maps_level_triangles_hint(char const *level_name);
+extern boolean hmp_maps_level_triangles_listed(unsigned long identity);
+extern void hmp_maps_level_triangles_remember(unsigned long identity);
+
+/* as a map loads (cache_files.c, before the texture cache is lent the AI's idle memory): the room for 32,768 when the
+map needs it; idle NULL (a map closing, or nothing idle) gives the buffers their own back */
+void structure_level_triangles_memory(
+	char const *level_name,
+	void const *map_header,
+	long map_header_size,
+	void **idle,
+	long *idle_size)
+{
+	extern void *rasterizer_dynamic_triangles_room_lend(void *memory);
+	extern long rasterizer_dynamic_triangles_room_bytes(void);
+	long size = (rasterizer_dynamic_triangles_room_bytes() + 0xFFF) & ~0xFFFL;
+	byte const *header = (byte const *)map_header;
+	long k, hint = 0;
+	void *own;
+
+	if (level_room.lent)
+		rasterizer_dynamic_triangles_room_lend(NULL);
+	render.environment_surface_indices = level_indices_storage;
+	level_room.lent = level_room.went_over = level_room.listed = FALSE;
+	if (!idle || !*idle || !oxbox_setting_level_triangles)
+		return;
+	level_room.identity = 2166136261UL;
+	for (k = 0; k < map_header_size; k++)
+		level_room.identity = (level_room.identity ^ header[k]) * 16777619UL;
+	level_room.listed = hmp_maps_level_triangles_listed(level_room.identity);
+	if (oxbox_setting_level_triangles != 2 && !level_room.listed &&
+		(hint = hmp_maps_level_triangles_hint(level_name)) <= LEVEL_TRIANGLES_HINT)
+	{
+		return;
+	}
+	if (*idle_size < size)
+	{
+		error(_error_silent, "level triangles: %s wants room for 32768 but the AI leaves %ld KB", level_name,
+			*idle_size / 1024);
+		return;
+	}
+	own = rasterizer_dynamic_triangles_room_lend(*idle);
+	if (!own)
+		return;
+	/* (the buffer's own memory, 192 KB, holds the 32,768-long list while it's lent) */
+	render.environment_surface_indices = (long *)own;
+	level_room.lent = TRUE;
+	*idle = (byte *)*idle + size;
+	*idle_size -= size;
+	error(_error_silent, "level triangles: room for 32768 (%s)", level_room.listed ? "it went over before" :
+		hint ? "its showcase.txt" : "every map");
+}
+
+/* as a map closes (cache_files.c): the buffers their own back, and a map that went over remembered */
+void structure_level_triangles_map_closing(
+	void)
+{
+	boolean remember = level_room.went_over && !level_room.listed && !level_room.lent;
+	unsigned long identity = level_room.identity;
+
+	structure_level_triangles_memory(NULL, NULL, 0, NULL, NULL);
+	if (remember)
+		hmp_maps_level_triangles_remember(identity);
+}
+
+/* each frame, before the level's triangles are built: the gather's limit for the next frame, and the filter for a
+frame that wants more than the cap */
 static void structure_level_triangles_prepare(
 	struct structure_bsp *structure)
 {
-	extern long oxbox_dynamic_triangles_room;   /* (rasterizer_xbox_draw_primitives.c) */
-	int mode = oxbox_setting_level_triangles;
+	long cap = level_room.lent ? LEVEL_TRIANGLES_BIG : MAXIMUM_RENDERED_ENVIRONMENT_SURFACES;
 
 	if (!render.environment_surface_indices)
-	{
 		render.environment_surface_indices = level_indices_storage;
-		if (mode == 2 || mode == 4)
-		{
-			long *big = (long *)malloc(LEVEL_TRIANGLES_BIG * sizeof(long));
-
-			if (big)
-				render.environment_surface_indices = big;
-		}
-	}
-	/* (mode 2 only with both rooms made at boot; 4 outside the sweep's rounds is 0) */
-	if (mode == 4 || (mode == 2 && (render.environment_surface_indices == level_indices_storage ||
-		oxbox_dynamic_triangles_room <= MAXIMUM_RENDERED_ENVIRONMENT_SURFACES * 2)))
-	{
-		mode = 0;
-	}
 	structure_level_triangles.wanted = render.environment_surface_count;
 	structure_level_triangles.back = structure_level_triangles.dropped = 0;
 	structure_level_triangles.at_cap = render.environment_surface_count >= structure_level_gather_limit;
-	if (mode == 3 || (mode == 1 && render.environment_surface_count > MAXIMUM_RENDERED_ENVIRONMENT_SURFACES))
-		level_triangles_filter(structure);
-	structure_level_gather_limit = mode == 1 || mode == 3 ? MAXIMUM_SURFACES_PER_STRUCTURE :
-		mode == 2 ? LEVEL_TRIANGLES_BIG : MAXIMUM_RENDERED_ENVIRONMENT_SURFACES;
+	structure_level_triangles.lent = level_room.lent;
+	if (!oxbox_setting_level_triangles)
+	{
+		structure_level_gather_limit = MAXIMUM_RENDERED_ENVIRONMENT_SURFACES;
+		return;
+	}
+	if (render.environment_surface_count > cap)
+	{
+		if (!level_room.lent)
+			level_room.went_over = TRUE;
+		level_triangles_filter(structure, cap);
+	}
+	structure_level_gather_limit = MAXIMUM_SURFACES_PER_STRUCTURE;
 }
 #endif
 
