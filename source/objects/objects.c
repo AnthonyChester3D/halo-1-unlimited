@@ -4337,6 +4337,31 @@ void objects_report_bodies(
 	collected_before = objects_garbage_collected_total;
 }
 
+/* port (v1.266): whether the object, or anything attached to it, is a CTF flag or an Oddball ball, which only the game
+engine may delete (object_delete_initial_recursive's assert). A body's held weapon drops weapon_drop_delay_ticks after
+its death (unit_update), so a fresh body can still hold one; on a dedicated server no player's view keeps a fresh body
+from collection, and training servers halted when collecting active garbage deleted a ball carrier's body. */
+static boolean object_holds_game_engine_flag(
+	long object_index)
+{
+	struct object_datum *object = object_get(object_index);
+	long child_index;
+
+	if (object->object.type == _object_type_weapon && weapon_is_flag(object_index) &&
+		!infection_can_delete_skull(object_index))
+	{
+		return TRUE;
+	}
+	for (child_index = object->object.first_child_object_index; child_index != NONE;
+		child_index = object_get(child_index)->object.next_object_index)
+	{
+		if (object_holds_game_engine_flag(child_index))
+			return TRUE;
+	}
+
+	return FALSE;
+}
+
 void objects_garbage_collection(
 	void)
 {
@@ -4451,6 +4476,11 @@ void objects_garbage_collection(
 				}
 
 				if (object_visible_to_any_player(object_index))
+				{
+					garbage_collect = FALSE;
+				}
+				/* (port: not while it holds a flag or ball: it's dropped within a second or two, and the body collected after) */
+				if (garbage_collect && game_engine_running() && object_holds_game_engine_flag(object_index))
 				{
 					garbage_collect = FALSE;
 				}
