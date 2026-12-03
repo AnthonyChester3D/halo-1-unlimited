@@ -60,6 +60,7 @@ boolean hmp_coop_online(short how, boolean locked);
 #include "scenario/scenario.h"
 #include "scenario/scenario_definitions.h"
 #include "physics/collisions.h"
+#include "physics/collision_model_definitions.h"
 #include "physics/collision_bsp.h"
 #include "physics/collision_bsp_definitions.h"
 #include "physics/collision_usage.h"
@@ -453,6 +454,7 @@ static struct
 	/* the 10-second report (bot_log) */
 	unsigned long report_time;
 	long searches, searches_failed, arrivals, give_ups, teleports, ticks;
+	long obstacle_searches;                 /* (v1.265: searches asked for a prop ahead: bots_obstacle_ahead) */
 	long failed_no_path, failed_ledge, failed_stall, teleport_hops;
 	long edge_stops;                        /* steps kept off a death cliff (bots_act) */
 	long gap_hops, gap_jumps, gap_links_found, vehicle_links_learned;
@@ -535,6 +537,8 @@ struct bots_brain
 	short hop_stalls;
 	boolean wants_search;
 	long wants_search_since;
+	real_point3d obstacle_look_from;        /* (v1.265: where the way ahead was last looked over for obstacles) */
+	long obstacle_search_at;                /* (v1.265: when a search was last asked for one) */
 	long wants_search_asked;               /* (v1.229) the last tick it asked for one (bots_walk): a bot that
 	                                           stopped asking (walking straight for a goal) doesn't hold the queue */
 
@@ -3622,7 +3626,7 @@ static void bots_report(
 	bots_route.report_time = now;
 	if (!bots_route.ticks || !game_in_progress())
 	{
-		bots_route.searches = bots_route.searches_failed = bots_route.arrivals = bots_route.give_ups = 0;
+		bots_route.searches = bots_route.searches_failed = bots_route.obstacle_searches = bots_route.arrivals = bots_route.give_ups = 0;
 		bots_route.teleports = 0;
 		bots_route.ticks = 0;
 		bots_route.cycles = bots_route.search_cycles = bots_route.cycles_tick_maximum = 0;
@@ -3768,14 +3772,15 @@ static void bots_report(
 		bots_route.gap_links_found = bots_route.gap_hops = bots_route.gap_jumps = bots_route.vehicle_links_learned = 0;
 	}
 	/* (the Xbox's processor: 733 MHz) */
-	bots_log("bots 10s:%d walking, %ld searches (%ld failed), %ld arrived (%ld teleported), %ld gave up; %d/%d waypoints seen; %.2f ms/tick (search %.2f), most %.2f",
-		bots_route.walking, bots_route.searches, bots_route.searches_failed, bots_route.arrivals, bots_route.teleports,
+	bots_log("bots 10s:%d walking, %ld searches (%ld failed, %ld for props), %ld arrived (%ld teleported), %ld gave up; %d/%d waypoints seen; %.2f ms/tick (search %.2f), most %.2f",
+		bots_route.walking, bots_route.searches, bots_route.searches_failed, bots_route.obstacle_searches,
+		bots_route.arrivals, bots_route.teleports,
 		bots_route.give_ups,
 		visited, bots_route.waypoint_count,
 		(double)bots_route.cycles / 733000.0 / (double)bots_route.ticks,
 		(double)bots_route.search_cycles / 733000.0 / (double)bots_route.ticks,
 		(double)bots_route.cycles_tick_maximum / 733000.0);
-	bots_route.searches = bots_route.searches_failed = bots_route.arrivals = bots_route.give_ups = 0;
+	bots_route.searches = bots_route.searches_failed = bots_route.obstacle_searches = bots_route.arrivals = bots_route.give_ups = 0;
 	bots_route.teleports = 0;
 	bots_route.ticks = 0;
 	bots_route.cycles = bots_route.search_cycles = bots_route.cycles_tick_maximum = 0;
@@ -3896,6 +3901,90 @@ static boolean bots_arrive(
 }
 
 /* the bot's move for this tick: the direction to walk (a unit 2d vector, or zero) and the yaw to face */
+/* v1.265 (HMP's training data: links whose path runs through a prop failed 30%, clear ones 8%): Halo's obstacle
+avoidance (path_avoid_obstacles, in every search's path build) looks for objects only within 4 world units of a path
+step's start, and a bot's step can run 40: a prop farther along was never seen. Every BOTS_OBSTACLE_STRIDE walked
+along a step that still reaches past that, the way ahead (BOTS_OBSTACLE_LOOK) is looked over for an object's
+pathfinding sphere near the line; one there = a search from here, whose avoidance now sees it. A path already round it
+doesn't run through it, so it asks no more */
+#define BOTS_OBSTACLE_REACH 4.0f            /* (path_obstacles.c's: objects within this of a step's start) */
+#define BOTS_OBSTACLE_STRIDE 2.5f
+#define BOTS_OBSTACLE_LOOK 6.0f
+#define BOTS_OBSTACLE_SEARCH_TICKS 15       /* (not more often than every half second) */
+
+static boolean bots_obstacle_ahead(
+	long unit_index,
+	real_point3d const *from,
+	real_point3d const *to)
+{
+	struct object_datum *unit = object_get(unit_index);
+	real dx = to->x - from->x, dy = to->y - from->y;
+	real length = sqrtf(dx * dx + dy * dy), look, ux, uy;
+	long objects[64];
+	real_point3d center;
+	short count, k;
+
+	if (length <= BOTS_OBSTACLE_REACH)
+		return FALSE;
+	look = length < BOTS_OBSTACLE_LOOK ? length : BOTS_OBSTACLE_LOOK;
+	ux = dx / length;
+	uy = dy / length;
+	center.x = from->x + ux * look * 0.5f;
+	center.y = from->y + uy * look * 0.5f;
+	center.z = from->z + (to->z - from->z) * (look / length) * 0.5f;
+	count = objects_in_sphere(_object_mask_biped, FLAG(_object_type_scenery) | FLAG(_object_type_vehicle),
+		&unit->object.location, &center, look * 0.5f + 3.0f, objects, (short)NUMBEROF(objects));
+	for (k = 0; k < count; k++)
+	{
+		struct object_datum *object = object_get(objects[k]);
+		struct object_definition const *definition = object_definition_get(object->definition_index);
+		struct collision_model const *model;
+		real_matrix4x3 world;
+		short sphere;
+
+		if (TEST_FLAG(object->object.flags, _object_invisible_bit) ||
+			TEST_FLAG(definition->object.flags, _object_not_pathfinding_obstacle_bit) ||
+			definition->object.collision_model.index == NONE)
+		{
+			continue;
+		}
+		model = collision_model_definition_get(definition->object.collision_model.index);
+		if (model->pathfinding_spheres.count <= 0)
+			continue;
+		object_get_world_matrix(objects[k], &world);
+		for (sphere = 0; sphere < MIN(model->pathfinding_spheres.count, 16); sphere++)
+		{
+			struct pathfinding_sphere const *p = TAG_BLOCK_GET_ELEMENT(&model->pathfinding_spheres, sphere,
+				struct pathfinding_sphere);
+			real_point3d at;
+			real radius, t, side;
+
+			if (p->node_index != (word)NONE)
+			{
+				real_matrix4x3 const *node = object_get_node_matrix(objects[k], p->node_index);
+
+				matrix4x3_transform_point(node, &p->center, &at);
+				radius = p->radius * node->scale;
+			}
+			else
+			{
+				matrix4x3_transform_point(&world, &p->center, &at);
+				radius = p->radius * world.scale;
+			}
+			/* (on the way: ahead within the look, beside the line by less than its radius and a body's, and at
+			walking height, not a floor above or below) */
+			t = (at.x - from->x) * ux + (at.y - from->y) * uy;
+			side = (at.x - from->x) * uy - (at.y - from->y) * ux;
+			if (t > 0.0f && t < look + radius && fabsf(side) < radius + 0.3f &&
+				at.z + radius > from->z - 0.5f && at.z - radius < from->z + 1.5f)
+			{
+				return TRUE;
+			}
+		}
+	}
+	return FALSE;
+}
+
 static void bots_walk(
 	struct bots_brain *brain,
 	long absolute_player_index,
@@ -4087,6 +4176,18 @@ static void bots_walk(
 				bots_go_straight(brain, &position, hop_point);
 			else
 				bots_want_search(brain, now);
+		}
+		/* (v1.265: a prop farther along the step than the search's avoidance looked: bots_obstacle_ahead) */
+		else if (!brain->driving && bots_distance2d(&position, &brain->obstacle_look_from) >= BOTS_OBSTACLE_STRIDE)
+		{
+			brain->obstacle_look_from = position;
+			if (now - brain->obstacle_search_at >= BOTS_OBSTACLE_SEARCH_TICKS &&
+				bots_obstacle_ahead(unit_index, &position, &brain->steps[brain->step_index]))
+			{
+				brain->obstacle_search_at = now;
+				bots_route.obstacle_searches++;
+				bots_want_search(brain, now);
+			}
 		}
 	}
 	else if (!brain->straight)
