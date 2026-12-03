@@ -478,6 +478,14 @@ leaf_index_ready:
 
 /* ---------- private code */
 
+/* oxbox (v1.264 test): where the gather stops (structure_render.c's opence.ini level_triangles: past the cap when
+the frame's triangle build culls and drops the farthest itself) */
+#if defined(HALO_XBOX_TARGET)
+#define LEVEL_GATHER_LIMIT structure_level_gather_limit
+#else
+#define LEVEL_GATHER_LIMIT MAXIMUM_RENDERED_ENVIRONMENT_SURFACES
+#endif
+
 #if defined(OXBOX_SURFACE_COUNT)
 /* lab (v1.261, Llama's maps with "portal issues"): how many structure triangles each pass would draw without the
 cap (the visible subclusters' surfaces, each once), against MAXIMUM_RENDERED_ENVIRONMENT_SURFACES: 'surfaces' lines */
@@ -650,7 +658,7 @@ static void structure_visibility_traverse_subclusters(
 		struct render_frustum *frustum;
 		long subcluster_index;
 
-		if (render.environment_surface_count >= MAXIMUM_RENDERED_ENVIRONMENT_SURFACES)
+		if (render.environment_surface_count >= LEVEL_GATHER_LIMIT)
 		{
 			break;
 		}
@@ -672,7 +680,7 @@ static void structure_visibility_traverse_subclusters(
 			long *surface_index_buffer;
 			long surface_list_index;
 
-			if (render.environment_surface_count >= MAXIMUM_RENDERED_ENVIRONMENT_SURFACES)
+			if (render.environment_surface_count >= LEVEL_GATHER_LIMIT)
 			{
 				break;
 			}
@@ -703,7 +711,7 @@ static void structure_visibility_traverse_subclusters(
 
 				if (!BIT_VECTOR_TEST_FLAG(render.environment_surface_flags, *surface_index_buffer))
 				{
-					if (render.environment_surface_count >= MAXIMUM_RENDERED_ENVIRONMENT_SURFACES)
+					if (render.environment_surface_count >= LEVEL_GATHER_LIMIT)
 					{
 						break;
 					}
@@ -786,7 +794,7 @@ static void structure_visibility_traverse_surface_lists(
 			{
 				long surface_index;
 
-				if (render.environment_surface_count >= MAXIMUM_RENDERED_ENVIRONMENT_SURFACES)
+				if (render.environment_surface_count >= LEVEL_GATHER_LIMIT)
 				{
 					break;
 				}

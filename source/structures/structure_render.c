@@ -1352,12 +1352,249 @@ static void structure_render_pass(
 
 /* ---------- public code */
 
+#if defined(HALO_XBOX_TARGET)
+/* oxbox (v1.264 test, Llama: which is better for levels whose views want more than the Xbox's 16,384 triangles: back
+faces culled with the farthest dropped, or a bigger cap). opence.ini level_triangles:
+	0: as retail: the first 16,384 in the level's own order (structure_visibility's gather stops there)
+	1: in a frame that wants more, the triangles facing away dropped (opaque environment shaders: the renderer culls
+	   them anyway, D3DCULL_CCW), then if still more, the farthest (8 world-unit rings from the camera)
+	2: the cap 32,768 in the level's own order (a 32,768-long list and a 49,152-triangle buffer: +160 KB at boot)
+	3: as 1, the facing-away ones dropped in every frame
+	4: mode 2's room made at boot, and a perf sweep pass plays its maps once in each mode (0, 2, 1, 3: oxbox_perf.c's
+	   rounds, sweep_p<N> to sweep_p<N+3>); 0 outside the sweep
+The sweep logs a run's counts (oxbox_perf.c) */
+int oxbox_setting_level_triangles;
+struct structure_level_triangle_counts structure_level_triangles;
+long structure_level_gather_limit = MAXIMUM_RENDERED_ENVIRONMENT_SURFACES;
+static long level_indices_storage[MAXIMUM_RENDERED_ENVIRONMENT_SURFACES];
+
+/* walks a level's materials in order, for the material a surface is in */
+struct level_material_cursor
+{
+	struct structure_bsp *structure;
+	short lightmap, material;
+	long first, end;
+	struct structure_material *m;
+};
+
+static struct structure_material *level_material_for(
+	struct level_material_cursor *c,
+	long index)
+{
+	short restarts = 0;
+
+	for (;;)
+	{
+		struct structure_lightmap *lightmap;
+
+		if (c->m && index >= c->first && index < c->end)
+			return c->m;
+		if ((c->m && index < c->first) || c->lightmap >= c->structure->lightmaps.count)
+		{
+			/* (behind the cursor, or past the last: from the start again, once) */
+			if (restarts++)
+				return NULL;
+			c->lightmap = 0;
+			c->material = -1;
+			c->m = NULL;
+			if (!c->structure->lightmaps.count)
+				return NULL;
+		}
+		lightmap = TAG_BLOCK_GET_ELEMENT(&c->structure->lightmaps, c->lightmap, struct structure_lightmap);
+		if (++c->material >= lightmap->materials.count)
+		{
+			c->lightmap++;
+			c->material = -1;
+			c->m = NULL;
+			continue;
+		}
+		c->m = TAG_BLOCK_GET_ELEMENT(&lightmap->materials, c->material, struct structure_material);
+		c->first = c->m->first_surface_index;
+		c->end = c->first + c->m->surface_count;
+	}
+}
+
+/* a surface's corners (the material's compressed vertices: the position first), FALSE if one is past them */
+static boolean level_triangle_corners(
+	struct structure_material const *m,
+	struct structure_surface const *surface,
+	real_point3d const **corners)
+{
+	long limit = m->compressed_vertex_data.size / 0x20;
+	short k;
+
+	for (k = 0; k < NUMBER_OF_VERTICES_PER_TRIANGLE; k++)
+	{
+		if ((long)surface->vertex_indices[k] >= limit)
+			return FALSE;
+		corners[k] = (real_point3d const *)((byte const *)m->compressed_vertex_data.address +
+			(long)surface->vertex_indices[k] * 0x20);
+	}
+	return TRUE;
+}
+
+static long level_triangle_ring(
+	real_point3d const **corners)
+{
+	real_point3d const *camera = &render.camera.position;
+	real x = (corners[0]->x + corners[1]->x + corners[2]->x) * (1.0f / 3.0f) - camera->x;
+	real y = (corners[0]->y + corners[1]->y + corners[2]->y) * (1.0f / 3.0f) - camera->y;
+	real z = (corners[0]->z + corners[1]->z + corners[2]->z) * (1.0f / 3.0f) - camera->z;
+	long ring = (long)(__builtin_sqrtf(x * x + y * y + z * z) * 0.125f);
+
+	return ring < 31 ? ring : 31;
+}
+
+/* mode 1 (a frame over the cap) and mode 3 (every frame): the visible surfaces facing away dropped, then the farthest
+past the cap; render.environment_surface_count left as what's drawn */
+static void level_triangles_filter(
+	struct structure_bsp *structure)
+{
+	unsigned long *flags = render.environment_surface_flags;
+	long const count = structure->surfaces.count;
+	long const cap = MAXIMUM_RENDERED_ENVIRONMENT_SURFACES;
+	struct structure_surface const *surfaces;
+	struct level_material_cursor cursor;
+	long base, back = 0, front, rings[32], ring, kept, keep_in_ring;
+
+	if (count <= 0)
+		return;
+	surfaces = TAG_BLOCK_GET_ELEMENT(&structure->surfaces, 0, struct structure_surface);
+	csmemset(&cursor, 0, sizeof(cursor));
+	cursor.structure = structure;
+	cursor.material = -1;
+	for (base = 0; base < count; base += LONG_BITS)
+	{
+		unsigned long bits = flags[base / LONG_BITS];
+
+		while (bits)
+		{
+			long const index = base + __builtin_ctzl(bits);
+			struct structure_material *m;
+			real_point3d const *p[NUMBER_OF_VERTICES_PER_TRIANGLE];
+
+			bits &= bits - 1;
+			if (index >= count)
+				break;
+			m = level_material_for(&cursor, index);
+			if (m && m->shader.group_tag == 0x73656E76UL /* 'senv' */ && level_triangle_corners(m, &surfaces[index], p))
+			{
+				real ax = p[1]->x - p[0]->x, ay = p[1]->y - p[0]->y, az = p[1]->z - p[0]->z;
+				real bx = p[2]->x - p[0]->x, by = p[2]->y - p[0]->y, bz = p[2]->z - p[0]->z;
+				real_point3d const *camera = &render.camera.position;
+
+				if ((ay * bz - az * by) * (camera->x - p[0]->x) + (az * bx - ax * bz) * (camera->y - p[0]->y) +
+					(ax * by - ay * bx) * (camera->z - p[0]->z) > 0.0f)
+				{
+					flags[base / LONG_BITS] &= ~(1ul << (index - base));
+					back++;
+				}
+			}
+		}
+	}
+	front = render.environment_surface_count - back;
+	structure_level_triangles.back = back;
+	render.environment_surface_count = front;
+	if (front <= cap)
+		return;
+	/* (still over: the rings' counts, then the farthest dropped: whole rings past the one the cap falls in, and the
+	last of that one's in the level's order) */
+	csmemset(rings, 0, sizeof(rings));
+	csmemset(&cursor, 0, sizeof(cursor));
+	cursor.structure = structure;
+	cursor.material = -1;
+	for (base = 0; base < count; base += LONG_BITS)
+	{
+		unsigned long bits = flags[base / LONG_BITS];
+
+		while (bits)
+		{
+			long const index = base + __builtin_ctzl(bits);
+			struct structure_material *m;
+			real_point3d const *p[NUMBER_OF_VERTICES_PER_TRIANGLE];
+
+			bits &= bits - 1;
+			if (index >= count)
+				break;
+			m = level_material_for(&cursor, index);
+			rings[m && level_triangle_corners(m, &surfaces[index], p) ? level_triangle_ring(p) : 31]++;
+		}
+	}
+	for (ring = 0, kept = 0; ring < 31 && kept + rings[ring] <= cap; ring++)
+		kept += rings[ring];
+	keep_in_ring = cap - kept;
+	csmemset(&cursor, 0, sizeof(cursor));
+	cursor.structure = structure;
+	cursor.material = -1;
+	for (base = 0; base < count; base += LONG_BITS)
+	{
+		unsigned long bits = flags[base / LONG_BITS];
+
+		while (bits)
+		{
+			long const index = base + __builtin_ctzl(bits);
+			struct structure_material *m;
+			real_point3d const *p[NUMBER_OF_VERTICES_PER_TRIANGLE];
+			long this_ring;
+
+			bits &= bits - 1;
+			if (index >= count)
+				break;
+			m = level_material_for(&cursor, index);
+			this_ring = m && level_triangle_corners(m, &surfaces[index], p) ? level_triangle_ring(p) : 31;
+			if (this_ring < ring || (this_ring == ring && keep_in_ring-- > 0))
+				continue;
+			flags[base / LONG_BITS] &= ~(1ul << (index - base));
+		}
+	}
+	structure_level_triangles.dropped = front - cap;
+	render.environment_surface_count = cap;
+}
+
+/* each frame, before the level's triangles are built: the list's room (once), the gather's limit for the next frame,
+and modes 1 and 3's filter */
+static void structure_level_triangles_prepare(
+	struct structure_bsp *structure)
+{
+	extern long oxbox_dynamic_triangles_room;   /* (rasterizer_xbox_draw_primitives.c) */
+	int mode = oxbox_setting_level_triangles;
+
+	if (!render.environment_surface_indices)
+	{
+		render.environment_surface_indices = level_indices_storage;
+		if (mode == 2 || mode == 4)
+		{
+			long *big = (long *)malloc(LEVEL_TRIANGLES_BIG * sizeof(long));
+
+			if (big)
+				render.environment_surface_indices = big;
+		}
+	}
+	/* (mode 2 only with both rooms made at boot; 4 outside the sweep's rounds is 0) */
+	if (mode == 4 || (mode == 2 && (render.environment_surface_indices == level_indices_storage ||
+		oxbox_dynamic_triangles_room <= MAXIMUM_RENDERED_ENVIRONMENT_SURFACES * 2)))
+	{
+		mode = 0;
+	}
+	structure_level_triangles.wanted = render.environment_surface_count;
+	structure_level_triangles.back = structure_level_triangles.dropped = 0;
+	structure_level_triangles.at_cap = render.environment_surface_count >= structure_level_gather_limit;
+	if (mode == 3 || (mode == 1 && render.environment_surface_count > MAXIMUM_RENDERED_ENVIRONMENT_SURFACES))
+		level_triangles_filter(structure);
+	structure_level_gather_limit = mode == 1 || mode == 3 ? MAXIMUM_SURFACES_PER_STRUCTURE :
+		mode == 2 ? LEVEL_TRIANGLES_BIG : MAXIMUM_RENDERED_ENVIRONMENT_SURFACES;
+}
+#endif
+
 void structure_render_preprocess(
 	void)
 {
 	struct structure_bsp *structure_bsp = global_structure_bsp_get();
 
 	profile_enter(render_structure_build_triangle_arrays_section);
+#if defined(HALO_XBOX_TARGET)
+	structure_level_triangles_prepare(structure_bsp);
+#endif
 #if defined(OXBOX_LIGHT_COUNT)
 	{
 		static long frames;
