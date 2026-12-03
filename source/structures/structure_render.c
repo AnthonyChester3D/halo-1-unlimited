@@ -1563,7 +1563,9 @@ static struct
 	unsigned long identity; /* (FNV-1a of the map's header) */
 } level_room;
 
-#define LEVEL_TRIANGLES_HINT 12000          /* (a showcase.txt count over this borrows: HMP's views aren't the console's) */
+#define LEVEL_TRIANGLES_HINT 16384          /* (a showcase.txt count over this borrows. HMP 1.252 counts as the gather does, over
+                                               every spot and direction a player has, so its count is the most a view wants; until
+                                               then the hint was HMP's level views and could come in under the console, hence 12000) */
 /* (port/linux/game/hmp_maps.c: the folder's showcase.txt hint, and d:\level_triangles.bin) */
 extern long hmp_maps_level_triangles_hint(char const *level_name);
 extern boolean hmp_maps_level_triangles_listed(unsigned long identity);
