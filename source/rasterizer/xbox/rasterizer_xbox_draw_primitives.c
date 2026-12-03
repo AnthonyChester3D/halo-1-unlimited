@@ -365,7 +365,9 @@ static struct dynamic_triangles_globals dynamic_triangles = {0};
 #endif
 /* oxbox (v1.264 test): the dynamic triangles' room (opence.ini level_triangles 2: 16,384 more, the level's cap 32,768,
 structure_render.c) */
+#if defined(HALO_XBOX_TARGET)
 extern int oxbox_setting_level_triangles;
+#endif
 #define LEVEL_TRIANGLES_EXTRA 16384
 long oxbox_dynamic_triangles_room = RASTERIZER_MAXIMUM_DYNAMIC_TRIANGLES;   /* (structure_render.c checks it) */
 static D3DVertexBuffer *aux_dynamic_unlit_vb = NULL;
@@ -389,6 +391,7 @@ boolean rasterizer_dynamic_geometry_initialize(
 
 	/* oxbox (v1.264 test): opence.ini level_triangles 2 (the level's cap 32,768, structure_render.c) makes room for
 	the extra 16,384; not made = as before */
+#if defined(HALO_XBOX_TARGET)
 	if (oxbox_setting_level_triangles == 2 || oxbox_setting_level_triangles == 4)
 	{
 		result = IDirect3DDevice8_CreateIndexBuffer(global_d3d_device,
@@ -399,6 +402,7 @@ boolean rasterizer_dynamic_geometry_initialize(
 		else
 			oxbox_setting_level_triangles = 0;
 	}
+#endif
 	if (oxbox_dynamic_triangles_room > RASTERIZER_MAXIMUM_DYNAMIC_TRIANGLES)
 		result = 0;
 	else
