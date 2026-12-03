@@ -3959,23 +3959,8 @@ static boolean bots_obstacle_ahead(
 			real_point3d at;
 			real radius, t, side;
 
-			/* (a sphere on a node its object's model lacks: skipped, a map's mistake (New Mombasa Classic has one);
-			Halo's own avoidance would halt on it within 4 units of a step's start) */
-			if (p->node_index != (word)NONE && !object_has_node(objects[k], (short)p->node_index))
-			{
-#if !defined(HALO_XBOX_TARGET)
-				static long said_definition = NONE;
-
-				if (said_definition != object->definition_index)
-				{
-					said_definition = object->definition_index;
-					error(_error_silent, "bots: %s's pathfinding sphere %d is on node %d, which its model lacks",
-						tag_get_name(object->definition_index), sphere, p->node_index);
-				}
-#endif
-				continue;
-			}
-			if (p->node_index != (word)NONE)
+			/* (NONE = the object's own matrix; short in the tag, so compared as Halo's path_obstacles.c does) */
+			if ((word)p->node_index != (word)NONE)
 			{
 				real_matrix4x3 const *node = object_get_node_matrix(objects[k], p->node_index);
 
