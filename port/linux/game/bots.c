@@ -829,7 +829,16 @@ static boolean bots_log_enabled(
 #elif defined(HALO_XBOX_TARGET)
 	return oxbox_setting_bot_log != 0;
 #else
-	return FALSE;
+	/* (a server: HALO_BOT_LOG=1 in the environment, for lab runs) */
+	static int enabled = -1;
+
+	if (enabled < 0)
+	{
+		char const *value = getenv("HALO_BOT_LOG");
+
+		enabled = value && value[0] == '1';
+	}
+	return enabled;
 #endif
 }
 
