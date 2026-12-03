@@ -963,6 +963,23 @@ static void read_arguments(int first)
 	}
 }
 
+/* a path given relative to the current folder made whole: the servers run in folders of their own, so a relative
+--work had them looking for their maps in the wrong place */
+static void make_absolute(char *path, size_t size)
+{
+	char *current;
+	char whole[1024];
+
+	if (!path[0] || path[0] == '/' || path[0] == '\\' || (path[1] == ':' && path[0] != '\0'))
+		return;
+	current = SDL_GetCurrentDirectory();
+	if (!current)
+		return;
+	SDL_snprintf(whole, sizeof(whole), "%s%s", current, path);
+	SDL_free(current);
+	SDL_strlcpy(path, whole, size);
+}
+
 /* this program's path (the servers are copies of it) */
 static void find_executable(void)
 {
@@ -1028,6 +1045,10 @@ int server_train_main(int first_argument)
 	buffering (it buffers fully) and calls a size of 0 a bad argument, which ended the program) */
 	setvbuf(stdout, NULL, _IONBF, 0);
 	read_arguments(first_argument);
+	make_absolute(train.map_folder, sizeof(train.map_folder));
+	make_absolute(train.stock, sizeof(train.stock));
+	make_absolute(train.out, sizeof(train.out));
+	make_absolute(train.work, sizeof(train.work));
 	if (!train.map_folder[0] || !is_folder(train.map_folder))
 		return fail("give the map's folder: --train-map <folder> (Halo Map Porter's output: <group>\\<map>)");
 	if (!train.stock[0] || !is_folder(train.stock))
