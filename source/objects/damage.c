@@ -2279,13 +2279,21 @@ static long get_player_index_from_object_or_parents(
 
 	while (object_index != NONE)
 	{
+		/* port (v1.265): an object that's gone ends the walk: a projectile outlives its owner (a body garbage
+		collected while its last shots fly, an owner's vehicle destroyed), and its damage's owner_object_index then
+		names nothing. object_get halted the server there (data.c's 'unused or changed', CE Digsite Recall within
+		minutes of bots playing) */
+		struct object_datum *object = object_try_and_get(object_index);
+
+		if (!object)
+			break;
 		if (unit_try_and_get(object_index))
 		{
 			player_index = player_index_from_unit_index(object_index);
 			break;
 		}
 
-		object_index = object_get(object_index)->object.parent_object_index;
+		object_index = object->object.parent_object_index;
 	}
 
 	return player_index;
