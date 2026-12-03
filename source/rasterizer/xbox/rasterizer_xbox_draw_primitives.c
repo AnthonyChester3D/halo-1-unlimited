@@ -363,19 +363,54 @@ struct dynamic_triangles_globals dynamic_triangles = {0};
 #else
 static struct dynamic_triangles_globals dynamic_triangles = {0};
 #endif
-/* oxbox (v1.264 test): the dynamic triangles' room (opence.ini level_triangles 2: 16,384 more, the level's cap 32,768,
-structure_render.c) */
-#if defined(HALO_XBOX_TARGET)
-extern int oxbox_setting_level_triangles;
-#endif
+/* oxbox (v1.265): the dynamic triangles' room: 32,768, or 49,152 while a map that wants more of its level's
+triangles (the level's cap 32,768) has lent the buffer memory for it (structure_render.c's
+structure_level_triangles_memory: the AI's idle memory, until the map closes). Index buffers are the processor's
+(Xbox D3D copies indices into the push buffer as it draws), so the buffer's Data can point anywhere for a while */
 #define LEVEL_TRIANGLES_EXTRA 16384
 long oxbox_dynamic_triangles_room = RASTERIZER_MAXIMUM_DYNAMIC_TRIANGLES;   /* (structure_render.c checks it) */
+#if defined(HALO_XBOX_TARGET)
+static unsigned long dynamic_triangles_own_data;
+#endif
 static D3DVertexBuffer *aux_dynamic_unlit_vb = NULL;
 static boolean dynamic_triangles_overflow_warning = FALSE;
 static boolean dynamic_vertices_overflow_warning = FALSE;
 
 
 /* ---------- public code */
+
+#if defined(HALO_XBOX_TARGET)
+/* the bytes a lent buffer needs */
+long rasterizer_dynamic_triangles_room_bytes(
+	void)
+{
+	return (long)sizeof(struct rasterizer_triangle) * (RASTERIZER_MAXIMUM_DYNAMIC_TRIANGLES + LEVEL_TRIANGLES_EXTRA);
+}
+
+/* memory: the buffer's indices go there (rasterizer_dynamic_triangles_room_bytes of it) and its own memory is returned,
+free until NULL gives it back; NULL when there's no buffer. Only between frames */
+void *rasterizer_dynamic_triangles_room_lend(
+	void *memory)
+{
+	D3DIndexBuffer *buffer = dynamic_triangles.d3d_index_buffer;
+
+	if (!buffer)
+		return NULL;
+	if (memory)
+	{
+		if (!dynamic_triangles_own_data)
+			dynamic_triangles_own_data = buffer->Data;
+		buffer->Data = (unsigned long)memory;
+		oxbox_dynamic_triangles_room = RASTERIZER_MAXIMUM_DYNAMIC_TRIANGLES + LEVEL_TRIANGLES_EXTRA;
+		return (void *)dynamic_triangles_own_data;
+	}
+	if (dynamic_triangles_own_data)
+		buffer->Data = dynamic_triangles_own_data;
+	dynamic_triangles_own_data = 0;
+	oxbox_dynamic_triangles_room = RASTERIZER_MAXIMUM_DYNAMIC_TRIANGLES;
+	return NULL;
+}
+#endif
 
 boolean rasterizer_dynamic_geometry_initialize(
 	void)
@@ -389,23 +424,6 @@ boolean rasterizer_dynamic_geometry_initialize(
 		93,
 		global_d3d_device);
 
-	/* oxbox (v1.264 test): opence.ini level_triangles 2 (the level's cap 32,768, structure_render.c) makes room for
-	the extra 16,384; not made = as before */
-#if defined(HALO_XBOX_TARGET)
-	if (oxbox_setting_level_triangles == 2 || oxbox_setting_level_triangles == 4)
-	{
-		result = IDirect3DDevice8_CreateIndexBuffer(global_d3d_device,
-			sizeof(struct rasterizer_triangle) * (RASTERIZER_MAXIMUM_DYNAMIC_TRIANGLES + LEVEL_TRIANGLES_EXTRA),
-			RASTERIZER_DYNAMIC_BUFFER_USAGE, D3DFMT_INDEX16, RASTERIZER_DYNAMIC_BUFFER_POOL, &dynamic_triangles.d3d_index_buffer);
-		if (result >= 0 && dynamic_triangles.d3d_index_buffer)
-			oxbox_dynamic_triangles_room = RASTERIZER_MAXIMUM_DYNAMIC_TRIANGLES + LEVEL_TRIANGLES_EXTRA;
-		else
-			oxbox_setting_level_triangles = 0;
-	}
-#endif
-	if (oxbox_dynamic_triangles_room > RASTERIZER_MAXIMUM_DYNAMIC_TRIANGLES)
-		result = 0;
-	else
 	result = IDirect3DDevice8_CreateIndexBuffer(
 		global_d3d_device,
 		sizeof(struct rasterizer_triangle)*RASTERIZER_MAXIMUM_DYNAMIC_TRIANGLES,
@@ -636,6 +654,10 @@ void rasterizer_dynamic_geometry_dispose(
 
 	if (dynamic_triangles.d3d_index_buffer)
 	{
+#if defined(HALO_XBOX_TARGET)
+		/* (oxbox: its own memory back first, if lent: the release frees what Data points at) */
+		rasterizer_dynamic_triangles_room_lend(NULL);
+#endif
 		IDirect3DIndexBuffer8_Release(dynamic_triangles.d3d_index_buffer);
 		dynamic_triangles.d3d_index_buffer = NULL;
 	}

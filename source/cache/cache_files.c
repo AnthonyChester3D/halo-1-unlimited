@@ -649,6 +649,15 @@ void scenario_tags_unload(
 
 		mods_tags_unloaded();
 	}
+#if defined(HALO_XBOX_TARGET)
+	/* oxbox (v1.265): the level triangles' room given back (it was the AI's idle memory) and a map that went over the
+	cap remembered (source/structures/structure_render.c) */
+	{
+		extern void structure_level_triangles_map_closing(void);
+
+		structure_level_triangles_map_closing();
+	}
+#endif
 	/* port: the menus' tags go, and the map's own table comes back
 	(port/linux/game/menu_tags.c): after the texture cache, which writes to
 	the bitmaps it has loaded as it closes, theirs among them */
@@ -1526,7 +1535,7 @@ says (stock multiplayer maps: about 7 MB and 1 MB of 22 MB). What lies between t
 loaded: lent to the texture cache, in whole pages of its (texture_cache_lend), until the map closes. A bsp is
 read to its own place and only there; the ones of a level that has several all lie above the lowest. */
 static void cache_file_lend_free_tag_memory(
-	void)
+	char const *level_name)
 {
 	byte *tag_cache = physical_memory_get_tag_cache_base_address();
 	byte *start = tag_cache + ((cache_file_globals.header.tag_data_size + 0x3FFF) & ~0x3FFF);
@@ -1574,6 +1583,15 @@ static void cache_file_lend_free_tag_memory(
 			hmp_links_memory(&idle, &idle_size);
 		}
 #endif
+		/* (and a map whose views want more than 16,384 level triangles, 288 KB for room for 32,768, v1.265:
+		source/structures/structure_render.c) */
+		{
+			extern void structure_level_triangles_memory(char const *level_name, void const *map_header,
+				long map_header_size, void **idle, long *idle_size);
+
+			structure_level_triangles_memory(level_name, &cache_file_globals.header,
+				(long)sizeof(cache_file_globals.header), &idle, &idle_size);
+		}
 		if (idle_size < 0x10000)
 			idle = NULL, idle_size = 0;
 	}
@@ -1828,7 +1846,7 @@ long scenario_tags_load(
 #if defined(HALO_XBOX_TARGET)
 			/* oxbox: the tag cache's memory this map leaves free lent to the texture cache (not the menus') */
 			if (_stricmp(cache_file_globals.header.name, "ui"))
-				cache_file_lend_free_tag_memory();
+				cache_file_lend_free_tag_memory(scenario_name);
 #endif
 			OXBOX_PERF_LOAD(_oxbox_perf_load_tags_checked)
 			result = cache_file_globals.tag_header->scenario_tag_index;

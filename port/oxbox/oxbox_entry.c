@@ -764,8 +764,8 @@ static void read_settings(const char *path)
 		}
 		else if (same_text(name, "level_triangles"))
 		{
-			extern int oxbox_setting_level_triangles;   /* (the level triangle cap test: structure_render.c) */
-			oxbox_setting_level_triangles = value <= 4 ? value : 0;
+			extern int oxbox_setting_level_triangles;   /* (views over 16,384 level triangles: structure_render.c) */
+			oxbox_setting_level_triangles = value <= 2 ? value : 1;
 		}
 		else if (same_text(name, "res_scale"))
 		{

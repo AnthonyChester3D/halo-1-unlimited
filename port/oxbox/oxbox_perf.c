@@ -2593,9 +2593,6 @@ models' level of detail size (opence.ini lod_widescreen, render_objects.c) at ea
 in perf\sweep_p<N+r>.csv (its first line says the view), all in one boot; perf_sweep_report.py --compare sets two side by
 side */
 static long const sweep_lod_values[] = { 50, 75, 100 };
-/* v1.264 test: opence.ini level_triangles 4 with perf_sweep_pass N: the pass's maps played in each level triangle mode
-(structure_render.c), round r in perf\sweep_p<N+r>.csv, all in one boot */
-static long const sweep_level_values[] = { 0, 2, 1, 3 };
 
 struct sweep_done
 {
@@ -2647,7 +2644,8 @@ static struct
 	unsigned long objects_peak, actors_peak, particles_peak, effects_peak, free_kb_min;
 	unsigned __int64 columns[NUMBEROF(window_time_columns)];
 	unsigned long level_triangles, window_frames;   /* (the P rows' seconds the run measured, and their frames) */
-	unsigned long level_wanted, level_back, level_dropped, level_over_frames, level_wanted_most;   /* (v1.264 test) */
+	unsigned long level_wanted, level_back, level_dropped, level_over_frames, level_wanted_most;   /* (v1.264) */
+	boolean level_lent;                         /* (v1.265: the map had the room for 32,768) */
 	__int64 second_start;
 	unsigned long second_frames;
 	double low_seconds, under10_seconds, longest_low;
@@ -2664,7 +2662,6 @@ static struct
 	long pass;                                  /* (opence.ini perf_sweep_pass, 1-99: a pass of its own; 0 the normal one) */
 	boolean ffa;                                /* (opence.ini perf_sweep_ffa: a pass of its own plays free-for-all Slayer) */
 	long lod_rounds;                            /* (v1.201 perf_sweep_lod: the pass played again at each SWEEP_LOD_VALUES) */
-	long level_rounds;                          /* (v1.264 test: opence.ini level_triangles 4: a round a mode) */
 	long base_pass;                             /* (... the first round's pass; each round the next number) */
 	long base_lod;                              /* (... opence.ini's lod_widescreen, put back after) */
 	char results[24], marker[24];               /* (its files in perf\: sweep.csv, sweep_now.txt; sweep_r70.csv...) */
@@ -3079,6 +3076,34 @@ static void sweep_append(
 	CloseHandle(file);
 }
 
+/* v1.265: a run's busiest view of the level's triangles, a line in perf\sweep_triangles.txt (key, identity, run, bots,
+the most a frame wanted, frames over the cap, frames, 1 if the map had the room for 32,768): the map tracker shows the
+maps over the cap, so a library map whose showcase.txt lacks Halo Map Porter's hint goes back to it */
+static void sweep_triangles_line(
+	void)
+{
+	char path[64], text[200];
+	unsigned long put;
+	HANDLE file;
+
+	sweep_path(path, sizeof(path), "sweep_triangles.txt");
+	file = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+	if (file == INVALID_HANDLE_VALUE)
+		return;
+	if (!GetFileSize(file, NULL))
+	{
+		static char const head[] = "key,identity,run,bots,most,over_frames,frames,room\r\n";
+
+		WriteFile(file, head, sizeof(head) - 1, &put, NULL);
+	}
+	_snprintf(text, sizeof(text), "%s,%08lx,%ld,%d,%lu,%lu,%lu,%d\r\n", sweep.key, sweep.identity, sweep.run,
+		(int)sweep.bots, sweep.level_wanted_most, sweep.level_over_frames, sweep.window_frames, sweep.level_lent ? 1 : 0);
+	text[sizeof(text) - 1] = 0;
+	SetFilePointer(file, 0, NULL, FILE_END);
+	WriteFile(file, text, (unsigned long)strlen(text), &put, NULL);
+	CloseHandle(file);
+}
+
 static void sweep_marker(
 	long set)                                   /* (0 deleted, 1 written, 2 written as hung: the watchdog's, 3 as crashed) */
 {
@@ -3346,6 +3371,7 @@ static void sweep_clear_measures(
 	memset(sweep.columns, 0, sizeof(sweep.columns));
 	sweep.level_triangles = sweep.window_frames = 0;
 	sweep.level_wanted = sweep.level_back = sweep.level_dropped = sweep.level_over_frames = sweep.level_wanted_most = 0;
+	sweep.level_lent = FALSE;
 	sweep.second_frames = 0;
 	sweep.second_start = 0;
 	sweep.low_seconds = sweep.under10_seconds = sweep.longest_low = 0.0;
@@ -3601,13 +3627,17 @@ static void sweep_finish(
 			ticks_to_ms(sweep.time) / 1000.0);
 	else
 		platform_log("perf sweep: %s run %ld (%d bots): %s", sweep.key, sweep.run, (int)sweep.bots, status);
-	/* (v1.264 test: what the level's triangles did, opence.ini level_triangles) */
+	/* (v1.264: what the level's triangles did (structure_render.c); v1.265: the busiest view in
+	perf\sweep_triangles.txt too, for the map tracker: a map over the cap whose showcase.txt doesn't say so) */
 	if (sweep.window_frames)
-		platform_log("perf sweep: %s run %ld: level triangles (mode %d): a frame wanted %lu (most %lu), facing away %lu, "
-			"farthest dropped %lu, drawn %lu; frames at or over the cap %lu of %lu", sweep.key, sweep.run,
-			oxbox_setting_level_triangles, sweep.level_wanted / sweep.window_frames, sweep.level_wanted_most,
-			sweep.level_back / sweep.window_frames, sweep.level_dropped / sweep.window_frames,
+	{
+		platform_log("perf sweep: %s run %ld: level triangles%s: a frame wanted %lu (most %lu), facing away %lu, "
+			"farthest dropped %lu, drawn %lu; frames over the cap %lu of %lu", sweep.key, sweep.run,
+			sweep.level_lent ? " (room for 32768)" : "", sweep.level_wanted / sweep.window_frames,
+			sweep.level_wanted_most, sweep.level_back / sweep.window_frames, sweep.level_dropped / sweep.window_frames,
 			sweep.level_triangles / sweep.window_frames, sweep.level_over_frames, sweep.window_frames);
+		sweep_triangles_line();
+	}
 	if (!passed)
 	{
 		long failed_run = sweep.run;
@@ -4377,19 +4407,6 @@ static void sweep_initialize(
 				}
 				oxbox_setting_lod_widescreen = (int)sweep_lod_values[sweep.pass - sweep.base_pass];
 			}
-			else
-			{
-				extern int oxbox_setting_level_triangles;
-
-				if (oxbox_setting_level_triangles == 4)
-					sweep.level_rounds = 1;
-				if (sweep.level_rounds)
-				{
-					if (!sweep.base_pass)
-						sweep.base_pass = sweep.pass;
-					oxbox_setting_level_triangles = (int)sweep_level_values[sweep.pass - sweep.base_pass];
-				}
-			}
 		}
 		else
 		{
@@ -4734,17 +4751,7 @@ static long sweep_next(
 		return sweep.solo ? _oxbox_sweep_solo : _oxbox_sweep_multiplayer;
 	}
 	/* (v1.201: the next level-of-detail round, its own table: sweep_initialize again on the next pass number) */
-	if (sweep.base_pass && sweep.level_rounds && sweep.pass - sweep.base_pass + 1 < (long)NUMBEROF(sweep_level_values))
-	{
-		platform_log("perf sweep: level triangle round %ld (mode %ld) is done (%c:\\perf\\%s); the next: mode %ld",
-			sweep.pass - sweep.base_pass + 1, sweep_level_values[sweep.pass - sweep.base_pass], sweep.drive, sweep.results,
-			sweep_level_values[sweep.pass - sweep.base_pass + 1]);
-		sweep.pass++;
-		sweep.initialized = FALSE;
-		sweep.done_count = 0;
-		return sweep_next(key, size, bots);
-	}
-	if (sweep.base_pass && !sweep.level_rounds && sweep.pass - sweep.base_pass + 1 < (long)NUMBEROF(sweep_lod_values))
+	if (sweep.base_pass && sweep.pass - sweep.base_pass + 1 < (long)NUMBEROF(sweep_lod_values))
 	{
 		platform_log("perf sweep: level-of-detail round %ld (%ld%%) is done (%c:\\perf\\%s); the next: %ld%%",
 			sweep.pass - sweep.base_pass + 1, sweep_lod_values[sweep.pass - sweep.base_pass], sweep.drive, sweep.results,
@@ -4754,13 +4761,7 @@ static long sweep_next(
 		sweep.done_count = 0;
 		return sweep_next(key, size, bots);
 	}
-	if (sweep.base_pass && sweep.level_rounds)
-	{
-		extern int oxbox_setting_level_triangles;
-
-		oxbox_setting_level_triangles = 0;
-	}
-	else if (sweep.base_pass)
+	if (sweep.base_pass)
 	{
 		extern int oxbox_setting_lod_widescreen;
 
@@ -5143,10 +5144,13 @@ static void perf_mark(
 		window.level_wanted += (unsigned long)structure_level_triangles.wanted;
 		window.level_back += (unsigned long)structure_level_triangles.back;
 		window.level_dropped += (unsigned long)structure_level_triangles.dropped;
-		if (structure_level_triangles.at_cap || structure_level_triangles.wanted > MAXIMUM_RENDERED_ENVIRONMENT_SURFACES)
+		if (structure_level_triangles.at_cap || structure_level_triangles.wanted > (structure_level_triangles.lent ?
+			LEVEL_TRIANGLES_BIG : MAXIMUM_RENDERED_ENVIRONMENT_SURFACES))
 			window.level_over_frames++;
 		if ((unsigned long)structure_level_triangles.wanted > window.level_wanted_most)
 			window.level_wanted_most = (unsigned long)structure_level_triangles.wanted;
+		if (structure_level_triangles.lent)
+			sweep.level_lent = TRUE;
 		window.dynamic_lights += debug_rasterizer_light_count > 0 ? debug_rasterizer_light_count : 0;
 		window.dynamic_triangles += dynamic_triangles.triangle_count;
 		if ((unsigned long)dynamic_triangles.triangle_count > window.dynamic_triangles_peak)

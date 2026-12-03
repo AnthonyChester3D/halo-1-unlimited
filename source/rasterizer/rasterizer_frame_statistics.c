@@ -468,6 +468,11 @@ long rasterizer_frame_statistics_count_dynamic_vertices(
 void rasterizer_frame_statistics_draw(
 	void)
 {
+#if defined(OXBOX_STRIP)
+	/* oxbox (v1.265): the debug statistics pages aren't drawn (rasterizer_stats, a developer's global: their scratch
+	isn't made either, rasterizer_frame_statistics_initialize below): resident room */
+	return;
+#else
 	if (rasterizer_debug_options.statistics_mode)
 	{
 		char frame_statistics_string[STATISTICS_TEXT_BUFFER_SIZE];
@@ -958,6 +963,7 @@ void rasterizer_frame_statistics_draw(
 	}
 
 	return;
+#endif
 }
 
 void rasterizer_frame_statistics_end(

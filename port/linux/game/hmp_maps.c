@@ -2636,6 +2636,85 @@ char const *hmp_campaigns_level_name(long position)
 	return i == NONE ? NULL : MAP_KEY(i);
 }
 
+/* ---------- oxbox (v1.265): the level triangles' room (source/structures/structure_render.c)
+
+A map whose views want more than 16,384 level triangles borrows room for 32,768 at load when its folder's showcase.txt
+says so ("# h1u level_triangles <count>", Halo Map Porter's busiest view: a comment to older readers, which refuse a
+showcase.txt with unknown lines), or when it went over on this Xbox before: d:\level_triangles.bin, "OXLT" then up to
+256 maps' identities (FNV-1a of the map's header, u32 each), newest last. */
+#define LEVEL_ROOM_FILE "d:\\level_triangles.bin"
+#define LEVEL_ROOM_MOST 256
+#define LEVEL_ROOM_MAGIC 0x544C584FUL   /* ("OXLT") */
+
+static long level_room_read(unsigned long *ids)
+{
+	HANDLE file = CreateFileA(LEVEL_ROOM_FILE, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+	unsigned long got = 0;
+	long count = 0;
+	if (file == INVALID_HANDLE_VALUE) return 0;
+	if (ReadFile(file, ids, (LEVEL_ROOM_MOST + 1) * 4, &got, NULL) && got >= 4 && ids[0] == LEVEL_ROOM_MAGIC)
+		count = (long)(got / 4) - 1;
+	CloseHandle(file);
+	return count;
+}
+
+boolean hmp_maps_level_triangles_listed(unsigned long identity)
+{
+	unsigned long ids[LEVEL_ROOM_MOST + 1];
+	long count = level_room_read(ids), k;
+	for (k = 1; k <= count; k++) if (ids[k] == identity) return TRUE;
+	return FALSE;
+}
+
+void hmp_maps_level_triangles_remember(unsigned long identity)
+{
+	unsigned long ids[LEVEL_ROOM_MOST + 1], put;
+	long count = level_room_read(ids);
+	HANDLE file;
+	if (count >= LEVEL_ROOM_MOST)
+	{
+		memmove(&ids[1], &ids[2], (LEVEL_ROOM_MOST - 1) * 4);   /* (full: the oldest goes) */
+		count = LEVEL_ROOM_MOST - 1;
+	}
+	ids[0] = LEVEL_ROOM_MAGIC;
+	ids[++count] = identity;
+	file = CreateFileA(LEVEL_ROOM_FILE, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+	if (file == INVALID_HANDLE_VALUE) return;
+	WriteFile(file, ids, (unsigned long)(count + 1) * 4, &put, NULL);
+	CloseHandle(file);
+}
+
+long hmp_maps_level_triangles_hint(char const *level_name)
+{
+	static char const tag[] = "# h1u level_triangles ";
+	char path[310], buffer[512];
+	long count = 0, matched = 0, k;
+	unsigned long got;
+	boolean line_start = TRUE, number = FALSE;
+	HANDLE file;
+	if (!hmp_map_folder_file(level_name, "showcase.txt", path, sizeof(path))) return 0;
+	file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+	if (file == INVALID_HANDLE_VALUE) return 0;
+	while (ReadFile(file, buffer, sizeof(buffer), &got, NULL) && got)
+	{
+		for (k = 0; k < (long)got; k++)
+		{
+			char c = buffer[k];
+			if (number)
+			{
+				if (c >= '0' && c <= '9' && count < 1000000) { count = count * 10 + (c - '0'); continue; }
+				CloseHandle(file);
+				return count;
+			}
+			if (c == '\n' || c == '\r') { line_start = TRUE; matched = 0; continue; }
+			if (line_start && lower(c) == tag[matched]) { if (!tag[++matched]) number = TRUE; continue; }
+			line_start = FALSE;
+		}
+	}
+	CloseHandle(file);
+	return count;
+}
+
 #endif /* HALO_XBOX_TARGET */
 
 

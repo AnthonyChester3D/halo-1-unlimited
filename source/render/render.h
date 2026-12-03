@@ -109,8 +109,8 @@ struct render_globals
 	/* port: a long, as a short would wrap at the raised count */
 	long environment_surface_count;
 #if defined(HALO_XBOX_TARGET)
-	/* oxbox (v1.264): the list's room depends on opence.ini level_triangles (structure_render.c's
-	structure_level_triangles_prepare sets it before the frame's first use) */
+	/* oxbox (v1.264): 16,384 long, or 32,768 on a map that borrowed the room (structure_render.c's
+	structure_level_triangles_memory) */
 	long *environment_surface_indices;
 #else
 	long environment_surface_indices[MAXIMUM_RENDERED_ENVIRONMENT_SURFACES];
@@ -118,13 +118,14 @@ struct render_globals
 };
 
 #if defined(HALO_XBOX_TARGET)
-/* oxbox (v1.264 test, structure_render.c): what the level's triangles did this frame, for the perf sweep */
+/* oxbox (v1.264, structure_render.c): what the level's triangles did this frame, for the perf sweep */
 struct structure_level_triangle_counts
 {
 	long wanted;     /* (the visible ones, before back faces and the cap; at the cap in modes 0 and 2) */
 	long back;       /* (dropped facing away) */
 	long dropped;    /* (dropped farthest, over the cap) */
-	long at_cap;     /* (modes 0 and 2: the list reached the cap: there may have been more) */
+	long at_cap;     /* (the gather reached its limit: there may have been more; only with level_triangles 0) */
+	long lent;       /* (v1.265: the map has the room for 32,768) */
 };
 extern struct structure_level_triangle_counts structure_level_triangles;
 extern int oxbox_setting_level_triangles;
