@@ -480,6 +480,7 @@ static struct
 	/* (v1.227: how much the bots have trained on this map, kept in the file's trained line: ticks with a bot acting,
 	games, things learned (links found good, unusable, jumps, vehicles that don't fit); the ticks at the last save) */
 	long trained_ticks, trained_games, learned_facts, trained_saved;
+	boolean learning_off;                   /* (v1.263: the map's bots.txt was trained enough: nothing learned here) */
 	/* the ladders (bot files' ladder lines): a link climbed by walking along the ladder's facing, into it, until the
 	feet are above the top end, then on to the top end */
 	short ladder_count;
@@ -2146,6 +2147,32 @@ static long bots_learned_read(
 	return lines;
 }
 
+#if defined(HALO_XBOX_TARGET)
+/* v1.263: a map whose bots.txt was trained this much (its trained line: halo --train-map on a PC, Halo Map Porter's
+"Train bots") doesn't learn on an Xbox: no learned file read, none written (the 64 KB borrowed at each save and at
+the load, and the disk writes during play, saved). Other maps go on learning as they're played */
+#define BOTS_TRAINED_ENOUGH_SECONDS 3600
+
+/* the seconds a bot file's trained line gives (text: the file, as bots_learned_read left it), 0 without one */
+static long bots_file_trained_seconds(
+	char const *text)
+{
+	char const *c;
+
+	for (c = text; *c; c++)
+	{
+		if ((c == text || c[-1] == '\n') && c[0] == 't' && !csstrncmp(c, "trained", 7))
+		{
+			real seconds = 0.0f;
+
+			c += 7;
+			return bots_learned_number(&c, &seconds) && seconds > 0.0f ? (long)seconds : 0;
+		}
+	}
+	return 0;
+}
+#endif
+
 static void bots_learned_load(
 	void)
 {
@@ -2158,7 +2185,7 @@ static void bots_learned_load(
 		return;
 	if (bots_learned_path(FALSE, path, sizeof(path)))
 		baked = bots_learned_read(path, text, FALSE);
-	if (bots_learned_path(TRUE, path, sizeof(path)))
+	if (!bots_route.learning_off && bots_learned_path(TRUE, path, sizeof(path)))
 		learned = bots_learned_read(path, text, FALSE);
 	free(text);
 	bots_route.learned_dirty = FALSE;
@@ -2178,11 +2205,25 @@ static void bots_learned_load_nodes(
 	short before = bots_route.waypoint_count;
 	long baked = 0, learned = 0;
 
+	bots_route.learning_off = FALSE;
 	if (!text)
 		return;
+	text[0] = 0;   /* (a map without a bots.txt: nothing to scan) */
 	if (bots_learned_path(FALSE, path, sizeof(path)))
+	{
 		baked = bots_learned_read(path, text, TRUE);
-	if (bots_learned_path(TRUE, path, sizeof(path)))
+#if defined(HALO_XBOX_TARGET)
+		/* (an Xbox alone: a server always learns, and the bot trainer's servers must) */
+		{
+			long trained = bots_file_trained_seconds(text);
+
+			bots_route.learning_off = trained >= BOTS_TRAINED_ENOUGH_SECONDS;
+			if (bots_route.learning_off && bots_log_enabled())
+				bots_log("bots: %s: trained bots.txt (%ld h): not learning", bots_route.map, trained / 3600);
+		}
+#endif
+	}
+	if (!bots_route.learning_off && bots_learned_path(TRUE, path, sizeof(path)))
 		learned = bots_learned_read(path, text, TRUE);
 	free(text);
 	if ((baked || learned) && bots_log_enabled())
@@ -2198,7 +2239,8 @@ static void bots_learned_save(
 	long length, lines = 0;
 	short from, link, nodes_written;
 
-	if ((!bots_route.learned_dirty && bots_route.trained_ticks - bots_route.trained_saved < 60 * BOTS_TICKS_PER_SECOND) ||
+	if (bots_route.learning_off ||
+		(!bots_route.learned_dirty && bots_route.trained_ticks - bots_route.trained_saved < 60 * BOTS_TICKS_PER_SECOND) ||
 		!bots_learned_path(TRUE, path, sizeof(path)))
 		return;
 	bots_route.learned_dirty = FALSE;
@@ -2206,11 +2248,8 @@ static void bots_learned_save(
 	if (!(text = (char *)malloc(BOTS_LEARNED_FILE_MAXIMUM)))
 		return;
 	length = halo_linux_snprintf(text, BOTS_LEARNED_FILE_MAXIMUM,
-		"# What the bots learned on %s; deleting this file forgets it.\r\n"
-		"# node <x y z>: a waypoint\r\n"
-		"# l <from> <to>, node numbers: g walked, b unusable, j gap jump, J failed jump, c straight, v too narrow\r\n"
-		"# ladder <foot> <top> <facing i j>\r\n"
-		"# trained <bot-seconds> <games> <facts learned>\r\n"
+		"# What the bots learned on %s (deleting it forgets it). l <from> <to>: g walked, b unusable, j jump, J failed,"
+		" c straight, v narrow\r\n"
 		"trained %ld %ld %ld\r\n",
 		bots_route.map, bots_route.trained_ticks / BOTS_TICKS_PER_SECOND, bots_route.trained_games,
 		bots_route.learned_facts);
