@@ -284,6 +284,17 @@ static void read_flags(char const *c, char const *end, unsigned char *flags, uns
 	}
 }
 
+/* whether the line [c, end) holds the text (strstr would look on past the line's end, through the rest of the file) */
+static int line_has(char const *c, char const *end, char const *text)
+{
+	size_t length = strlen(text);
+
+	for (; c + length <= end; c++)
+		if (!strncmp(c, text, length))
+			return 1;
+	return 0;
+}
+
 /* a file's lines into the model; its own trained line added up when count_trained; its comment lines kept when
 comments (the map's own file) */
 static void model_read(struct train_model *model, char const *text, size_t size, int count_trained, int comments)
@@ -351,7 +362,7 @@ static void model_read(struct train_model *model, char const *text, size_t size,
 			}
 		}
 		else if (comments && c[0] == '#' && train.comment_count < TRAIN_MOST_COMMENTS &&
-			!strstr(c, "trained by Halo 1 Unlimited") && (size_t)(end - c) < sizeof(train.comments[0]))
+			!line_has(c, end, "trained by Halo 1 Unlimited") && (size_t)(end - c) < sizeof(train.comments[0]))
 		{
 			size_t length = (size_t)(end - c);
 
