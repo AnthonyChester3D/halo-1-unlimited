@@ -349,10 +349,15 @@ struct distributed_coop_event
 	real reals[3];
 };
 
+/* (v1.266: events go in messages of at most this many, as the other messages here: 128 queued events of 40 bytes
+made one 5,132-byte message, past a message's 4,095 (message_header.c's assert halted servers when bots joined on
+CE Digsite Deathtrap, each join queuing the game's state again)) */
+#define MAXIMUM_EVENTS_PER_MESSAGE 64
+
 struct distributed_coop_events_message
 {
 	struct distributed_message_header header;
-	struct distributed_coop_event events[MAXIMUM_QUEUED_EVENTS];
+	struct distributed_coop_event events[MAXIMUM_EVENTS_PER_MESSAGE];
 };
 
 /* A device group's state. group_index is set for a scenario group. For a
@@ -791,8 +796,13 @@ static void host_send_events(
 
 	if (!coop_events.count)
 		return;
-	csmemcpy(message.events, coop_events.events, coop_events.count * sizeof(message.events[0]));
-	send_to_clients(&message, _distributed_message_coop_events, coop_events.count, sizeof(message.events[0]));
+	for (index = 0; index < coop_events.count; index += MAXIMUM_EVENTS_PER_MESSAGE)
+	{
+		short count = (short)MIN(coop_events.count - index, MAXIMUM_EVENTS_PER_MESSAGE);
+
+		csmemcpy(message.events, &coop_events.events[index], count * sizeof(message.events[0]));
+		send_to_clients(&message, _distributed_message_coop_events, count, sizeof(message.events[0]));
+	}
 	/* drop the ones sent EVENT_SENDS times, keeping the rest in order */
 	for (index = 0; index < coop_events.count; )
 	{
