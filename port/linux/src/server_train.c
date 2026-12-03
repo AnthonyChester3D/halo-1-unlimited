@@ -72,6 +72,7 @@ with the map's own vehicles, all of them (Halo's built-in Slayer has Warthogs al
 routes only by driving it) */
 #define TRAIN_GAMETYPE_PREFIX "train_"
 #define TRAIN_DEFAULT_GAMETYPES "slayer,team_slayer,ctf,king,oddball"
+#define TRAIN_TIME_LIMIT_MINUTES 10   /* (game time: ~30-40 s of a training server's) */
 
 enum
 {
@@ -861,7 +862,9 @@ static void print_why(char const *folder)
 }
 
 /* the trainer's gametype files (TRAIN_GAMETYPE_PREFIX): the data root's gametypes folder, which the servers read
-(their config.toml's folder has none); 0 if one couldn't be written or a name isn't a gametype file's */
+(their config.toml's folder has none); 0 if one couldn't be written or a name isn't a gametype file's. Each game ends
+after TRAIN_TIME_LIMIT_MINUTES of game time: CTF has no time limit of its own, and bots alone on a big map can play one
+game for hours, so a server that started on CTF would learn only CTF's routes the whole session. */
 static int gametypes_write(void)
 {
 	char folder[1300], path[1400], names[256], text[512], leaf[128];
@@ -881,8 +884,8 @@ static int gametypes_write(void)
 				return 0;
 		}
 		SDL_snprintf(text, sizeof(text), "# Halo 1 Unlimited's bot trainer (halo --train-map): %s with every vehicle the "
-			"map places\nbase = \"%s\"\n\n[universal]\nvehicle_set = \"default\"\n\n[options]\nteam_vehicles = \"pc\"\n", name,
-			name);
+			"map places\nbase = \"%s\"\n\n[universal]\nvehicle_set = \"default\"\n\n[options]\ntime_limit = %d\n"
+			"team_vehicles = \"pc\"\n", name, name, TRAIN_TIME_LIMIT_MINUTES);
 		SDL_snprintf(leaf, sizeof(leaf), TRAIN_GAMETYPE_PREFIX "%s.toml", name);
 		join(path, sizeof(path), folder, leaf);
 		if (!SDL_SaveFile(path, text, strlen(text)))
