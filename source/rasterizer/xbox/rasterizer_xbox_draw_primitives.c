@@ -363,6 +363,11 @@ struct dynamic_triangles_globals dynamic_triangles = {0};
 #else
 static struct dynamic_triangles_globals dynamic_triangles = {0};
 #endif
+/* oxbox (v1.264 test): the dynamic triangles' room (opence.ini level_triangles 2: 16,384 more, the level's cap 32,768,
+structure_render.c) */
+extern int oxbox_setting_level_triangles;
+#define LEVEL_TRIANGLES_EXTRA 16384
+long oxbox_dynamic_triangles_room = RASTERIZER_MAXIMUM_DYNAMIC_TRIANGLES;   /* (structure_render.c checks it) */
 static D3DVertexBuffer *aux_dynamic_unlit_vb = NULL;
 static boolean dynamic_triangles_overflow_warning = FALSE;
 static boolean dynamic_vertices_overflow_warning = FALSE;
@@ -382,6 +387,21 @@ boolean rasterizer_dynamic_geometry_initialize(
 		93,
 		global_d3d_device);
 
+	/* oxbox (v1.264 test): opence.ini level_triangles 2 (the level's cap 32,768, structure_render.c) makes room for
+	the extra 16,384; not made = as before */
+	if (oxbox_setting_level_triangles == 2 || oxbox_setting_level_triangles == 4)
+	{
+		result = IDirect3DDevice8_CreateIndexBuffer(global_d3d_device,
+			sizeof(struct rasterizer_triangle) * (RASTERIZER_MAXIMUM_DYNAMIC_TRIANGLES + LEVEL_TRIANGLES_EXTRA),
+			RASTERIZER_DYNAMIC_BUFFER_USAGE, D3DFMT_INDEX16, RASTERIZER_DYNAMIC_BUFFER_POOL, &dynamic_triangles.d3d_index_buffer);
+		if (result >= 0 && dynamic_triangles.d3d_index_buffer)
+			oxbox_dynamic_triangles_room = RASTERIZER_MAXIMUM_DYNAMIC_TRIANGLES + LEVEL_TRIANGLES_EXTRA;
+		else
+			oxbox_setting_level_triangles = 0;
+	}
+	if (oxbox_dynamic_triangles_room > RASTERIZER_MAXIMUM_DYNAMIC_TRIANGLES)
+		result = 0;
+	else
 	result = IDirect3DDevice8_CreateIndexBuffer(
 		global_d3d_device,
 		sizeof(struct rasterizer_triangle)*RASTERIZER_MAXIMUM_DYNAMIC_TRIANGLES,
@@ -639,7 +659,7 @@ long _rasterizer_dynamic_triangles_new(
 
 	if (count>0)
 	{
-		if (dynamic_triangles.triangle_count<RASTERIZER_MAXIMUM_DYNAMIC_TRIANGLES-count &&
+		if (dynamic_triangles.triangle_count<oxbox_dynamic_triangles_room-count &&
 			dynamic_triangles.buffer_count<RASTERIZER_MAXIMUM_DYNAMIC_TRIANGLE_BUFFERS-1)
 		{
 			struct dynamic_triangle_buffer *dynamic_triangle_buffer;

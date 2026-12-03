@@ -762,6 +762,11 @@ static void read_settings(const char *path)
 			extern int oxbox_setting_push_buffer_kb;   /* (rasterizer_xbox.c's _rasterizer_initialize) */
 			oxbox_setting_push_buffer_kb = value;
 		}
+		else if (same_text(name, "level_triangles"))
+		{
+			extern int oxbox_setting_level_triangles;   /* (the level triangle cap test: structure_render.c) */
+			oxbox_setting_level_triangles = value <= 4 ? value : 0;
+		}
 		else if (same_text(name, "res_scale"))
 		{
 			extern int oxbox_setting_res_scale;   /* (the resolution scaling test: rasterizer_xbox_screen_effect.c) */
