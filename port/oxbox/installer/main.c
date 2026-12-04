@@ -59,7 +59,7 @@ into the next program's memory) */
 #define TITLE "Halo 1 Unlimited installer"
 /* the installer's version: a package carrying a higher one can update it (tools/mkpackage.py reads it from the mark) */
 #ifndef INSTALLER_VERSION
-#define INSTALLER_VERSION 84
+#define INSTALLER_VERSION 85
 #endif
 __attribute__((used)) static struct
 {
@@ -4217,16 +4217,23 @@ static int menu_steps(char const *title, char const *intro, char const *const *l
 	return k;
 }
 
-/* a page of text, read until A or B */
-static void page(char const *title, char const *text)
+/* a page of text, read until A or B, with what they do along the bottom: the button pressed */
+static int page_keys(char const *title, char const *text, char const *keys)
 {
 	int b;
 	player_heading(title);
 	wrapped(MENU_TOP, 1, SCREEN_COLUMNS - 2, SCREEN_ROWS - MENU_TOP - 2, COLOUR_WHITE, text);
-	screen_text(SCREEN_ROWS - 1, SCREEN_COLUMNS - 22, COLOUR_DIM, "B: back    A: continue");
+	screen_text(SCREEN_ROWS - 1, SCREEN_COLUMNS - (int)strlen(keys), COLOUR_DIM, keys);
 	screen_show();
 	while ((b = wait_input()) != A && b != B)
 		;
+	return b;
+}
+
+/* a page of text, read until A or B */
+static void page(char const *title, char const *text)
+{
+	page_keys(title, text, "B: back    A: continue");
 }
 
 /* an operation on a player's screen: its title, a plain line of what it does; its details go to the log */
@@ -7106,8 +7113,12 @@ static char const *logs_url(void)
 }
 
 /* (ask: the player's More... item, which asks first; 0: the game's OPTIONS > SEND LOGS, whose row says what's sent:
-then the pages say A goes back to the game) */
-static void send_logs(struct halo *h, int ask)
+then the pages say A goes back to the game and B to the dashboard (installer 85, Llama)). The button that ended its
+last page */
+#define GAME_LOGS_TEXT "\n\nPress A to go back to the game, or B for the dashboard."
+#define GAME_LOGS_KEYS "B: dashboard    A: back to the game"
+
+static int send_logs(struct halo *h, int ask)
 {
 	struct menu_item sure[2] = {{"Send them", NULL, 0}, {"Back", NULL, 0}};
 	struct download_report report = {library_step, library_progress, "Sending"};
@@ -7117,7 +7128,7 @@ static void send_logs(struct halo *h, int ask)
 	if (ask && menu("Send your logs?", "Sends Halo 1 Unlimited's logs to its developers, so they can see what went wrong: what "
 		"the game and this installer did, the maps played and the profile names in them (internet addresses are hidden). "
 		"Nothing else on your Xbox is sent, and they're deleted after 30 days.", sure, 2, 0) != 0)
-		return;
+		return B;
 	check_wait();                      /* (one connection at a time: the update check's is done) */
 	player_heading("Sending your logs");
 	screen_text(MENU_TOP, 1, COLOUR_GREY, "Packing the logs and sending them...");
@@ -7128,9 +7139,8 @@ static void send_logs(struct halo *h, int ask)
 		text_print(text, sizeof(text), "logs: not sent: %s", error);
 		log_file(text);
 		text_print(text, sizeof(text), "They couldn't be sent: %s. Is the Xbox connected to the internet?%s", error,
-			ask ? "" : "\n\nPress A to go back to the game.");
-		page("Your logs weren't sent", text);
-		return;
+			ask ? "" : GAME_LOGS_TEXT);
+		return page_keys("Your logs weren't sent", text, ask ? "B: back    A: continue" : GAME_LOGS_KEYS);
 	}
 	text_print(text, sizeof(text), "logs: sent, code %s (%d files, %lu KB; per-map perf logs sent and deleted %d, left %d, "
 		"can't be sent %d)", code, files, kilobytes, removed, left, stuck);
@@ -7152,8 +7162,8 @@ static void send_logs(struct halo *h, int ask)
 				"they stay in perf\\logs.", stuck);
 	}
 	if (!ask)
-		text_print(text + strlen(text), sizeof(text) - strlen(text), "\n\nPress A to go back to the game.");
-	page("Your logs were sent", text);
+		text_print(text + strlen(text), sizeof(text) - strlen(text), GAME_LOGS_TEXT);
+	return page_keys("Your logs were sent", text, ask ? "B: back    A: continue" : GAME_LOGS_KEYS);
 }
 
 /* installer 79: the game's OPTIONS > SEND LOGS (v1.226) starts this installer with "H1U send logs" in its launch
@@ -7472,13 +7482,17 @@ int main(void)
 	scan_cache_load(SCAN_CACHE_PATH);
 	if (game_logs && logs_url()[0])
 	{
-		/* (the game's OPTIONS > SEND LOGS: sent at once, their code shown, then A starts the game again; no install
-		found, or the game not started: the menus as always) */
+		/* (the game's OPTIONS > SEND LOGS: sent at once, their code shown, then A starts the game again and B goes to
+		the dashboard; no install found, or the game not started: the menus as always) */
 		struct halo *h;
 		log_file("the game's OPTIONS > SEND LOGS asked for the logs");
 		find_install();
 		h = player_install();
-		send_logs(h, 0);
+		if (send_logs(h, 0) == B)
+		{
+			log_file("to the dashboard");
+			launch(NULL);
+		}
 		if (h)
 			launch_halo(h);
 	}
