@@ -1,0 +1,784 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>H1U Map Releases</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a release desk. A pipeline strip (the stages a map moves through, with counts) over one dense, sortable
+   list; each row ends in the curator's call. Maps or whole packs (a pack ships as one). Steel neutrals, one teal
+   accent, semantic colours only for frame rates and readiness. */
+:root {
+  --bg: #f3f5f6; --panel: #ffffff; --fg: #17202a; --muted: #5b6874; --line: #d9dfe3; --chip: #e8edf0;
+  --accent: #0b6e73; --accent-ink: #ffffff; --accent-soft: #d5ecec;
+  --good: #1f7a3d; --good-soft: #dcefe2; --warn: #9a6400; --warn-soft: #f6ead2;
+  --bad: #b3261e; --bad-soft: #f7dedb; --info: #3d55a8; --info-soft: #e1e6f6; --none: #c3ccd2;
+  --display: "Chakra Petch", "Segoe UI", system-ui, sans-serif;
+  --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #11161a; --panel: #182026; --fg: #e3e9ed; --muted: #93a1ab; --line: #2a353d; --chip: #222c33;
+  --accent: #4fb8bc; --accent-ink: #0c1316; --accent-soft: #1d3a3c;
+  --good: #6fcf8e; --good-soft: #1c3526; --warn: #e3b25a; --warn-soft: #3a2f19;
+  --bad: #ef8a80; --bad-soft: #43221f; --info: #9db0f0; --info-soft: #232c4a; --none: #3a464e; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #11161a; --panel: #182026; --fg: #e3e9ed; --muted: #93a1ab; --line: #2a353d; --chip: #222c33;
+  --accent: #4fb8bc; --accent-ink: #0c1316; --accent-soft: #1d3a3c;
+  --good: #6fcf8e; --good-soft: #1c3526; --warn: #e3b25a; --warn-soft: #3a2f19;
+  --bad: #ef8a80; --bad-soft: #43221f; --info: #9db0f0; --info-soft: #232c4a; --none: #3a464e; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font: 14px/1.45 var(--body); }
+.wrap { max-width: 1320px; margin: 0 auto; padding-block: 20px 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 16px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; }
+h1 { font: 600 26px/1.1 var(--display); letter-spacing: 0.02em; margin: 0; text-wrap: balance; }
+.meta { color: var(--muted); font-size: 12.5px; }
+.update { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.update button { padding: 5px 12px; border: 1px solid var(--accent); border-radius: 5px; background: var(--accent); color: var(--bg);
+  font: inherit; font-size: 13px; cursor: pointer; }
+.update button:disabled { opacity: 0.6; cursor: wait; }
+.update span { color: var(--muted); font-size: 12.5px; white-space: pre-line; }
+.meta b { font-weight: 500; color: var(--fg); }
+.note { color: var(--muted); max-width: 76ch; margin: 0; }
+.notice { padding: 8px 12px; border-radius: 6px; background: var(--warn-soft); color: var(--warn); font-size: 13px; }
+
+.modes { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; justify-self: start; }
+.mode { padding: 7px 16px; border: 0; background: var(--panel); color: var(--fg); font: 600 13.5px var(--display);
+  letter-spacing: 0.04em; cursor: pointer; }
+.mode + .mode { border-left: 1px solid var(--line); }
+.mode[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+
+.pipeline { display: flex; flex-wrap: wrap; gap: 6px; align-items: stretch; }
+.stage { display: grid; gap: 1px; min-width: 96px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--panel); color: var(--fg); text-align: left; cursor: pointer; font: inherit; }
+.stage:hover { border-color: var(--accent); }
+.stage:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.stage[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.stage .n { font: 600 20px/1 var(--display); font-variant-numeric: tabular-nums; }
+.stage .l { font-size: 11.5px; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.85; }
+.arrow { align-self: center; color: var(--muted); font-size: 13px; }
+.sep { width: 1px; background: var(--line); margin: 2px 6px; }
+
+.controls { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+.controls input[type=search] { flex: 1 1 240px; min-width: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--panel); color: var(--fg); font: inherit; }
+.controls select { max-width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); font: inherit; }
+.controls label { display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: 13px; }
+.count { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.packbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border: 1px solid var(--accent);
+  border-radius: 8px; background: var(--accent-soft); }
+.packbar .t { font: 600 16px var(--display); }
+.packbar button { padding: 4px 10px; border: 1px solid var(--accent); border-radius: 5px; background: transparent; color: var(--accent);
+  font: 500 12.5px var(--body); cursor: pointer; }
+
+.tablebox { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+table { width: 100%; border-collapse: collapse; min-width: 980px; }
+th { text-align: left; font: 500 11.5px/1.2 var(--body); letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted);
+  padding: 9px 10px; border-bottom: 1px solid var(--line); background: var(--panel); }
+td { padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+.name { font-weight: 600; }
+.name a { color: inherit; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.name a:hover { text-decoration-color: var(--accent); }
+.linkbtn { padding: 0; border: 0; background: none; color: inherit; font: 600 14px var(--body); text-align: left; cursor: pointer;
+  text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.linkbtn:hover { text-decoration-color: var(--accent); }
+.sub { color: var(--muted); font-size: 12.5px; }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.key { font-family: var(--mono); font-size: 12.5px; word-break: break-word; }
+.tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.tag { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: var(--chip); color: var(--muted); white-space: nowrap; }
+.tag.link { background: var(--info-soft); color: var(--info); }
+.tag.lib { background: var(--accent-soft); color: var(--accent); }
+.tag.staged { background: var(--info-soft); color: var(--info); }
+.tag.pack { background: var(--chip); color: var(--fg); }
+.tag.mark { background: var(--warn-soft); color: var(--warn); }
+.runs { display: flex; flex-wrap: wrap; gap: 4px; }
+.run { font: 500 12px/1.3 var(--mono); padding: 2px 6px; border-radius: 4px; white-space: nowrap; }
+.run small { font: 400 10.5px var(--body); opacity: 0.8; margin-right: 3px; }
+.r-good { background: var(--good-soft); color: var(--good); }
+.r-warn { background: var(--warn-soft); color: var(--warn); }
+.r-bad { background: var(--bad-soft); color: var(--bad); }
+.r-none { background: var(--chip); color: var(--muted); }
+
+/* a pack's readiness: one bar, each map a share by its sweep */
+.bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--none); min-width: 140px; max-width: 220px; }
+.bar span { display: block; height: 100%; }
+.b-good { background: var(--good); } .b-warn { background: var(--warn); } .b-bad { background: var(--bad); } .b-lib { background: var(--accent); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 5px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; vertical-align: 0; }
+
+.calls { display: flex; gap: 4px; flex-wrap: wrap; }
+.call { padding: 4px 9px; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: var(--fg);
+  font: 500 12.5px var(--body); cursor: pointer; }
+.call:hover:not(:disabled) { border-color: var(--accent); }
+.call:disabled { opacity: 0.45; cursor: default; }
+.call[aria-pressed="true"][data-v="pick"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.call[aria-pressed="true"][data-v="library"] { background: var(--good-soft); border-color: var(--good); color: var(--good); }
+.call[aria-pressed="true"][data-v="later"] { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
+.call[aria-pressed="true"][data-v="no"] { background: var(--bad-soft); border-color: var(--bad); color: var(--bad); }
+.notein { margin-top: 6px; width: 100%; min-width: 0; padding: 4px 7px; border: 1px solid var(--line); border-radius: 5px;
+  background: var(--bg); color: var(--fg); font: 12.5px var(--body); }
+.more { justify-self: center; padding: 8px 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel);
+  color: var(--fg); font: inherit; cursor: pointer; }
+/* Halo Map Porter, through its local helper (the Claude desktop app's "hmp" server) */
+.hmpbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 9px 12px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--panel); font-size: 13px; }
+.hmpbar .t { font: 600 14px var(--display); letter-spacing: 0.03em; }
+.hmpbar .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--none); flex: none; }
+.hmpbar .dot.on { background: var(--good); } .hmpbar .dot.warn { background: var(--warn); }
+.hmpbar .sub { flex: 1 1 260px; min-width: 0; }
+.hmpbar button { padding: 4px 10px; border: 1px solid var(--accent); border-radius: 5px; background: transparent; color: var(--accent);
+  font: 500 12.5px var(--body); cursor: pointer; }
+.hmpbar button.primary { background: var(--accent); color: var(--accent-ink); }
+.hmpbar button:disabled { opacity: 0.5; cursor: default; }
+.tag.ok { background: var(--good-soft); color: var(--good); }
+.tag.warn { background: var(--warn-soft); color: var(--warn); }
+.tag.bad { background: var(--bad-soft); color: var(--bad); }
+.qcnote { margin-top: 4px; font-size: 12px; color: var(--muted); max-width: 30ch; overflow-wrap: anywhere; }
+.empty { padding: 28px; text-align: center; color: var(--muted); }
+/* the Picks' sweep list (perf\sweep_list_p60.txt for the console) */
+.tool { padding: 6px 12px; border: 1px solid var(--accent); border-radius: 6px; background: transparent; color: var(--accent);
+  font: 500 13px var(--body); cursor: pointer; }
+.tool:hover { background: var(--accent-soft); }
+.sweepout { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
+  font-size: 13px; }
+.sweepout .row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; }
+.sweepout .msg { min-width: 0; flex: 1 1 320px; overflow-wrap: anywhere; }
+.sweepout pre { margin: 0; padding: 8px 10px; max-height: 260px; overflow: auto; border-radius: 6px; background: var(--bg);
+  font: 12.5px/1.5 var(--mono); user-select: all; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sweepout button { padding: 3px 9px; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: var(--fg);
+  font: 500 12.5px var(--body); cursor: pointer; }
+@media (prefers-reduced-motion: no-preference) { .stage, .call, .mode { transition: background-color .12s, border-color .12s; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>H1U Map Releases</h1>
+    <div class="meta" id="meta">Loading the map list...</div>
+    <div class="update"><button type="button" id="updateNow">Update now</button><span id="updateSaid" role="status"></span></div>
+  </header>
+  <p class="note">Every map that's converted for the Xbox or played online, in the order it moves toward the library, and the
+    packs that have to ship together. The console sweep measures; you only judge what's Ready. Your calls are saved in
+    calls.json beside this page. After Send logs on the Xbox, press Update now.</p>
+  <div class="notice" id="notice" hidden></div>
+  <div class="hmpbar" id="hmpbar" hidden></div>
+
+  <div class="modes" role="group" aria-label="Show">
+    <button class="mode" id="modeMaps" type="button" aria-pressed="true">Maps</button>
+    <button class="mode" id="modePacks" type="button" aria-pressed="false">Packs</button>
+  </div>
+
+  <nav class="pipeline" id="pipeline" aria-label="Stages"></nav>
+  <div class="packbar" id="packbar" hidden></div>
+
+  <div class="controls">
+    <input type="search" id="q" placeholder="Search maps, authors, folders" aria-label="Search">
+    <label for="pack" id="packLabel">Pack
+      <select id="pack"></select>
+    </label>
+    <label for="sort">Sort
+      <select id="sort"></select>
+    </label>
+    <label id="hideLabel"><input type="checkbox" id="hideDecided" checked> Hide what you've made a call on</label>
+    <span class="count" id="count"></span>
+    <button class="tool" id="sweepList" type="button"
+      title="A sweep list of every map you called Pick (and every map of a pack you called Pick), for the console's perf\ folder">Sweep list of my Picks</button>
+  </div>
+  <div class="sweepout" id="sweepOut" hidden></div>
+
+  <div class="tablebox">
+    <table>
+      <thead id="head"></thead>
+      <tbody id="rows"><tr><td colspan="6" class="empty">Loading the map list...</td></tr></tbody>
+    </table>
+  </div>
+  <button class="more" id="more" hidden>Show more</button>
+</div>
+
+<script>
+(() => {
+  const STAGES = [
+    { id: 'wanted', label: 'Wanted', hint: 'Played online, not converted yet' },
+    { id: 'unswept', label: 'Not swept', hint: 'Converted, not measured on the console yet' },
+    { id: 'slowish', label: 'Too slow', hint: 'Under 22 fps somewhere, or broken' },
+    { id: 'players4', label: 'Up to 4 players', hint: 'Sweep v1.227+: 15 and 8 bots fell under 29 fps (or stalled); 4 held it' },
+    { id: 'players8', label: 'Up to 8 players', hint: 'Sweep v1.227+: 15 bots fell under 29 fps (or stalled); 8 held it' },
+    { id: 'nearly', label: 'Nearly', hint: 'Older sweeps: 22-29 fps at its slowest (or a new sweep still stepping down)' },
+    { id: 'ready', label: 'Ready', hint: '29+ fps with 15 bots, under 2% of the time below 25 (older sweeps: at every bot count)' },
+    { id: 'library', label: 'In library', hint: 'Published' },
+  ];
+  const PACK_STATES = [
+    { id: 'unswept', label: 'Not swept', hint: 'None of its maps measured yet' },
+    { id: 'partly', label: 'Partly swept', hint: 'Some maps not measured yet' },
+    { id: 'work', label: 'Needs work', hint: 'Every map measured, some under 29 fps' },
+    { id: 'ready', label: 'All ready', hint: 'Every map 29-30 fps at every bot count' },
+    { id: 'library', label: 'In library', hint: 'Published as a pack' },
+  ];
+  const CALLS = [['pick', 'Pick'], ['library', 'Library'], ['later', 'Later'], ['no', 'No']];
+  const SORTS = {
+    maps: [['played', 'Most played online'], ['rating', 'HaloMaps rating'], ['fps', 'Console frame rate'], ['name', 'Name']],
+    packs: [['ready', 'Most ready'], ['played', 'Most played online'], ['size', 'Size'], ['name', 'Name']],
+  };
+  const PAGE = 80;
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+  let maps = [], packs = [], byId = {}, calls = {}, packCalls = {};
+  let mode = 'maps', view = { stage: 'ready', call: null, pack: '' }, packView = { state: null, call: null }, shown = PAGE;
+  let db = null, canWrite = true, callsLoaded = false;
+  // Halo Map Porter (its helper, hmp_helper.exe, as the desktop app's local "hmp" MCP server): state 'wait' until it
+  // answers, 'on', or 'off' (no helper in this view). set: HMP's working set as last read or written.
+  const HMP = 'host:hmp';
+  let mcp = null;
+  const hmp = { state: 'wait', msg: '', set: null, status: {}, pending: new Set(), busy: false, timer: 0 };
+
+  // ids are .map or pack names: kept to the store's path letters (others as ~xx)
+  const docId = (id) => id.replace(/[^A-Za-z0-9_\-.:@+]/g, (c) => '~' + c.charCodeAt(0).toString(16).padStart(2, '0'))
+    .replace(/^\.+$/, (m) => m.replace(/\./g, '~2e'));
+  const hours = (m) => (m.pop && m.pop.hours) || 0;
+  const bucket = (v) => (['slow', 'too_slow', 'broken'].includes(v) ? 'slowish' : v);
+  // a call still open: a Library call is done once its map is published (it shows under In library then)
+  const openCall = (c) => !!c && !!c.call && !(c.call === 'library' && byId[c.map] && byId[c.map].library);
+  const latestSweep = (m) => (m.sweep_key && m.sweeps[m.sweep_key]) || null;
+  // the map's sweep in the pack being looked at (its own copy there), else its latest anywhere
+  function sweepOf(m, pack) {
+    if (pack && pack !== '-') { const k = m.keys.find((x) => x.startsWith('+' + pack + '/')); return (k && m.sweeps[k]) || null; }
+    return latestSweep(m);
+  }
+  function stageIn(m, pack) {
+    if (!pack || pack === '-') return bucket(m.stage);
+    const s = sweepOf(m, pack);
+    return s ? bucket(s.verdict) : 'unswept';
+  }
+
+  function fpsClass(f, status) {
+    if (status && status !== 'ok' && status !== 'fail_fps') return 'r-bad';
+    if (f == null) return 'r-none';
+    return f >= 29 ? 'r-good' : f >= 22 ? 'r-warn' : 'r-bad';
+  }
+
+  // ---------- packs: each one's maps by readiness (their copies in that pack)
+  function packSummary(p) {
+    const c = { ready: 0, players8: 0, players4: 0, nearly: 0, slowish: 0, unswept: 0, hours: 0, rated: 0, rating: 0, linked: 0, played: 0 };
+    p.maps.forEach(({ id, key }) => {
+      const m = byId[id];
+      if (!m) { c.unswept++; return; }
+      const s = m.sweeps[key];
+      c[s ? bucket(s.verdict) : 'unswept']++;
+      if (hours(m)) { c.hours += hours(m); c.played++; }
+      if (m.rating != null) { c.rated++; c.rating += m.rating; }
+      if (m.linked.length) c.linked++;
+    });
+    c.total = p.maps.length;
+    c.state = p.library ? 'library' : c.unswept === c.total ? 'unswept' : c.unswept ? 'partly' : c.ready === c.total ? 'ready' : 'work';
+    return c;
+  }
+
+  // ---------- the strip
+  function renderPipeline() {
+    const nav = $('pipeline');
+    nav.textContent = '';
+    const add = (n, label, hint, pressed, onclick) => {
+      const b = el('button', 'stage');
+      b.type = 'button'; b.title = hint;
+      b.setAttribute('aria-pressed', String(pressed));
+      b.append(el('span', 'n', String(n)), el('span', 'l', label));
+      b.onclick = onclick;
+      nav.append(b);
+    };
+    if (mode === 'maps') {
+      STAGES.forEach((s, i) => {
+        if (i) nav.append(el('span', 'arrow', '→'));
+        add(maps.filter((m) => bucket(m.stage) === s.id).length, s.label, s.hint, !view.pack && view.stage === s.id && !view.call && !view.marked,
+          () => { view = { stage: s.id, call: null, pack: '' }; shown = PAGE; render(); });
+      });
+      nav.append(el('span', 'sep'));
+      add(maps.filter((m) => m.marks.length).length, 'Marked on Xbox', 'Maps you marked in a sweep (White pressed during a run)',
+        !!view.marked, () => { view = { stage: null, call: null, pack: '', marked: true }; shown = PAGE; render(); });
+      CALLS.forEach(([v, label]) => add(Object.values(calls).filter((c) => c.call === v && openCall(c)).length, 'Your ' + label,
+        'Maps you called ' + label, view.call === v, () => { view = { stage: null, call: v, pack: '' }; shown = PAGE; render(); }));
+    } else {
+      PACK_STATES.forEach((s, i) => {
+        if (i) nav.append(el('span', 'arrow', '→'));
+        add(packs.filter((p) => p.sum.state === s.id).length, s.label, s.hint, packView.state === s.id,
+          () => { packView = { state: packView.state === s.id ? null : s.id, call: null }; render(); });
+      });
+      nav.append(el('span', 'sep'));
+      CALLS.forEach(([v, label]) => add(Object.values(packCalls).filter((c) => c.call === v).length, 'Your ' + label,
+        'Packs you called ' + label, packView.call === v, () => { packView = { state: null, call: packView.call === v ? null : v }; render(); }));
+    }
+  }
+
+  // ---------- calls (a map's or a pack's)
+  function callButtons(current, onCall, label) {
+    const row = el('div', 'calls');
+    CALLS.forEach(([v, text]) => {
+      const b = el('button', 'call', text);
+      b.type = 'button'; b.dataset.v = v;
+      b.setAttribute('aria-pressed', String(current.call === v));
+      b.disabled = !db || !canWrite;
+      b.onclick = () => onCall({ call: current.call === v ? null : v });
+      row.append(b);
+    });
+    return row;
+  }
+  function noteInput(current, id, label, onSave) {
+    const note = el('input', 'notein');
+    note.type = 'text'; note.id = id; note.placeholder = 'Note (why)';
+    note.value = current.note || '';
+    note.disabled = !db || !canWrite;
+    note.setAttribute('aria-label', 'Note for ' + label);
+    note.addEventListener('change', () => { if (note.value !== (current.note || '')) onSave({ note: note.value.slice(0, 300) }); });
+    note.addEventListener('keydown', (e) => { if (e.key === 'Enter') note.blur(); });
+    return note;
+  }
+
+  // ---------- the maps view
+  function filteredMaps() {
+    const q = $('q').value.trim().toLowerCase();
+    const pack = view.pack;
+    const hide = $('hideDecided').checked && !view.call && !view.marked && !pack;
+    const list = maps.filter((m) => {
+      const c = calls[m.id];
+      if (pack === '-') { if (m.packs.length || !m.keys.length) return false; if (stageIn(m) !== view.stage) return false; }
+      else if (pack) { if (!m.packs.includes(pack)) return false; }
+      else if (view.call) { if (!c || c.call !== view.call || !openCall(c)) return false; }
+      else if (view.marked) { if (!m.marks.length) return false; }
+      else if (bucket(m.stage) !== view.stage) return false;
+      if (hide && openCall(c)) return false;
+      if (q && ![m.name, m.id, m.author || '', m.keys.join(' ')].some((t) => t.toLowerCase().includes(q))) return false;
+      return true;
+    });
+    const slow = (m) => { const s = sweepOf(m, pack); return (s && s.slowest) || 0; };
+    const by = {
+      played: (a, b) => hours(b) - hours(a) || (b.rating || 0) - (a.rating || 0) || a.name.localeCompare(b.name),
+      rating: (a, b) => (b.rating || 0) - (a.rating || 0) || hours(b) - hours(a),
+      fps: (a, b) => slow(b) - slow(a),
+      name: (a, b) => a.name.localeCompare(b.name),
+    }[$('sort').value] || ((a, b) => a.name.localeCompare(b.name));
+    return list.sort(by);
+  }
+
+  function mapRow(m) {
+    const pack = view.pack;
+    const tr = el('tr');
+    const t1 = el('td');
+    const nm = el('div', 'name');
+    if (m.page && m.page.startsWith('https://')) { const a = el('a', null, m.name); a.href = m.page; a.target = '_blank'; a.rel = 'noopener'; nm.append(a); }
+    else nm.textContent = m.name;
+    t1.append(nm);
+    const by = [m.author, m.year].filter(Boolean).join(' · ');
+    t1.append(el('div', 'sub', (by ? by + ' · ' : '') + m.id + '.map'));
+    if (m.catalog === 'Failed' && m.catalog_note) t1.append(el('div', 'sub', 'HMP: ' + m.catalog_note));
+    const t2 = el('td');
+    if (m.pop) {
+      t2.append(el('div', 'num', (m.pop.hours || 0).toFixed(1) + ' player-h'));
+      t2.append(el('div', 'sub', m.pop.servers + (m.pop.servers === 1 ? ' server' : ' servers') + ' · peak ' + m.pop.peak));
+      if (m.pop.as) t2.append(el('div', 'sub', m.pop.as.split(' · ')[0]));
+    } else t2.append(el('span', 'sub', 'Not seen'));
+    const t3 = el('td', 'num', m.rating != null ? m.rating.toFixed(1) : '–');
+    const t4 = el('td');
+    const shownKey = (pack && pack !== '-' && m.keys.find((k) => k.startsWith('+' + pack + '/'))) || m.sweep_key || m.keys[0];
+    if (m.keys.length) {
+      t4.append(el('div', 'key', shownKey.slice(1)));
+      if (m.keys.length > 1) t4.append(el('div', 'sub', '+ ' + (m.keys.length - 1) + ' more ' + (m.keys.length > 2 ? 'copies' : 'copy')));
+    } else t4.append(el('span', 'sub', m.catalog === 'Failed' ? 'Conversion failed' : 'Not converted'));
+    const tags = el('div', 'tags');
+    m.packs.filter((p) => p !== pack).forEach((p) => {
+      const b = el('button', 'tag pack', 'Pack: ' + p);
+      b.type = 'button'; b.style.border = '0'; b.style.cursor = 'pointer';
+      b.onclick = () => { view = { stage: view.stage || 'ready', call: null, pack: p }; shown = PAGE; render(); };
+      tags.append(b);
+    });
+    m.linked.forEach((k) => tags.append(el('span', 'tag link', 'Crossplay ' + k)));
+    if (m.library) tags.append(el('span', 'tag lib', 'In library'));
+    else if (m.staged) tags.append(el('span', 'tag staged', 'In the library manager (not published yet)'));
+    if (m.marks.length) {
+      const last = m.marks[m.marks.length - 1];
+      const t = el('span', 'tag mark', 'Marked ' + last.when.slice(5, 10) + (m.marks.length > 1 ? ' (' + m.marks.length + '×)' : ''));
+      t.title = 'Marked on the Xbox in a sweep: ' + m.marks.map((k) => k.when + ' UTC, ' + k.key.slice(1) + (k.run >= 0 ? ', run ' + k.run + ' (' + k.bots + ' bots)' : '')).join('; ');
+      tags.append(t);
+    }
+    if (tags.childNodes.length) t4.append(tags);
+    const t5 = el('td');
+    const s = sweepOf(m, pack);
+    if (s) {
+      const runs = el('div', 'runs');
+      s.runs.forEach(([run, bots, fps, status]) => {
+        const r = el('span', 'run ' + fpsClass(fps, status));
+        r.append(el('small', null, bots + ' bots'));
+        r.append(document.createTextNode(status === 'ok' || status === 'fail_fps' ? (fps != null ? fps.toFixed(1) : '–') : status.replace('_', ' ')));
+        runs.append(r);
+      });
+      t5.append(runs);
+      t5.append(el('div', 'sub', s.build + ' · ' + s.when));
+    } else t5.append(el('span', 'sub', m.keys.length ? 'Not measured yet' : '–'));
+    const t6 = el('td');
+    const c = calls[m.id] || {};
+    t6.append(callButtons(c, (patch) => save('calls', m.id, 'map', calls, patch)));
+    t6.append(noteInput(c, 'note-' + docId(m.id), m.name, (patch) => save('calls', m.id, 'map', calls, patch)));
+    tr.append(t1, t2, t3, t4, t5);
+    if (hmp.state === 'on') tr.append(hmpCell(m));
+    tr.append(t6);
+    return tr;
+  }
+
+  // ---------- Halo Map Porter
+  const QC = { pass: ['ok', 'Showcase QC pass'], fix: ['bad', 'Showcase: fix'], unchecked: ['warn', 'Showcase not QC\'d'],
+    changed: ['warn', 'Showcase changed since QC'] };
+  function hmpCell(m) {
+    const td = el('td');
+    const s = hmp.status[m.id];
+    if (!s) { td.append(el('span', 'sub', hmp.pending.has(m.id) ? 'Asking HMP...' : '–')); return td; }
+    if (!s.converted) { td.append(el('span', 'sub', 'No HMP conversion')); return td; }
+    const tags = el('div', 'tags');
+    tags.style.marginTop = '0';
+    tags.append(el('span', 'tag ok', 'Converted' + (s.version ? ' v' + s.version : '')));
+    tags.append(el('span', s.linked ? 'tag link' : 'tag', s.linked ? 'Linked' : 'Not linked'));
+    const card = s.card || { ok: false, missing: [] };
+    const ct = el('span', card.ok ? 'tag ok' : 'tag bad', card.ok ? 'Map card' : 'Card: no ' + (card.missing || []).join(', '));
+    tags.append(ct);
+    const sc = s.showcase || {};
+    const [cls, label] = QC[sc.qc] || ['warn', 'Showcase ' + (sc.qc || '?')];
+    tags.append(el('span', 'tag ' + cls, label));
+    td.append(tags);
+    if (sc.note) td.append(el('div', 'qcnote', sc.note));
+    if (s.output) td.title = s.output;
+    return td;
+  }
+  const pickedSet = () => ({
+    maps: Object.values(calls).filter((c) => c.call === 'pick').map((c) => c.map).sort(),
+    packs: Object.values(packCalls).filter((c) => c.call === 'pick').map((c) => c.pack).sort(),
+  });
+  const sameSet = (a, b) => !!a && !!b && JSON.stringify([a.maps.slice().sort(), (a.packs || []).slice().sort()]) ===
+    JSON.stringify([b.maps.slice().sort(), (b.packs || []).slice().sort()]);
+  function hmpFailed(e) {
+    const code = (e && e.code) || 'upstream_error';
+    if (['server_not_connected', 'not_granted', 'capability_disabled', 'capability_removed', 'server_not_found'].includes(code)) {
+      hmp.state = 'off';
+      hmp.msg = 'Not reachable here. Open this page in the Claude desktop app, with Halo Map Porter\'s helper set up as its "hmp" server, to sync the working set and see QC.';
+    } else if (code === 'not_in_manifest' || code === 'blocked_by_policy') {
+      hmp.state = 'off';
+      hmp.msg = 'This page isn\'t allowed to use Halo Map Porter in this view (turned off in its permissions).';
+    } else if (code === 'cancelled') hmp.msg = 'Declined in the app: HMP\'s working set wasn\'t changed.';
+    else if (code === 'approval_required') hmp.msg = 'Writing the working set needs your approval in the app.';
+    else if (code === 'tool_error') hmp.msg = 'HMP said: ' + String((e && e.message) || '').slice(0, 200);
+    else hmp.msg = 'HMP didn\'t answer (' + code + '). Try again in a moment.';
+    render();
+  }
+  async function hmpTool(tool, input) {
+    const r = await mcp.callTool(HMP, tool, input);
+    if (hmp.state !== 'on') { hmp.state = 'on'; hmp.msg = ''; render(); }
+    return r.payload;
+  }
+  async function sendSet() {
+    if (!mcp || hmp.state === 'off') return;
+    if (hmp.busy) { hmp.again = true; return; }   // (one write at a time: the latest Picks go once this one's done)
+    const want = pickedSet();
+    hmp.busy = true; renderHmp();
+    try { await hmpTool('set_working_set', want); hmp.set = want; hmp.msg = ''; }
+    catch (e) { hmpFailed(e); hmp.again = false; }
+    hmp.busy = false; renderHmp();
+    if (hmp.again) { hmp.again = false; sendSet(); }
+  }
+  async function readSet() {
+    try { const p = await hmpTool('get_working_set', {}); if (p && Array.isArray(p.maps)) hmp.set = { maps: p.maps, packs: p.packs || [] }; }
+    catch (e) { hmpFailed(e); }
+    renderHmp();
+  }
+  // The maps on screen (and the working set's) that HMP hasn't been asked about yet: one call for them all.
+  function wantStatus(ids) {
+    if (!mcp || hmp.state !== 'on') return;
+    const ask = ids.filter((id) => !(id in hmp.status) && !hmp.pending.has(id));
+    if (!ask.length) return;
+    ask.forEach((id) => hmp.pending.add(id));
+    clearTimeout(hmp.timer);
+    hmp.timer = setTimeout(async () => {
+      const batch = [...hmp.pending].filter((id) => !(id in hmp.status));
+      try {
+        const p = await hmpTool('map_status', { maps: batch });
+        ((p && p.maps) || []).forEach((s) => { if (s && typeof s.map === 'string') hmp.status[s.map] = s; });
+        batch.forEach((id) => { if (!(id in hmp.status)) hmp.status[id] = { converted: false }; });
+      } catch (e) { hmpFailed(e); }
+      batch.forEach((id) => hmp.pending.delete(id));
+      render();
+    }, 250);
+  }
+  function refreshQc() { hmp.status = {}; hmp.pending.clear(); readSet().then(render); }
+  function renderHmp() {
+    const bar = $('hmpbar');
+    bar.hidden = !mcp;
+    if (!mcp) return;
+    bar.textContent = '';
+    const dot = el('span', 'dot');
+    bar.append(dot, el('span', 't', 'Halo Map Porter'));
+    const want = pickedSet();
+    let text;
+    if (hmp.state === 'off') text = hmp.msg;
+    else if (hmp.state === 'wait') text = 'Connecting to its helper...';
+    else {
+      const n = want.maps.length + ' ' + (want.maps.length === 1 ? 'map' : 'maps') + (want.packs.length ? ', ' + want.packs.length + ' ' + (want.packs.length === 1 ? 'pack' : 'packs') : '');
+      const synced = callsLoaded && sameSet(want, hmp.set);
+      dot.classList.add(synced ? 'on' : 'warn');
+      text = !callsLoaded ? 'Connected.' : synced ? 'Working set in HMP: your ' + n + ' picked. Use Refresh set in its batch window.'
+        : 'HMP\'s working set isn\'t your Picks (' + n + ' picked here).';
+      if (hmp.msg) text += ' ' + hmp.msg;
+    }
+    bar.append(el('span', 'sub', text));
+    if (hmp.state === 'on' && callsLoaded && !sameSet(want, hmp.set)) {
+      const b = el('button', 'primary', hmp.busy ? 'Sending...' : 'Send Picks to HMP');
+      b.type = 'button'; b.disabled = hmp.busy; b.onclick = sendSet; bar.append(b);
+    }
+    if (hmp.state === 'on') {
+      const r = el('button', null, 'Refresh from HMP');
+      r.type = 'button'; r.title = 'Ask HMP again: the working set and each map\'s conversion, card and showcase QC'; r.onclick = refreshQc;
+      bar.append(r);
+    }
+  }
+
+  // ---------- the packs view
+  function filteredPacks() {
+    const q = $('q').value.trim().toLowerCase();
+    const hide = $('hideDecided').checked && !packView.call;
+    const list = packs.filter((p) => {
+      const c = packCalls[p.name];
+      if (packView.call && (!c || c.call !== packView.call)) return false;
+      if (packView.state && p.sum.state !== packView.state) return false;
+      if (hide && c && c.call) return false;
+      if (q && !(p.name.toLowerCase().includes(q) || p.maps.some(({ id }) => byId[id] && byId[id].name.toLowerCase().includes(q)))) return false;
+      return true;
+    });
+    const share = (p) => (p.sum.ready + (p.sum.nearly + p.sum.players8) * 0.5 + p.sum.players4 * 0.25) / Math.max(p.sum.total, 1);
+    const by = {
+      ready: (a, b) => share(b) - share(a) || b.sum.hours - a.sum.hours,
+      played: (a, b) => b.sum.hours - a.sum.hours || share(b) - share(a),
+      size: (a, b) => b.mb - a.mb,
+      name: (a, b) => a.name.localeCompare(b.name),
+    }[$('sort').value] || ((a, b) => a.name.localeCompare(b.name));
+    return list.sort(by);
+  }
+
+  function packRow(p) {
+    const s = p.sum;
+    const tr = el('tr');
+    const t1 = el('td');
+    const nb = el('button', 'linkbtn', p.name);
+    nb.type = 'button'; nb.title = 'Show its maps';
+    nb.onclick = () => { mode = 'maps'; view = { stage: 'ready', call: null, pack: p.name }; shown = PAGE; render(); };
+    t1.append(nb);
+    t1.append(el('div', 'sub', p.shared.join(', ')));
+    const t2 = el('td');
+    t2.append(el('div', 'num', s.total + (s.total === 1 ? ' map' : ' maps') + ' · ' + p.mb.toFixed(0) + ' MB'));
+    const t3 = el('td');
+    const bar = el('div', 'bar');
+    bar.setAttribute('role', 'img');
+    bar.setAttribute('aria-label', s.ready + ' ready, ' + (s.players8 + s.players4) + ' for fewer players, ' + s.nearly + ' nearly, ' + s.slowish + ' too slow, ' + s.unswept + ' not swept');
+    [['ready', 'b-good'], ['players8', 'b-warn'], ['players4', 'b-warn'], ['nearly', 'b-warn'], ['slowish', 'b-bad']].forEach(([k, cls]) => {
+      if (s[k]) { const seg = el('span', cls); seg.style.width = (100 * s[k] / s.total) + '%'; bar.append(seg); }
+    });
+    t3.append(bar);
+    const legend = el('div', 'legend');
+    [['ready', 'Ready', 'var(--good)'], ['players8', 'Up to 8', 'var(--warn)'], ['players4', 'Up to 4', 'var(--warn)'], ['nearly', 'Nearly', 'var(--warn)'], ['slowish', 'Too slow', 'var(--bad)'], ['unswept', 'Not swept', 'var(--none)']]
+      .forEach(([k, label, color]) => { if (s[k]) { const sp = el('span'); const i = el('i'); i.style.background = color; sp.append(i, s[k] + ' ' + label); legend.append(sp); } });
+    t3.append(legend);
+    const t4 = el('td');
+    if (s.played) { t4.append(el('div', 'num', s.hours.toFixed(1) + ' player-h')); t4.append(el('div', 'sub', s.played + ' of its maps seen online')); }
+    else t4.append(el('span', 'sub', 'Not seen'));
+    const t5 = el('td');
+    t5.append(el('div', 'num', s.rated ? (s.rating / s.rated).toFixed(1) : '–'));
+    const tags = el('div', 'tags');
+    if (s.linked) tags.append(el('span', 'tag link', s.linked + ' Crossplay'));
+    if (p.library) tags.append(el('span', 'tag lib', 'In library'));
+    else if (p.staged) tags.append(el('span', 'tag staged', 'In the library manager'));
+    if (tags.childNodes.length) t5.append(tags);
+    const t6 = el('td');
+    const c = packCalls[p.name] || {};
+    t6.append(callButtons(c, (patch) => save('packcalls', p.name, 'pack', packCalls, patch)));
+    t6.append(noteInput(c, 'packnote-' + docId(p.name), p.name, (patch) => save('packcalls', p.name, 'pack', packCalls, patch)));
+    tr.append(t1, t2, t3, t4, t5, t6);
+    return tr;
+  }
+
+  // ---------- render
+  function setHead(cols) {
+    const head = $('head'); head.textContent = '';
+    const tr = el('tr');
+    cols.forEach((c) => { const th = el('th', null, c); th.scope = 'col'; tr.append(th); });
+    head.append(tr);
+  }
+  function fillSort() {
+    const sel = $('sort'), want = SORTS[mode];
+    if (sel.dataset.mode === mode) return;
+    sel.textContent = '';
+    want.forEach(([v, t]) => { const o = el('option', null, t); o.value = v; sel.append(o); });
+    sel.dataset.mode = mode;
+  }
+  function render() {
+    $('modeMaps').setAttribute('aria-pressed', String(mode === 'maps'));
+    $('modePacks').setAttribute('aria-pressed', String(mode === 'packs'));
+    fillSort();
+    renderPipeline();
+    $('packLabel').hidden = mode !== 'maps';
+    $('pack').value = view.pack;
+    const bar = $('packbar');
+    bar.hidden = !(mode === 'maps' && view.pack && view.pack !== '-');
+    if (!bar.hidden) {
+      const p = packs.find((x) => x.name === view.pack);
+      bar.textContent = '';
+      bar.append(el('span', 't', p ? p.name : view.pack));
+      if (p) bar.append(el('span', 'sub', p.sum.total + ' maps · ' + p.mb.toFixed(0) + ' MB · ' + p.sum.ready + ' ready, ' + p.sum.nearly +
+        ' nearly, ' + p.sum.slowish + ' too slow, ' + p.sum.unswept + ' not swept (its own copies)'));
+      const back = el('button', null, 'All packs');
+      back.type = 'button'; back.onclick = () => { mode = 'packs'; render(); };
+      bar.append(back);
+    }
+    const body = $('rows');
+    body.textContent = '';
+    let list, rowFn;
+    if (mode === 'maps') {
+      setHead(['Map', 'Played online', 'Rating', 'On the Xbox', view.pack && view.pack !== '-' ? 'This pack\'s copy (bots · fps)' : 'Console sweep (bots · fps)']
+        .concat(hmp.state === 'on' ? ['In HMP (QC)'] : [], ['Your call']));
+      list = filteredMaps(); rowFn = mapRow;
+      $('count').textContent = list.length + (list.length === 1 ? ' map' : ' maps');
+    } else {
+      setHead(['Pack', 'Size', 'Its maps on the console', 'Played online', 'Rating', 'Your call on the pack']);
+      list = filteredPacks(); rowFn = packRow;
+      $('count').textContent = list.length + (list.length === 1 ? ' pack' : ' packs');
+    }
+    if (!list.length) {
+      const tr = el('tr'), td = el('td', 'empty', maps.length ? 'Nothing here with these filters.' : 'No map data yet.');
+      td.colSpan = mode === 'maps' && hmp.state === 'on' ? 7 : 6; tr.append(td); body.append(tr);
+    }
+    list.slice(0, shown).forEach((x) => body.append(rowFn(x)));
+    if (mode === 'maps') wantStatus(list.slice(0, shown).map((m) => m.id));
+    renderHmp();
+    $('more').hidden = list.length <= shown;
+    $('more').textContent = 'Show ' + Math.min(PAGE, list.length - shown) + ' more of ' + (list.length - shown);
+  }
+
+  async function save(collection, id, field, store, patch) {
+    if (!db) return;
+    const wasPick = (store[id] || {}).call === 'pick';
+    const now = Object.assign({}, store[id] || {}, patch, { at: new Date().toISOString() });
+    now[field] = id;
+    store[id] = now;
+    render();
+    // (a Pick made or taken back here goes to HMP's working set straight away)
+    if ('call' in patch && (wasPick || patch.call === 'pick')) sendSet();
+    try {
+      const r = await post('/api/call', { collection, id, doc: now });
+      if (r.error) throw new Error(r.error);
+      showNotice('');
+    } catch (e) { showNotice('That call wasn\'t saved (' + ((e && e.message) || 'error') + '). Is tracker.py still running?'); }
+  }
+  function showNotice(text) { const n = $('notice'); n.textContent = text; n.hidden = !text; }
+
+  $('modeMaps').onclick = () => { mode = 'maps'; shown = PAGE; render(); };
+  $('modePacks').onclick = () => { mode = 'packs'; shown = PAGE; render(); };
+  $('pack').addEventListener('change', () => { view = { stage: view.stage || 'ready', call: null, pack: $('pack').value }; shown = PAGE; render(); });
+  ['q', 'sort', 'hideDecided'].forEach((id) => $(id).addEventListener(id === 'q' ? 'input' : 'change', () => { shown = PAGE; render(); }));
+  $('more').onclick = () => { shown += PAGE; render(); };
+
+  // ---------- the Picks' sweep list: each picked map's console folders (all its copies), then the maps of picked
+  // packs, one key a line, for perf\sweep_list_p60.txt with opence.ini's perf_sweep_pass = 60
+  const SWEEP_PASS = 60;
+  function download(name, text) {
+    const a = el('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+    a.download = name;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+  function picksSweepList() {
+    const keys = [], seen = new Set(), missing = [];
+    const add = (k) => { if (k && !seen.has(k)) { seen.add(k); keys.push(k); } };
+    Object.values(calls).filter((c) => c.call === 'pick')
+      .map((c) => byId[c.map] || { name: c.map, keys: [] })
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .forEach((m) => { if (m.keys.length) m.keys.forEach(add); else missing.push(m.name); });
+    Object.values(packCalls).filter((c) => c.call === 'pick').sort((a, b) => a.pack.localeCompare(b.pack)).forEach((c) => {
+      const p = packs.find((x) => x.name === c.pack);
+      if (p) p.maps.forEach(({ key }) => add(key)); else missing.push(c.pack);
+    });
+    return { keys, missing };
+  }
+  function showSweepOut(message, text) {
+    const box = $('sweepOut');
+    box.textContent = '';
+    const row = el('div', 'row');
+    row.append(el('span', 'msg', message));
+    const close = el('button', null, 'Close');
+    close.type = 'button'; close.onclick = () => { box.hidden = true; };
+    row.append(close);
+    box.append(row);
+    if (text) box.append(el('pre', null, text));
+    box.hidden = false;
+  }
+  $('sweepList').onclick = async () => {
+    if (!callsLoaded) { showSweepOut('Your calls haven\'t loaded yet: try again in a moment.'); return; }
+    const { keys, missing } = picksSweepList();
+    const name = 'sweep_list_p' + SWEEP_PASS + '.txt';
+    const notOn = missing.length ? ' Not converted for the Xbox yet, so left out: ' + missing.join(', ') + '.' : '';
+    if (!keys.length) { showSweepOut('None of your Picks is on the Xbox yet.' + notOn); return; }
+    const text = keys.join('\r\n') + '\r\n';
+    const how = keys.length + (keys.length === 1 ? ' map' : ' maps') + '. Put ' + name + ' in your H1U folder\'s perf\\ folder and set ' +
+      'perf_sweep_pass = ' + SWEEP_PASS + ' in opence.ini (with perf_sweep = 1); the results go to perf\\sweep_p' + SWEEP_PASS + '.csv.' + notOn;
+    download(name, text);
+    showSweepOut('Saved ' + name + ' to your downloads: ' + how, text);
+  };
+
+  const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-H1U-Tracker': '1' },
+    body: JSON.stringify(body) }).then((r) => r.json());
+  const loadMaps = () => fetch('maps.json', { cache: 'no-store' }).then((r) => r.json()).then((d) => {
+    if (d.error) { $('meta').textContent = d.error; return; }
+    maps = d.maps || [];
+    maps.forEach((m) => { byId[m.id] = m; m.sweeps = m.sweeps || {}; m.packs = m.packs || []; m.marks = m.marks || []; });
+    packs = (d.packs || []).map((p) => Object.assign(p, { sum: null }));
+    packs.forEach((p) => { p.sum = packSummary(p); });
+    const sel = $('pack');
+    const was = sel.value;
+    sel.textContent = '';
+    [['', 'All maps (by stage)'], ['-', 'Maps in no pack']].concat(packs.map((p) => [p.name, p.name + ' (' + p.maps.length + ')']))
+      .forEach(([v, t]) => { const o = el('option', null, t); o.value = v; sel.append(o); });
+    if ([...sel.options].some((o) => o.value === was)) sel.value = was;
+    const meta = $('meta');
+    meta.textContent = '';
+    meta.append('Built ', el('b', null, d.built), ' · online play to ', el('b', null, d.popularity_date || '–'),
+      ' · console sweep ', el('b', null, (d.sweep || '').split('-').pop()));
+    render();
+  }).catch(() => { $('meta').textContent = 'The map list didn\'t load. Is tracker.py running? Then reload the page.'; });
+  loadMaps();
+
+  $('updateNow').onclick = async () => {
+    const b = $('updateNow'), said = $('updateSaid');
+    b.disabled = true;
+    said.textContent = 'Fetching new Send logs and rebuilding...';
+    try {
+      const r = await post('/api/update', {});
+      if (r.error) throw new Error(r.error);
+      said.textContent = r.said.join('\n');
+      await loadMaps();
+    } catch (e) { said.textContent = 'Not updated: ' + ((e && e.message) || 'tracker.py didn\'t answer'); }
+    b.disabled = false;
+  };
+
+  (async () => {
+    mcp = window.claude && await window.claude.use('mcp');
+    if (!mcp) return;
+    renderHmp();
+    readSet().then(render);
+  })();
+
+  // (calls.json, through tracker.py: read once; each call made here is saved there as it's made)
+  fetch('/api/calls', { cache: 'no-store' }).then((r) => r.json()).then((d) => {
+    calls = d.calls || {};
+    packCalls = d.packcalls || {};
+    db = true; callsLoaded = true;
+    render();
+  }).catch(() => { showNotice('Your calls didn\'t load: is tracker.py running? Then reload the page.'); render(); });
+})();
+</script>
+
+
+</body></html>
