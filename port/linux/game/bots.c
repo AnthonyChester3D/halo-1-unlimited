@@ -493,6 +493,7 @@ static struct
 	struct { real_point3d foot, top; real i, j; } found_ladders[BOTS_LADDER_MAXIMUM];
 	long learned_save_time;                 /* game time of the last save (or the game's start) */
 	long sightings, firing_ticks, grenades, melees, pickups;
+	long carrier_drops;                     /* (v1.267) a flag or a ball let go by a living bot (on the ground beside it) */
 	long jumps, crouch_jumps, jumps_landed, crouches, straight_up, straight_down, straight_done, overhangs;
 	unsigned long long probe_cycles;
 	boolean body_logged;                    /* the bots' reach said in the log, for this map */
@@ -660,6 +661,13 @@ struct bots_brain
 	real_point3d hold_point;                /* where the bot holding a spot walks to next */
 	long hold_until;
 	short touch_ticks;                      /* standing on a ball that wasn't picked up: the action button */
+	real_point3d flee_point;                /* (v1.267) carrying a ball: the spot it runs to (its teammate's, or away) */
+	long flee_until;                        /* ... looked at again then */
+	boolean flee_valid;
+	boolean carrier_running;                /* (v1.267) carrying an objective, no enemy within reach: it looks where it
+	                                           runs, and neither aims nor fires */
+	boolean was_carrying;                   /* (v1.267, the log's drops) carrying last tick: carried_object */
+	long carried_object;
 
 	/* fighting smarter (milestone 7) */
 	long item_time;                         /* the next look for a power item */
@@ -784,6 +792,9 @@ enum
 };
 
 static boolean bots_carries_objective(struct unit_datum const *unit);
+static long bots_carried_objective(struct unit_datum const *unit);
+static long bots_teammate_near(long absolute_player_index, struct player_datum const *player, real_point3d const *position,
+	real range, long skip_unit);
 /* a vehicle's seats: the driver's, a gunner's apart from it, the others (passengers), and who's in them */
 struct bots_seats
 {
@@ -1424,7 +1435,7 @@ static void bots_route_find_ladders(
 			bots_route_add(&foot);
 			bots_route_add(&top);
 			if (bots_log_enabled())
-				bots_log("bots: a ladder at (%.2f %.2f) from %.2f to %.2f, climbed facing (%.2f %.2f)", centre.x, centre.y,
+				bots_log("bots: ladder (%.2f %.2f) %.2f-%.2f facing (%.2f %.2f)", centre.x, centre.y,
 					foot.z, top.z, -i, -j);
 			break;
 		}
@@ -1689,7 +1700,7 @@ static void bots_route_build(
 	}
 	if (!bots_route_search_room())
 	{
-		bots_log("bots: %s: no memory for the searches of %d waypoints: the bots go without them",
+		bots_log("bots: %s: no search memory for %d waypoints",
 			bots_route.map, (int)bots_route.waypoint_count);
 		bots_route.waypoint_count = 0;
 	}
@@ -2240,7 +2251,7 @@ static void bots_learned_load_nodes(
 		learned = bots_learned_read(path, text, TRUE);
 	free(text);
 	if ((baked || learned) && bots_log_enabled())
-		bots_log("bots: %s: %d waypoints added from the files' nodes (%ld from bots.txt, %ld learned)", bots_route.map,
+		bots_log("bots: %s: %d waypoints from nodes (%ld bots.txt, %ld learned)", bots_route.map,
 			(int)(bots_route.waypoint_count - before), baked, learned);
 }
 
@@ -2487,7 +2498,7 @@ static void bots_gap_failed(
 	waypoint->link_failures[link] = BOTS_LINK_FAILURES_CERTAIN;
 	bots_learned_fact();
 	if (bots_log_enabled())
-		bots_log("bots: the jump from waypoint %d to %d didn't make it: not tried again", (int)from, (int)waypoint->links[link]);
+		bots_log("bots: jump %d->%d failed: not again", (int)from, (int)waypoint->links[link]);
 }
 
 /* a driver stuck on a link: once, noted; twice, that kind of vehicle routes around it from now on */
@@ -2511,7 +2522,7 @@ static void bots_link_vehicle_failed(
 	bots_route.vehicle_links_learned++;
 	bots_learned_fact();
 	if (bots_log_enabled())
-		bots_log("bots: vehicle type %d doesn't fit from waypoint %d to %d: its drivers go around", (int)vehicle_type,
+		bots_log("bots: vehicle type %d misfits %d->%d", (int)vehicle_type,
 			(int)from, (int)waypoint->links[link]);
 }
 
@@ -2586,7 +2597,7 @@ static void bots_gap_check(
 	bots_route.gap_links_found++;
 	bots_learned_fact();
 	if (bots_log_enabled())
-		bots_log("bots: a gap of %.1f from waypoint %d to %d: a jump link from now on", longest, (int)from,
+		bots_log("bots: gap %.1f %d->%d: a jump link", longest, (int)from,
 			(int)waypoint->links[link]);
 }
 
@@ -3133,7 +3144,7 @@ static void bots_ladder_engage(
 	{
 		brain->ladder_start = now;
 		if (bots_log_enabled())
-			bots_log("bots: onto the ladder at (%.1f %.1f %.1f), for (%.1f %.1f %.1f)", position->x, position->y,
+			bots_log("bots: ladder at (%.1f %.1f %.1f) for (%.1f %.1f %.1f)", position->x, position->y,
 				position->z, top->point.x, top->point.y, top->point.z);
 	}
 	brain->ladder_last_plus_one = (short)(ladder + 1);
@@ -3423,7 +3434,7 @@ static void bots_stuck_log_write(
 	short count;
 
 	length = halo_linux_snprintf(text, sizeof(text),
-		"Where bots gave up and turned elsewhere, most first (2 world units, ~6 m, apart).\r\n\r\n"
+		"Where bots gave up, most first (2 world units apart).\r\n\r\n"
 		"map                              times    spot (x y z)                heading for (x y z)\r\n");
 	csmemset(written, 0, sizeof(written));
 	for (count = 0; count < bots_route.stuck_spot_count; count++)
@@ -3495,7 +3506,7 @@ static void bots_stuck_log_add(
 	}
 	if (!bots_log_enabled())
 		return;
-	bots_log("bots: a bot gave up at (%.1f %.1f %.1f), heading for (%.1f %.1f %.1f)",
+	bots_log("bots: gave up at (%.1f %.1f %.1f) for (%.1f %.1f %.1f)",
 		position->x, position->y, position->z, heading->x, heading->y, heading->z);
 	bots_route.stuck_log_dirty = TRUE;
 }
@@ -3858,8 +3869,8 @@ static void bots_report(
 			long const *counts = bots_route.goal_counts;
 
 			/* (a count a third of a second: bot-s x 3) */
-			bots_log("bots 10s:goals (bot-s): carry %ld, take %ld, return %ld, hunt %ld, escort %ld, defend %ld, hill/race %ld, none %ld",
-				counts[_bots_reason_carry] / 3, counts[_bots_reason_take] / 3, counts[_bots_reason_return] / 3,
+			bots_log("bots 10s:goals (bot-s): carry %ld (%ld dropped), take %ld, return %ld, hunt %ld, escort %ld, defend %ld, hill/race %ld, none %ld",
+				counts[_bots_reason_carry] / 3, bots_route.carrier_drops, counts[_bots_reason_take] / 3, counts[_bots_reason_return] / 3,
 				counts[_bots_reason_hunt] / 3, counts[_bots_reason_escort] / 3, counts[_bots_reason_defend] / 3,
 				counts[_bots_reason_hill] / 3, counts[_bots_reason_none] / 3);
 		}
@@ -3890,6 +3901,7 @@ static void bots_report(
 		bots_route.probe_cycles = 0;
 		bots_route.walk_cycles_maximum = bots_route.search_cycles_maximum = bots_route.fight_cycles_maximum = 0;
 		bots_route.sightings = bots_route.firing_ticks = bots_route.grenades = bots_route.melees = bots_route.pickups = 0;
+		bots_route.carrier_drops = 0;
 #if defined(OXBOX_TEST_BOTS)
 		bots_log("bots 10s:failed searches: %ld no path, %ld ledges, %ld no closer; %ld onto teleporters; "
 			"%ld kept off a cliff", bots_route.failed_no_path, bots_route.failed_ledge, bots_route.failed_stall,
@@ -4352,7 +4364,7 @@ static void bots_walk(
 			brain->route[brain->route_position] != bots_route.ladders[ladder].to)
 		{
 			if (bots_log_enabled())
-				bots_log("bots: off the ladder at (%.1f %.1f %.1f), before its top: a new route", position.x, position.y,
+				bots_log("bots: off a ladder early (%.1f %.1f %.1f)", position.x, position.y,
 					position.z);
 			brain->ladder_plus_one = 0;
 		}
@@ -4564,6 +4576,7 @@ enum
 #define BOTS_AIM_ERROR 0.12f                /* radians, at the start of a sighting */
 #define BOTS_AIM_SETTLE 0.92f               /* the error kept each tick */
 #define BOTS_MELEE_RANGE 0.9f
+#define BOTS_CARRIER_FACE_RANGE 4.f         /* (v1.267) carrying an objective: an enemy this close is turned to (its melee) */
 #define BOTS_GRENADE_RANGE_MINIMUM 2.f
 #define BOTS_GRENADE_RANGE_MAXIMUM 6.f
 #define BOTS_PICKUP_RANGE 10.f
@@ -5360,9 +5373,25 @@ static void bots_fight(
 	short seen = brain->target_visible ? brain->target : NONE;
 	long weapon_index;
 	real distance = 10.f;
+	/* (v1.267) carrying a flag or a ball: a trigger drops it (players.c: a weapon that must be readied is dropped by
+	either trigger), and a grenade's throw is the secondary trigger. The carriers fired at whoever they saw and
+	dropped the ball the moment they had it */
+	long carried = bots_carried_objective(unit);
+	boolean carrying = carried != NONE;
 
 	object_get_origin(player->unit_index, &position);
 	unit_get_camera_position(player->unit_index, &eye);
+	/* (the log: a flag or a ball let go alive lies beside the bot; a captured flag goes home, far off) */
+	if (!carrying && brain->was_carrying)
+	{
+		struct object_datum *object = (struct object_datum *)object_try_and_get(brain->carried_object);
+
+		/* (no parent: its position is the world's) */
+		if (object && object->object.parent_object_index == NONE && bots_distance3d(&object->object.position, &position) < 3.f)
+			bots_route.carrier_drops++;
+	}
+	brain->was_carrying = carrying;
+	brain->carried_object = carried;
 	if (brain->yaw < 0.f)
 	{
 		brain->yaw = action->desired_facing.yaw;
@@ -5518,6 +5547,15 @@ static void bots_fight(
 			bots_route.weapon_switches_done++;
 		brain->last_weapon_slot = unit->unit.current_weapon_index;
 	}
+	/* (v1.267) carrying an objective: away to safety (bots_objective's goal), looking where it runs; only an enemy
+	within reach is turned to, for a melee, the one attack that keeps the flag or the ball */
+	brain->carrier_running = carrying && brain->target_visible && distance > BOTS_CARRIER_FACE_RANGE;
+	if (carrying)
+	{
+		brain->burst_ticks = 0;
+		brain->pause_ticks = 0;
+		brain->trigger_ticks = 0;
+	}
 	/* a sniper's zoom: out at a distance, looking out over the map or shooting far */
 	brain->zoom = NONE;
 	bots_scout(brain, unit, weapon_index, distance, now);
@@ -5533,7 +5571,7 @@ static void bots_fight(
 			brain->walk_yaw)) > 0.7f;
 	/* aiming and firing (not a Warthog's driver: it steers; nor a bot up a ladder: it looks up the ladder) */
 	if (brain->target_visible && (!brain->driving || brain->driver_aims) && !brain->drive_pushing &&
-		!(brain->ladder_plus_one && !brain->ladder_topped))
+		!(brain->ladder_plus_one && !brain->ladder_topped) && !brain->carrier_running)
 	{
 		struct object_datum *target_object = object_get(brain->target_unit);
 		real_point3d aim = brain->target_position;
@@ -5600,7 +5638,7 @@ static void bots_fight(
 			brain->grenade_time = now + bots_skill()->grenade_ticks + (long)(bots_random() % (6 * BOTS_TICKS_PER_SECOND));
 			bots_route.grenades++;
 		}
-		else if (now >= brain->target_sighted_time && weapon_index != NONE && object_try_and_get(weapon_index))
+		else if (!carrying && now >= brain->target_sighted_time && weapon_index != NONE && object_try_and_get(weapon_index))
 		{
 			if (brain->seat_kind != _bots_seat_none)
 				bots_route.vehicle_firing_ticks++;
@@ -5695,7 +5733,7 @@ static void bots_fight(
 		brain->trigger_ticks = 0;
 		/* lost sight (for a second: not every time it ducks behind something): where it was last seen */
 		if (brain->target != NONE && !brain->chasing && now - brain->target_seen_time >= BOTS_TICKS_PER_SECOND &&
-			!brain->goal_kind && brain->seat_kind == _bots_seat_none)
+			!brain->goal_kind && brain->seat_kind == _bots_seat_none && !carrying)
 		{
 			brain->chasing = TRUE;
 			bots_head_for(brain, &position, &brain->target_position, now);
@@ -5792,6 +5830,14 @@ static void bots_fight(
 			}
 		}
 	}
+	/* (v1.267: whatever above asked for, a carrier's triggers stay up, in a seat too: players.c reads the biped's own
+	weapon, the flag, when a vehicle's gun is fired) */
+	if (carrying)
+	{
+		action->control_flags &= ~(FLAG(_unit_control_weapon_primary_trigger_bit) |
+			FLAG(_unit_control_weapon_secondary_trigger_bit) | FLAG(_unit_control_throw_grenade_bit));
+		action->primary_trigger = 0.f;
+	}
 }
 
 /* ---------- objectives (milestone 6)
@@ -5808,16 +5854,19 @@ a spot to hold. Within 12 world units, on the same floor and in a straight line
   third bot of a team defends (holds its base while its flag is home); the
   others go for the enemy flag, or escort the teammate carrying it. With one
   flag (assault), the flag's team defends and the other attacks.
-- Oddball: the bot carrying a ball keeps moving round the map (no stopping to
-  fight, no weapon pickups); the others go for a ball on the ground, hunt the
-  enemy carrying one, or escort the teammate who has it.
+- Oddball: the bot carrying a ball goes to safety and holds it there (v1.267):
+  in a team game to its nearest teammate; free for all, or with nobody left on
+  its side, to a spot away from the others (bots_goal_carrier_safety). The
+  others go for a ball on the ground, hunt the enemy carrying one, or escort
+  the teammate who has it.
 - King of the hill: everyone holds the hill the game counts now (it moves with
   a moving hill).
 - Race: the nearest flag the bot can touch now (the next one, or any one left
   this lap, by the race's type).
 
-A bot carrying an objective never switches weapons or throws grenades (a switch
-would drop it). Slayer has no goal. */
+A bot carrying an objective never switches weapons, fires or throws grenades (a
+switch or either trigger drops it); it turns to an enemy only within reach, for
+a melee, and otherwise looks where it runs (v1.267). Slayer has no goal. */
 
 #define BOTS_GOAL_TICKS 10
 #define BOTS_GOAL_NEAR 12.f                 /* walking straight for a goal this close (and in sight) */
@@ -5844,8 +5893,8 @@ static long bots_carrier(
 	return DATUM_INDEX_TO_ABSOLUTE_INDEX(unit->unit.player_index);
 }
 
-/* whether the unit carries an objective (a flag, a ball) */
-static boolean bots_carries_objective(
+/* the objective (a flag, a ball) the unit carries, NONE */
+static long bots_carried_objective(
 	struct unit_datum const *unit)
 {
 	short slot;
@@ -5855,9 +5904,16 @@ static boolean bots_carries_objective(
 		long weapon_index = unit->unit.weapon_object_indices[slot];
 
 		if (weapon_index != NONE && object_try_and_get(weapon_index) && weapon_is_flag(weapon_index))
-			return TRUE;
+			return weapon_index;
 	}
-	return FALSE;
+	return NONE;
+}
+
+/* whether the unit carries an objective */
+static boolean bots_carries_objective(
+	struct unit_datum const *unit)
+{
+	return bots_carried_objective(unit) != NONE;
 }
 
 static void bots_set_goal(
@@ -6013,6 +6069,113 @@ static void bots_goal_ctf(
 	(void)unit;
 }
 
+/* (v1.267) a ball carrier's way to safety. A team game: the nearest teammate on foot, held beside (its team escorts
+the carrier, so they close on each other). Free for all, or nobody left on its side: a spot nearer it than any enemy
+(none can cut it off on the way), as far from the nearest of them as it can be less a little for the walk there;
+looked at again every 4 seconds, or at once when an enemy gets nearer it than the carrier, and changed only for one
+clearly better. Held there: the ball scores while it's held. The enemies' places are known, as a motion tracker
+shows them. The carriers had kept walking round the map with it, into whoever was there */
+#define BOTS_FLEE_TICKS (4 * BOTS_TICKS_PER_SECOND)
+#define BOTS_FLEE_TRAVEL 0.3f                /* a unit of walk costs this much of the distance from the enemies */
+#define BOTS_FLEE_BETTER 3.f                 /* a new spot only this much better than the one it's going to */
+#define BOTS_FLEE_RANGE 80.f                 /* the waypoints looked at: this near the carrier */
+#define BOTS_FLEE_HOLD 3.f
+
+static real bots_flee_score(
+	real_point3d const *spot,
+	real_point3d const *position,
+	real_point3d const *enemies,
+	short enemy_count)
+{
+	real di = spot->x - position->x, dj = spot->y - position->y, dk = spot->z - position->z;
+	real mine = di * di + dj * dj + dk * dk;
+	real nearest = REAL_MAX;
+	short index;
+
+	for (index = 0; index < enemy_count; index++)
+	{
+		real ei = spot->x - enemies[index].x, ej = spot->y - enemies[index].y, ek = spot->z - enemies[index].z;
+		real distance = ei * ei + ej * ej + ek * ek;
+
+		if (distance < nearest)
+			nearest = distance;
+	}
+	/* (on their side of it: they'd meet the carrier on its way) */
+	if (nearest <= mine)
+		return -REAL_MAX;
+	return (real)sqrt(nearest) - BOTS_FLEE_TRAVEL * (real)sqrt(mine);
+}
+
+static __attribute__((noinline)) void bots_goal_carrier_safety(
+	struct bots_brain *brain,
+	long absolute_player_index,
+	struct player_datum const *player,
+	real_point3d const *position,
+	boolean teams)
+{
+	long mate = teams ? bots_teammate_near(absolute_player_index, player, position, REAL_MAX, NONE) : NONE;
+
+	if (mate != NONE)
+	{
+		/* (its point the teammate's: a new spot looked for when there's none) */
+		object_get_origin(mate, &brain->flee_point);
+		brain->flee_valid = FALSE;
+	}
+	else
+	{
+		real_point3d enemies[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+		short enemy_count = 0;
+		long now = game_time_get();
+		real current;
+		long index;
+
+		for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+		{
+			struct player_datum *other = index != absolute_player_index ? bots_player_at(index) : NULL;
+			struct object_datum *object;
+
+			if (other && other->unit_index != NONE && (!teams || other->team_index != player->team_index) &&
+				(object = (struct object_datum *)object_try_and_get(other->unit_index)) &&
+				!TEST_FLAG(object->object.damage_flags, _object_dead_bit))
+			{
+				object_get_origin(other->unit_index, &enemies[enemy_count++]);
+			}
+		}
+		/* (nobody about: every spot scores alike, so it stays where it is) */
+		current = brain->flee_valid ? bots_flee_score(&brain->flee_point, position, enemies, enemy_count) : -REAL_MAX;
+		if (!brain->flee_valid || now >= brain->flee_until || current == -REAL_MAX)
+		{
+			real best = bots_flee_score(position, position, enemies, enemy_count);
+			real_point3d const *best_point = position;
+			short waypoint;
+
+			for (waypoint = 0; waypoint < bots_route.waypoint_count; waypoint++)
+			{
+				struct bots_waypoint const *candidate = &bots_route.waypoints[waypoint];
+				real score;
+
+				if (!candidate->link_count || candidate->teleport_source ||
+					bots_distance2d(&candidate->point, position) > BOTS_FLEE_RANGE)
+				{
+					continue;
+				}
+				score = bots_flee_score(&candidate->point, position, enemies, enemy_count);
+				if (score > best)
+				{
+					best = score;
+					best_point = &candidate->point;
+				}
+			}
+			if (current == -REAL_MAX || best > current + BOTS_FLEE_BETTER)
+				brain->flee_point = *best_point;
+			brain->flee_valid = TRUE;
+			brain->flee_until = now + BOTS_FLEE_TICKS;
+		}
+	}
+	bots_set_goal(brain, _bots_goal_hold, _bots_reason_carry, &brain->flee_point, BOTS_FLEE_HOLD, mate);
+	brain->goal_urgent = TRUE;
+}
+
 static void bots_goal_oddball(
 	struct bots_brain *brain,
 	long absolute_player_index,
@@ -6030,11 +6193,11 @@ static void bots_goal_oddball(
 
 	if (bots_carries_objective(unit))
 	{
-		/* (round the map with it: the walk's own destinations) */
-		brain->goal_urgent = TRUE;
-		brain->goal_reason = _bots_reason_carry;
+		/* (v1.267: to safety with it, and held there. It had walked round the map, the walk's own destinations) */
+		bots_goal_carrier_safety(brain, absolute_player_index, player, position, teams);
 		return;
 	}
+	brain->flee_valid = FALSE;
 	object_iterator_new(&iterator, _object_mask_weapon, 0);
 	while (object_iterator_next(&iterator))
 	{
@@ -7964,7 +8127,7 @@ static void bots_move_skills(
 	if (brain->nudge_ticks > 0)
 	{
 		brain->nudge_ticks--;
-		if (move_length >= 0.3f && !brain->target_visible)
+		if (move_length >= 0.3f && (!brain->target_visible || brain->carrier_running))
 		{
 			real i = brain->move_i + brain->nudge_i * move_length, j = brain->move_j + brain->nudge_j * move_length;
 			real nudged = (real)sqrt(i * i + j * j);
@@ -7983,7 +8146,7 @@ static void bots_move_skills(
 	if (!bots_route.body_logged && bots_log_enabled())
 	{
 		bots_route.body_logged = TRUE;
-		bots_log("bots: body: radius %.3f, height %.3f, crouched %.3f; jumps %.3f, crouch-jumps %.3f; safe fall %.2f", body.radius, body.standing, body.crouching, body.jump, body.crouch_jump, body.safe_drop);
+		bots_log("bots: body r %.3f h %.3f crouched %.3f; jump %.3f crouch-jump %.3f; fall %.2f", body.radius, body.standing, body.crouching, body.jump, body.crouch_jump, body.safe_drop);
 	}
 	di = brain->move_i / move_length;
 	dj = brain->move_j / move_length;
@@ -8007,7 +8170,7 @@ static void bots_move_skills(
 	/* (v1.229) walls alongside: a whisker at the waist 50 degrees either side of the way it walks; a wall nearer on one
 	side than the other steers it off a little (bots_move_skills' start), so it doesn't scrape along walls and round
 	their corners. Not over a gap, up a ladder or fighting */
-	if (!brain->gap_hop && !brain->target_visible && !brain->straight)
+	if (!brain->gap_hop && (!brain->target_visible || brain->carrier_running) && !brain->straight)
 	{
 		real reach = body.radius + 0.45f;
 		real_point3d waist = feet;
@@ -8262,7 +8425,7 @@ static void bots_act(
 		brain->yaw = action->desired_facing.yaw;
 		brain->pitch = 0.f;
 	}
-	if (!brain->target_visible || climbing)
+	if (!brain->target_visible || climbing || brain->carrier_running)
 	{
 		/* (a guard turns slowly, as a guard does: a third of the rate) */
 		if (brain->walk_has_yaw)
@@ -8342,7 +8505,7 @@ static void bots_act(
 		long now = game_time_get();
 		real turn;
 
-		if (!brain->driver_aims || !brain->target_visible || brain->drive_pushing)
+		if (!brain->driver_aims || !brain->target_visible || brain->drive_pushing || brain->carrier_running)
 		{
 			if (brain->walk_has_yaw)
 				brain->yaw += PIN(bots_angle_difference(brain->walk_yaw, brain->yaw), -BOTS_TURN_PER_TICK, BOTS_TURN_PER_TICK);
