@@ -198,6 +198,7 @@ static struct
 	long prompt_position;
 	struct widget_instance *prompt_list;
 	unsigned long prompt_seen, prompt_stick;
+	long prefill;                                /* (v1.269: the next map whose info .txt is read while the list is idle) */
 	short swallow;                          /* the button that closed it + 1, ignored until pressed afresh (0: none) */
 	short prompt_grey;                      /* the prompt's line drawn in grey (Delete, when it can't be), or NONE */
 	wchar_t prompt_text[160];
@@ -476,6 +477,7 @@ static void tables_free(void)
 	g.groups = NULL;
 	g.items = NULL;
 	g.tag_count = g.base_count = 0;
+	g.prefill = 0;
 }
 
 static long item_compare(struct position_item const *a, struct position_item const *b)
@@ -571,8 +573,19 @@ static void apply(void)
 		if (g.sort == _hmp_sort_recent && g.groups[k] == 0 && ++recent > 5) g.groups[k] = 1;   /* (the last 5, then the rest) */
 	}
 	hmp_maps_table_set_count(n);
-	if (g.capped) hmp_log("browse: the list is full (%d places); some maps are left out of some of their groups", capacity);
+	if (g.capped) hmp_log("browse: list full (%d places): some maps left out of groups", capacity);
 }
+
+#ifdef OXBOX_BROWSE_TIMING
+/* (lab: how long each sort's apply takes, and how far the idle read-ahead is) */
+static void apply_timed(void)
+{
+	unsigned long start = GetTickCount();
+	apply();
+	hmp_log("browse lab: sort %d took %d ms (%d of %d infos read ahead)", g.sort, GetTickCount() - start, g.prefill, g.tag_count);
+}
+#define apply apply_timed
+#endif
 
 /* the list rebuilt in sort s from the same base order: where `keep` is now, or `position` (clamped) */
 static long resort(short s, char const *keep, long position)
@@ -978,6 +991,15 @@ void hmp_browse_render(short selected, float alpha)
 	draw_button("ui\\shell\\bitmaps\\x_butn", 250, 414, a8);
 	put_text(g.text, x_picture ? "=SORT" : "%x-button =SORT");
 	draw_line(414, x_picture ? 272 : 250, 436, 370, g.text);
+#ifndef OXBOX_NO_BROWSE_PREFILL
+	{
+		/* (v1.269: the maps' info .txt read 4 ms a frame while the list is up, so the first sort needing them
+		(Players, Genres, Gametypes, Name) doesn't read ~900 files at once; a game frees them, so again after one) */
+		unsigned long start = now_milliseconds();
+		while (g.prefill < g.tag_count && now_milliseconds() - start < 4)
+			tags_of(HMP_STOCK_LEVELS + g.prefill++);
+	}
+#endif
 }
 
 /* the lobby's SELECT GAMETYPE: "X =EDIT  Y =NEW" in its button bar, left of Halo's B and A (hmp_game.c does them) */
