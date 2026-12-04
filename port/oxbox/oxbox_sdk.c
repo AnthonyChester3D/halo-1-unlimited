@@ -599,6 +599,21 @@ int oxbox_host_picture(void const *server, char const *map, long slot, int libra
 	return oxbox_menus_section ? oxbox_menus_host_picture(server, map, slot, library_unread) : 0;
 }
 
+/* (v1.270) White's map list preview from a system link lobby: the lobby kept (OXMENU's, in pages of their own) and made
+again at its map list once the preview is over (showcase.c); without OXMENU, nothing kept */
+void *oxbox_menus_preview_remember(char const *key);
+void *oxbox_menus_preview_step(void *state);
+
+void *oxbox_preview_remember(char const *key)
+{
+	return oxbox_menus_section ? oxbox_menus_preview_remember(key) : NULL;
+}
+
+void *oxbox_preview_step(void *state)
+{
+	return oxbox_menus_section ? oxbox_menus_preview_step(state) : state;
+}
+
 int oxbox_downloads_title(char *out, int size, long used_mb)
 {
 	if (!oxbox_menus_section)
