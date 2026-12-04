@@ -6,8 +6,9 @@
 Its folder (H:\\HaloMapPorter\\map_tracker) holds:
     index.html        the sheet
     maps.json         its data, made by build.py from Halo Map Porter's folder (the one above) and the Send logs
-    calls.json        your calls (Pick, Library, Later, No and notes), written each time you make one
-    picks.json        your Picks alone ({"maps": [...], "packs": [...]}), for other tools to read
+    calls.json        your calls (Pick, Library, Later, No; plays, looks, Promote/Support, wave, lists; notes), written
+                      each time you change one
+    picks.json        your Picks and lists ({"maps": [...], "packs": [...], "lists": {name: [...]}}), for other tools
     uploads\\          the Send logs bundles fetched so far, one folder each (named by time and code)
     logs.conf         the logs Worker's address and read key ("url = ...", "key = ..."), as fetch_logs.py takes them
     build.py, fetch_logs.py, library.py   the pieces it runs
@@ -32,8 +33,10 @@ CALLS = os.path.join(HERE, 'calls.json')
 PICKS = os.path.join(HERE, 'picks.json')
 MAPS = os.path.join(HERE, 'maps.json')
 COLLECTIONS = {'calls': 'map', 'packcalls': 'pack'}
-FIELDS = ('call', 'note', 'at')
-CALL_VALUES = (None, 'pick', 'library', 'later', 'no')
+FIELDS = ('call', 'note', 'at', 'plays', 'looks', 'role', 'wave', 'lists')
+CHOICES = {'call': (None, 'pick', 'library', 'later', 'no'), 'plays': (None, 'great', 'good', 'poor'),
+           'looks': (None, 'great', 'good', 'dated'), 'role': (None, 'promote', 'support')}
+MOST_LISTS, MOST_LIST_NAME = 12, 24
 
 lock = threading.Lock()          # (calls.json and the update: one at a time)
 
@@ -56,16 +59,27 @@ def read_calls():
 
 
 def write_picks(data):
+    lists = {}
+    for k, v in data['calls'].items():
+        for name in v.get('lists') or []:
+            lists.setdefault(name, []).append(k)
     write_json(PICKS, {'maps': sorted(k for k, v in data['calls'].items() if v.get('call') == 'pick'),
-                       'packs': sorted(k for k, v in data['packcalls'].items() if v.get('call') == 'pick')})
+                       'packs': sorted(k for k, v in data['packcalls'].items() if v.get('call') == 'pick'),
+                       'lists': {name: sorted(maps) for name, maps in lists.items()}})
 
 
 def save_call(collection, ident, doc):
     if collection not in COLLECTIONS or not isinstance(ident, str) or not ident or len(ident) > 200:
         raise ValueError('not a call')
     clean = {k: doc.get(k) for k in FIELDS if k in doc}
-    if clean.get('call') not in CALL_VALUES or not isinstance(clean.get('note', ''), (str, type(None))):
+    if any(clean.get(k) not in values for k, values in CHOICES.items()) or not isinstance(clean.get('note', ''), (str, type(None))):
         raise ValueError('not a call')
+    wave, lists = clean.get('wave'), clean.get('lists')
+    if wave is not None and (not isinstance(wave, int) or isinstance(wave, bool) or not 1 <= wave <= 9):
+        raise ValueError('a wave is 1 to 9')
+    if lists is not None and (not isinstance(lists, list) or len(lists) > MOST_LISTS or
+                              not all(isinstance(n, str) and 0 < len(n.strip()) <= MOST_LIST_NAME for n in lists)):
+        raise ValueError('lists: at most %d names of up to %d letters' % (MOST_LISTS, MOST_LIST_NAME))
     clean[COLLECTIONS[collection]] = ident
     with lock:
         data = read_calls()

@@ -40,6 +40,12 @@ Bungie's.
 #include "interface/player_ui.h"
 #include "tag_files/tag_groups.h"
 #include "text/text_group.h"
+#include "main/main.h"
+#include "game/players.h"
+#include "networking/network_game_globals.h"
+#include "networking/network_game_manager.h"
+#include "networking/network_client_manager.h"
+#include "networking/network_server_manager.h"
 
 #include <stdlib.h>
 #include <stdio.h>
@@ -2116,4 +2122,122 @@ int oxbox_menus_confirm_answer(void *widget, int ok)
 	confirm.widget = NULL;
 	oxbox_update_answer(ok);
 	return 1;
+}
+
+/* ---------- (v1.270) White's map list preview from a system link lobby, then that lobby's map list again
+
+The preview leaves the lobby (the showcase hosts its own game: showcase.c), so what makes it again is kept here in
+pages of its own (OXMENU itself goes while the preview's map plays): the map previewed, the gametype and its options,
+and which of this console's players were in it. Once the menus are back, a LAN lobby as the showcase makes its own
+(the fast setup), then a moment later (the fast setup clears the map and gametype) those settings and players, and
+the host's map list as after a match (network_game_reset_to_pregame_ui: B goes to the lobby, A takes the map). The
+lobby's bots come back by themselves (bots.c: the showcase's own count is undone as it ends). Split screen, online
+play and the co-op lobby aren't kept: those still go to the main menu */
+
+#define PREVIEW_LOBBY_MAGIC 0x4c425650
+
+struct preview_lobby
+{
+	unsigned long magic;
+	short step;
+	unsigned long time;
+	char key[128];
+	struct game_variant variant;
+	struct game_variant_options options;
+	boolean joined[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
+};
+
+void *oxbox_pages_take(unsigned long bytes);
+void oxbox_pages_free(void *base);
+boolean hmp_online_chosen(void);
+boolean hmp_coop_hosting(void);
+struct network_game *network_game_server_get_game(struct network_game_server *server);
+boolean main_menu_screen_is_active(void);   /* (ui_widget.h, whose prototypes clash with this file's own) */
+void network_game_reset_to_pregame_ui(void);
+void saved_game_file_remember_last_used_multiplayer_map(char const *map_name);
+
+void *oxbox_menus_preview_remember(char const *key)
+{
+	struct network_game_server *server = global_network_game_server_get();
+	struct network_game_client *client = global_network_game_client_get();
+	struct network_game *game;
+	struct preview_lobby *p;
+	short k, machine;
+
+	if (!key || strlen(key) >= sizeof(p->key) || !server || !client || network_game_is_splitscreen_local() ||
+		hmp_online_chosen() || hmp_coop_hosting() || !(game = network_game_server_get_game(server)) ||
+		!(p = (struct preview_lobby *)oxbox_pages_take(sizeof(*p))))
+	{
+		platform_log("showcase: the preview goes back to the main menu (%s)", !server || !client ? "no lobby" :
+			network_game_is_splitscreen_local() ? "split screen" : hmp_online_chosen() ? "online play" :
+			hmp_coop_hosting() ? "the co-op lobby" : "no memory");
+		return NULL;
+	}
+	memset(p, 0, sizeof(*p));
+	p->magic = PREVIEW_LOBBY_MAGIC;
+	strcpy(p->key, key);
+	/* (a game just created has no gametype until its map is chosen: Slayer stands in, the next screen asks) */
+	if (game->variant.game_engine_index)
+		p->variant = game->variant;
+	else
+		game_engine_get_variant_by_name(&p->variant, "slayer");
+	p->options = game->variant_options;
+	machine = network_game_client_get_machine_index(client);
+	for (k = 0; k < game->player_count; k++)
+	{
+		short controller = game->players[k].controller_index;
+
+		if (game->players[k].machine_index == machine && controller >= 0 && controller < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS)
+			p->joined[controller] = TRUE;
+	}
+	/* (a game just created has nobody in it yet: whoever picked a profile for it is joined once it's made again) */
+	if (!memchr(p->joined, TRUE, sizeof(p->joined)))
+		for (k = 0; k < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; k++)
+			p->joined[k] = player_ui_get_active_player_profile_index(k) != NONE;
+	platform_log("showcase: the preview comes back to this lobby's map list");
+	return p;
+}
+
+/* each frame once the preview is over: the lobby made again, step by step; NULL when done (or given up) */
+void *oxbox_menus_preview_step(void *state)
+{
+	struct preview_lobby *p = (struct preview_lobby *)state;
+	struct network_game_server *server;
+	unsigned long now = GetTickCount();
+	short k;
+
+	if (!p || p->magic != PREVIEW_LOBBY_MAGIC)
+		return NULL;
+	if (!p->time)
+		p->time = now;
+	if (p->step == 0)
+	{
+		/* (the main menu up with no game first: 10 seconds at most) */
+		if (!main_menu_screen_is_active() || network_game_is_active())
+			return now - p->time < 10000 ? p : (platform_log("showcase: the lobby wasn't made again"), oxbox_pages_free(p), NULL);
+		main_set_multiplayer_map_name(p->key);
+		player_ui_fast_setup_network_server();
+		p->step = 1;
+		p->time = now;
+		return p;
+	}
+	if (now - p->time < 300)
+		return p;
+	if ((server = global_network_game_server_get()) != NULL && global_network_game_client_get())
+	{
+		network_game_server_change_map_name(server, p->key);
+		player_ui_set_game_variant(&p->variant);
+		player_ui_set_game_variant_options(&p->options);
+		network_game_server_change_game_variant(server, &p->variant);
+		for (k = 0; k < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; k++)
+			if (p->joined[k])
+				player_ui_local_player_joined_multiplayer_game(k);
+		/* (the map list opens on the last map used: the one previewed, to go on from it) */
+		saved_game_file_remember_last_used_multiplayer_map(p->key);
+		network_game_reset_to_pregame_ui();
+		platform_log("showcase: back at the lobby's map list (%s)", p->key);
+	}
+	p->magic = 0;
+	oxbox_pages_free(p);
+	return NULL;
 }

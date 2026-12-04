@@ -235,6 +235,7 @@ static struct
 	/* a preview (opence.ini showcase_preview = 1: White in the map list): this map's shots once, then the menus */
 	boolean preview;
 	char preview_key[SHOWCASE_KEY_LENGTH];
+	void *lobby;                    /* (v1.270) the system link lobby the preview left, to make again after (OXMENU's) */
 	real shot_time;                 /* seconds into the shot (below 0: the settle before the first) */
 	real map_seconds;
 	boolean camera_valid;
@@ -1384,7 +1385,7 @@ static void showcase_shot_check(
 		return;
 	}
 	showcase.skipped_in_row = 0;
-	platform_log("showcase: shot %d of %d (the file's shot %d, %.1f s) from (%.2f %.2f %.2f)", (int)showcase.shot_index + 1,
+	platform_log("showcase: shot %d/%d (%d, %.1f s) at (%.2f %.2f %.2f)", (int)showcase.shot_index + 1,
 		(int)showcase.plan_count, (int)file_index + 1, showcase_file.shots[file_index].seconds, showcase.camera.position.x,
 		showcase.camera.position.y, showcase.camera.position.z);
 }
@@ -1443,7 +1444,7 @@ static void showcase_failed(
 		if (!showcase.retry_after)
 			showcase.retry_after = 1;
 		showcase.chain = FALSE;
-		platform_log("showcase: two games in a row didn't start: the movies for the next ten minutes");
+		platform_log("showcase: 2 games didn't start: movies for 10 min");
 	}
 }
 
@@ -1844,7 +1845,7 @@ boolean showcase_start(
 	showcase.last_time = system_milliseconds();
 	showcase.alpha = 0.0f;
 	ui_stop_main_menu_music();
-	platform_log("showcase: the main menu has waited %lu seconds: the showcase%s", showcase_idle_milliseconds() / 1000,
+	platform_log("showcase: menu idle %lu s: showcase%s", showcase_idle_milliseconds() / 1000,
 		transport_network_available() ? "" : " (no network cable: the game is this console's alone anyway)");
 	showcase_set_state(_showcase_menu_fade);
 	return TRUE;
@@ -1861,7 +1862,13 @@ boolean showcase_preview_request(
 	if (!oxbox_setting_showcase_preview || showcase.state != _showcase_off || !key || !showcase_listed_any(key, &weight))
 		return FALSE;
 	strcpy(showcase.preview_key, key);
-	platform_log("showcase: a preview of %s (White in the map list): leaving the menus for it", key);
+	platform_log("showcase: preview of %s (White)", key);
+	if (!showcase.lobby)
+	{
+		extern void *oxbox_preview_remember(char const *key);
+
+		showcase.lobby = oxbox_preview_remember(key);
+	}
 	if (network_game_is_active())
 		network_game_abort();
 	return TRUE;
@@ -1918,6 +1925,14 @@ void showcase_update(
 #if defined(OXBOX_TEST_MEMORY_STEPS)
 		{ unsigned long oxbox_free_kb(void); platform_log("memory step: showcase list: after %lu KB free", oxbox_free_kb()); }
 #endif
+	}
+	/* (v1.270: back from a map list preview: the system link lobby it left made again, at its map list) */
+	if (showcase.lobby && !showcase.preview_key[0] &&
+		(showcase.state == _showcase_off || showcase.state == _showcase_menu_return))
+	{
+		extern void *oxbox_preview_step(void *state);
+
+		showcase.lobby = oxbox_preview_step(showcase.lobby);
 	}
 	if (showcase.state == _showcase_off)
 	{
