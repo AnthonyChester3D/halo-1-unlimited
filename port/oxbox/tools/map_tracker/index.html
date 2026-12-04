@@ -117,6 +117,16 @@ tr:last-child td { border-bottom: 0; }
 .call[aria-pressed="true"][data-v="library"] { background: var(--good-soft); border-color: var(--good); color: var(--good); }
 .call[aria-pressed="true"][data-v="later"] { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
 .call[aria-pressed="true"][data-v="no"] { background: var(--bad-soft); border-color: var(--bad); color: var(--bad); }
+.details { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 6px; }
+.details select { min-width: 0; padding: 3px 4px; border: 1px solid var(--line); border-radius: 5px; background: var(--bg);
+  color: var(--fg); font: 12px var(--body); }
+.details select.set { border-color: var(--accent); color: var(--accent); }
+.lists { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 6px; }
+.lists .chip { display: inline-flex; align-items: center; gap: 3px; padding: 2px 4px 2px 8px; border-radius: 10px; background: var(--info-soft);
+  color: var(--info); font: 500 12px var(--body); }
+.lists .chip button { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; padding: 0 3px; }
+.lists input { flex: 1 1 80px; min-width: 70px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--bg);
+  color: var(--fg); font: 12px var(--body); }
 .notein { margin-top: 6px; width: 100%; min-width: 0; padding: 4px 7px; border: 1px solid var(--line); border-radius: 5px;
   background: var(--bg); color: var(--fg); font: 12.5px var(--body); }
 .more { justify-self: center; padding: 8px 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel);
@@ -180,11 +190,15 @@ tr:last-child td { border-bottom: 0; }
     <label for="sort">Sort
       <select id="sort"></select>
     </label>
+    <label for="only" id="onlyLabel">Show only
+      <select id="only"></select>
+    </label>
     <label id="hideLabel"><input type="checkbox" id="hideDecided" checked> Hide what you've made a call on</label>
     <span class="count" id="count"></span>
     <button class="tool" id="sweepList" type="button"
       title="A sweep list of every map you called Pick (and every map of a pack you called Pick), for the console's perf\ folder">Sweep list of my Picks</button>
   </div>
+  <datalist id="listNames"></datalist>
   <div class="sweepout" id="sweepOut" hidden></div>
 
   <div class="tablebox">
@@ -216,6 +230,14 @@ tr:last-child td { border-bottom: 0; }
     { id: 'library', label: 'In library', hint: 'Published as a pack' },
   ];
   const CALLS = [['pick', 'Pick'], ['library', 'Library'], ['later', 'Later'], ['no', 'No']];
+  // (a map's call can also say how it plays and looks, how the library should carry it, which wave, and your own lists)
+  const DETAILS = [
+    ['plays', 'Plays…', [['great', 'Plays great'], ['good', 'Plays OK'], ['poor', 'Plays poorly']]],
+    ['looks', 'Looks…', [['great', 'Looks great'], ['good', 'Looks OK'], ['dated', 'Looks dated']]],
+    ['role', 'Library as…', [['promote', 'Promote'], ['support', 'Support']]],
+    ['wave', 'Wave…', [1, 2, 3, 4, 5, 6].map((n) => [n, 'Wave ' + n])],
+  ];
+  const MOST_LISTS = 12;
   const SORTS = {
     maps: [['played', 'Most played online'], ['rating', 'HaloMaps rating'], ['fps', 'Console frame rate'], ['name', 'Name']],
     packs: [['ready', 'Most ready'], ['played', 'Most played online'], ['size', 'Size'], ['name', 'Name']],
@@ -334,17 +356,88 @@ tr:last-child td { border-bottom: 0; }
     return note;
   }
 
+  function detailsBox(current, onSave) {
+    const box = el('div', 'details');
+    DETAILS.forEach(([field, label, values]) => {
+      const sel = el('select');
+      sel.setAttribute('aria-label', label.replace('…', ''));
+      [['', label]].concat(values).forEach(([v, t]) => { const o = el('option', null, t); o.value = String(v); sel.append(o); });
+      sel.value = current[field] != null ? String(current[field]) : '';
+      sel.classList.toggle('set', !!sel.value);
+      sel.disabled = !db || !canWrite;
+      sel.onchange = () => onSave({ [field]: sel.value === '' ? null : field === 'wave' ? Number(sel.value) : sel.value });
+      box.append(sel);
+    });
+    return box;
+  }
+  function allLists() {
+    const n = {};
+    Object.values(calls).forEach((c) => (c.lists || []).forEach((l) => { n[l] = (n[l] || 0) + 1; }));
+    return n;
+  }
+  function listsBox(current, label, onSave) {
+    const box = el('div', 'lists');
+    const have = current.lists || [];
+    have.forEach((l) => {
+      const chip = el('span', 'chip', l);
+      const x = el('button', null, '×');
+      x.type = 'button'; x.title = 'Take ' + label + ' off ' + l; x.disabled = !db || !canWrite;
+      x.onclick = () => onSave({ lists: have.filter((k) => k !== l) });
+      chip.append(x);
+      box.append(chip);
+    });
+    if (have.length < MOST_LISTS) {
+      const add = el('input');
+      add.type = 'text'; add.placeholder = '+ list (Race, 2v2...)'; add.setAttribute('list', 'listNames');
+      add.setAttribute('aria-label', 'Add ' + label + ' to a list'); add.disabled = !db || !canWrite; add.maxLength = 24;
+      const commit = () => {
+        const v = add.value.trim().replace(/\s+/g, ' ').slice(0, 24);
+        // (the list's own spelling when it exists already)
+        const known = Object.keys(allLists()).find((k) => k.toLowerCase() === v.toLowerCase()) || v;
+        if (v && !have.includes(known)) onSave({ lists: have.concat([known]) });
+        add.value = '';
+      };
+      add.addEventListener('keydown', (e) => { if (e.key === 'Enter') commit(); });
+      add.addEventListener('change', commit);
+      box.append(add);
+    }
+    return box;
+  }
+  // "Show only": a list, a wave, Promote/Support, how it plays or looks (every stage)
+  function onlyMatches(c, only) {
+    if (!c) return false;
+    const [kind, v] = [only.slice(0, only.indexOf(':')), only.slice(only.indexOf(':') + 1)];
+    if (kind === 'list') return (c.lists || []).includes(v);
+    return c[kind] != null && String(c[kind]) === v;
+  }
+  function fillOnly() {
+    const sel = $('only'), counts = allLists(), cs = Object.values(calls);
+    const options = [['', 'Everything (by stage)']];
+    Object.keys(counts).sort((a, b) => a.localeCompare(b)).forEach((l) => options.push(['list:' + l, 'List: ' + l + ' (' + counts[l] + ')']));
+    DETAILS.forEach(([field, , values]) => values.forEach(([v, t]) => {
+      const n = cs.filter((c) => c[field] != null && String(c[field]) === String(v)).length;
+      if (n) options.push([field + ':' + v, (field === 'role' ? 'Library as ' : '') + t + ' (' + n + ')']);
+    }));
+    sel.textContent = '';
+    options.forEach(([v, t]) => { const o = el('option', null, t); o.value = v; sel.append(o); });
+    sel.value = options.some(([v]) => v === (view.only || '')) ? (view.only || '') : '';
+    const names = $('listNames');
+    names.textContent = '';
+    Object.keys(counts).sort().forEach((l) => { const o = el('option'); o.value = l; names.append(o); });
+  }
+
   // ---------- the maps view
   function filteredMaps() {
     const q = $('q').value.trim().toLowerCase();
     const pack = view.pack;
-    const hide = $('hideDecided').checked && !view.call && !view.marked && !pack;
+    const hide = $('hideDecided').checked && !view.call && !view.marked && !view.only && !pack;
     const list = maps.filter((m) => {
       const c = calls[m.id];
       if (pack === '-') { if (m.packs.length || !m.keys.length) return false; if (stageIn(m) !== view.stage) return false; }
       else if (pack) { if (!m.packs.includes(pack)) return false; }
       else if (view.call) { if (!c || c.call !== view.call || !openCall(c)) return false; }
       else if (view.marked) { if (!m.marks.length) return false; }
+      else if (view.only) { if (!onlyMatches(c, view.only)) return false; }
       else if (bucket(m.stage) !== view.stage) return false;
       if (hide && openCall(c)) return false;
       if (q && ![m.name, m.id, m.author || '', m.keys.join(' ')].some((t) => t.toLowerCase().includes(q))) return false;
@@ -417,6 +510,8 @@ tr:last-child td { border-bottom: 0; }
     const t6 = el('td');
     const c = calls[m.id] || {};
     t6.append(callButtons(c, (patch) => save('calls', m.id, 'map', calls, patch)));
+    t6.append(detailsBox(c, (patch) => save('calls', m.id, 'map', calls, patch)));
+    t6.append(listsBox(c, m.name, (patch) => save('calls', m.id, 'map', calls, patch)));
     t6.append(noteInput(c, 'note-' + docId(m.id), m.name, (patch) => save('calls', m.id, 'map', calls, patch)));
     tr.append(t1, t2, t3, t4, t5);
     if (hmp.state === 'on') tr.append(hmpCell(m));
@@ -618,6 +713,9 @@ tr:last-child td { border-bottom: 0; }
     $('modeMaps').setAttribute('aria-pressed', String(mode === 'maps'));
     $('modePacks').setAttribute('aria-pressed', String(mode === 'packs'));
     fillSort();
+    fillOnly();
+    $('onlyLabel').hidden = mode !== 'maps';
+    $('sweepList').textContent = mode === 'maps' && view.only ? 'Sweep list of these maps' : 'Sweep list of my Picks';
     renderPipeline();
     $('packLabel').hidden = mode !== 'maps';
     $('pack').value = view.pack;
@@ -676,6 +774,7 @@ tr:last-child td { border-bottom: 0; }
 
   $('modeMaps').onclick = () => { mode = 'maps'; shown = PAGE; render(); };
   $('modePacks').onclick = () => { mode = 'packs'; shown = PAGE; render(); };
+  $('only').addEventListener('change', () => { view = { stage: $('only').value ? null : 'ready', call: null, pack: '', only: $('only').value }; shown = PAGE; render(); });
   $('pack').addEventListener('change', () => { view = { stage: view.stage || 'ready', call: null, pack: $('pack').value }; shown = PAGE; render(); });
   ['q', 'sort', 'hideDecided'].forEach((id) => $(id).addEventListener(id === 'q' ? 'input' : 'change', () => { shown = PAGE; render(); }));
   $('more').onclick = () => { shown += PAGE; render(); };
@@ -693,6 +792,13 @@ tr:last-child td { border-bottom: 0; }
   function picksSweepList() {
     const keys = [], seen = new Set(), missing = [];
     const add = (k) => { if (k && !seen.has(k)) { seen.add(k); keys.push(k); } };
+    if (mode === 'maps' && view.only) {
+      // (Show only picked: those maps' console folders, every copy)
+      Object.values(calls).filter((c) => onlyMatches(c, view.only)).map((c) => byId[c.map] || { name: c.map, keys: [] })
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .forEach((m) => { if (m.keys.length) m.keys.forEach(add); else missing.push(m.name); });
+      return { keys, missing };
+    }
     Object.values(calls).filter((c) => c.call === 'pick')
       .map((c) => byId[c.map] || { name: c.map, keys: [] })
       .sort((a, b) => a.name.localeCompare(b.name))
@@ -720,7 +826,7 @@ tr:last-child td { border-bottom: 0; }
     const { keys, missing } = picksSweepList();
     const name = 'sweep_list_p' + SWEEP_PASS + '.txt';
     const notOn = missing.length ? ' Not converted for the Xbox yet, so left out: ' + missing.join(', ') + '.' : '';
-    if (!keys.length) { showSweepOut('None of your Picks is on the Xbox yet.' + notOn); return; }
+    if (!keys.length) { showSweepOut((view.only ? 'None of these maps is' : 'None of your Picks is') + ' on the Xbox yet.' + notOn); return; }
     const text = keys.join('\r\n') + '\r\n';
     const how = keys.length + (keys.length === 1 ? ' map' : ' maps') + '. Put ' + name + ' in your H1U folder\'s perf\\ folder and set ' +
       'perf_sweep_pass = ' + SWEEP_PASS + ' in opence.ini (with perf_sweep = 1); the results go to perf\\sweep_p' + SWEEP_PASS + '.csv.' + notOn;
