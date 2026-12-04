@@ -67,6 +67,28 @@ static void pick_in(char const *folder, char const *file, unsigned long most)
 	pick(name, path, most);
 }
 
+struct newest
+{
+	char name[64];
+	FILETIME time;
+};
+
+/* a list kept newest first, at most `most` long: the oldest kept gives way */
+static void newest_add(struct newest *list, int *count, int most, char const *name, FILETIME const *time)
+{
+	int k;
+	for (k = *count < most ? (*count)++ : most; k > 0 && CompareFileTime(&list[k - 1].time, time) < 0; k--)
+	{
+		if (k < most)
+			list[k] = list[k - 1];
+	}
+	if (k < most)
+	{
+		text_print(list[k].name, sizeof(list[k].name), "%s", name);
+		list[k].time = *time;
+	}
+}
+
 static voidpf logs_alloc(voidpf opaque, uInt items, uInt size)
 {
 	(void)opaque;
@@ -435,16 +457,19 @@ int logs_send(char const *url, char const *install, char const *own_log, unsigne
 		char pattern[260];
 		WIN32_FIND_DATAA found;
 		HANDLE find;
-		int perf = 0;
 		for (i = 0; i < (int)(sizeof(top) / sizeof(top[0])); i++)
 			pick_in(install, top[i], i < 2 ? MOST_KEPT : 256u * 1024u);
+		/* (installer 85: the sweep's own table and its marks always; before, the first MOST_PERF_FILES sweep_* files in
+		the folder's order went, which left out the newest pass's table once old pass files piled up) */
+		pick_in(install, "perf\\sweep.csv", 1024u * 1024u);
+		pick_in(install, "perf\\sweep_marks.txt", 256u * 1024u);
 		pick_in(install, "perf\\sweep_hangs.txt", 512u * 1024u);
 		pick_in(install, "debug.txt", 1024u * 1024u);
-		/* perf's files: the sweeps' (sweep_*), and the newest MOST_PERF_LOGS of the rest (installer 74: perf_log = 1
-		writes one a map played, which piled up; installer 77: those are in perf\logs\ now, and in developer mode
-		they all go in the pack below, so here only the others) */
-		static struct { char name[64]; FILETIME time; } logs[MOST_PERF_LOGS];
-		int count = 0, k, f;
+		/* perf's files: the sweeps' (sweep_*: the newest MOST_PERF_FILES - 2 of the rest), and the newest
+		MOST_PERF_LOGS of the others (installer 74: perf_log = 1 writes one a map played, which piled up; installer 77:
+		those are in perf\logs\ now, and in developer mode they all go in the pack below, so here only the others) */
+		static struct newest logs[MOST_PERF_LOGS], sweeps[MOST_PERF_FILES - 2];
+		int count = 0, sweep_count = 0, k, f;
 		for (f = 0; f < 2; f++)
 		{
 			text_print(pattern, sizeof(pattern), f ? "%s\\perf\\logs\\*" : "%s\\perf\\*", install);
@@ -456,32 +481,19 @@ int logs_send(char const *url, char const *install, char const *own_log, unsigne
 			do
 			{
 				char name[64];
-				if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || (!f && !_stricmp(found.cFileName, "sweep_hangs.txt")))
-					continue;
+				if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || (!f && (!_stricmp(found.cFileName, "sweep.csv") ||
+					!_stricmp(found.cFileName, "sweep_marks.txt") || !_stricmp(found.cFileName, "sweep_hangs.txt"))))
+					continue;              /* (picked above) */
 				text_print(name, sizeof(name), f ? "perf\\logs\\%s" : "perf\\%s", found.cFileName);
 				if (!f && !_strnicmp(found.cFileName, "sweep", 5))
-				{
-					if (perf++ < MOST_PERF_FILES)
-						pick_in(install, name, 1024u * 1024u);
-					continue;
-				}
-				if (!f && developer && is_old_map_log(found.cFileName))
-					continue;              /* (in the pack) */
-				/* (kept newest first: the oldest kept gives way) */
-				for (k = count < MOST_PERF_LOGS ? count++ : MOST_PERF_LOGS;
-					k > 0 && CompareFileTime(&logs[k - 1].time, &found.ftLastWriteTime) < 0; k--)
-				{
-					if (k < MOST_PERF_LOGS)
-						logs[k] = logs[k - 1];
-				}
-				if (k < MOST_PERF_LOGS)
-				{
-					text_print(logs[k].name, sizeof(logs[k].name), "%s", name);
-					logs[k].time = found.ftLastWriteTime;
-				}
+					newest_add(sweeps, &sweep_count, MOST_PERF_FILES - 2, name, &found.ftLastWriteTime);
+				else if (!(!f && developer && is_old_map_log(found.cFileName)))   /* (those go in the pack) */
+					newest_add(logs, &count, MOST_PERF_LOGS, name, &found.ftLastWriteTime);
 			} while (FindNextFileA(find, &found));
 			FindClose(find);
 		}
+		for (k = 0; k < sweep_count; k++)
+			pick_in(install, sweeps[k].name, 1024u * 1024u);
 		for (k = 0; k < count; k++)
 			pick_in(install, logs[k].name, 1024u * 1024u);
 		if (developer)
