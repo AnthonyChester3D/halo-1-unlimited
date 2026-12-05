@@ -497,6 +497,17 @@ static void find_rendered_objects(
 		object_mark_function);
 
 	object_marker_end();
+#if defined(OXBOX_TYPE_STEPS)
+	{
+		/* (lab: each object found to draw this frame stamped, for objects.c's drawn / unseen biped counts) */
+		extern unsigned long oxbox_lab_drawn_frame, oxbox_lab_drawn[2048];
+		short lab_index;
+
+		oxbox_lab_drawn_frame++;
+		for (lab_index = 0; lab_index < render_object_globals.rendered_object_count; lab_index++)
+			oxbox_lab_drawn[render_object_globals.rendered_object_indices[lab_index] & 2047] = oxbox_lab_drawn_frame;
+	}
+#endif
 
 	if (render_object_globals.rendered_object_count == MAXIMUM_RENDERED_OBJECTS &&
 		!reported_rendered_object_overflow)

@@ -3953,6 +3953,15 @@ static unsigned long long type_step_last;
 #define TYPE_STEP(step) { unsigned long long type_step_now = __builtin_ia32_rdtsc(); \
 	type_step_cycles[object->object.type][step] += type_step_now - type_step_last; type_step_last = type_step_now; }
 #define TYPE_STEP_RESTART() { type_step_last = __builtin_ia32_rdtsc(); }
+/* (lab: bipeds' type update and node matrices split by drawn in the last 2 frames or not, and AI-driven or not) */
+unsigned long oxbox_lab_drawn_frame, oxbox_lab_drawn[2048];
+static unsigned long long lab_biped_cycles[2][2][2];   /* [drawn][ai][0 type update, 1 nodes] */
+static unsigned long lab_biped_count[2][2];
+#define LAB_BIPED_STEP(step, before) if (object->object.type == _object_type_biped) { \
+	int lab_drawn = oxbox_lab_drawn_frame && oxbox_lab_drawn[object_index & 2047] + 2 >= oxbox_lab_drawn_frame; \
+	int lab_ai = ((struct unit_datum *)object)->unit.actor_index != NONE; \
+	lab_biped_cycles[lab_drawn][lab_ai][(step) == 3] += type_step_cycles[_object_type_biped][step] - (before); \
+	if ((step) == 0) lab_biped_count[lab_drawn][lab_ai]++; }
 #else
 #define TYPE_STEP(step)
 #define TYPE_STEP_RESTART()
@@ -4005,9 +4014,16 @@ static boolean object_update(
 			machine_get_elevator_position(object_index, &elevator_position);
 #endif
 
+#if defined(OXBOX_TYPE_STEPS)
+		unsigned long long lab_before0 = type_step_cycles[object->object.type][0];
+		unsigned long long lab_before3;
+#endif
 		object_type_update(object_index);
 		OXBOX_PERF_OBJECT_MARK_COUNTED(_oxbox_perf_object_type_update)
 		TYPE_STEP(0)
+#if defined(OXBOX_TYPE_STEPS)
+		LAB_BIPED_STEP(0, lab_before0)
+#endif
 		if (object_definition->object.collision_model.index!=NONE)
 		{
 			object_damage_update(object_index);
@@ -4018,6 +4034,9 @@ static boolean object_update(
 		object_type_export_function_values(object_index);
 		OXBOX_PERF_OBJECT_MARK(_oxbox_perf_object_export_functions)
 		TYPE_STEP(2)
+#if defined(OXBOX_TYPE_STEPS)
+		lab_before3 = type_step_cycles[object->object.type][3];
+#endif
 
 		if (!TEST_FLAG(object->object.flags, _object_do_not_recompute_node_matrices_bit))
 		{
@@ -4030,6 +4049,9 @@ static boolean object_update(
 		}
 		OXBOX_PERF_OBJECT_MARK(_oxbox_perf_object_node_matrices)
 		TYPE_STEP(3)
+#if defined(OXBOX_TYPE_STEPS)
+		LAB_BIPED_STEP(3, lab_before3)
+#endif
 
 		object_compute_function_values(object_index);
 		object_compute_change_colors(object_index);
@@ -5387,6 +5409,19 @@ void objects_update(
 					type_step_counts[type][1] / type_ticks, type_step_counts[type][2] / type_ticks,
 					type_step_counts[type][3] / type_ticks, type_step_counts[type][4] / type_ticks,
 					type_step_counts[type][5] / type_ticks);
+			}
+			{
+				int d, a;
+
+				for (d = 0; d < 2; d++)
+					for (a = 0; a < 2; a++)
+						if (lab_biped_count[d][a])
+							platform_log("types lab: bipeds %s, %s: %lu a tick, type update %lu cycles each, nodes %lu each",
+								d ? "drawn" : "unseen", a ? "AI" : "not AI", lab_biped_count[d][a] / type_ticks,
+								(unsigned long)(lab_biped_cycles[d][a][0] / lab_biped_count[d][a]),
+								(unsigned long)(lab_biped_cycles[d][a][1] / lab_biped_count[d][a]));
+				csmemset(lab_biped_cycles, 0, sizeof(lab_biped_cycles));
+				csmemset(lab_biped_count, 0, sizeof(lab_biped_count));
 			}
 			csmemset(type_step_cycles, 0, sizeof(type_step_cycles));
 			csmemset(type_step_counts, 0, sizeof(type_step_counts));
