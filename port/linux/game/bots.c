@@ -529,8 +529,15 @@ static void bots_learned_fact(void);   /* (something learned: below) */
 #if defined(HALO_XBOX_TARGET) && defined(OXBOX_SHOWCASE)
 extern int oxbox_setting_showcase_train;   /* (showcase.c: the bot trainer, whose learning is saved every minute) */
 #define BOTS_LEARNED_SAVE_SECONDS (oxbox_setting_showcase_train ? 60 : 180)
+/* (v1.271: an Xbox doesn't write it during play: the write held the game up about a second every 3 minutes (console,
+Send logs JXA2WMRE). It's written on the match's scores (bots_update), as the map changes or hosting stops) */
+#define BOTS_LEARNED_SAVE_IN_PLAY oxbox_setting_showcase_train
+#elif defined(HALO_XBOX_TARGET)
+#define BOTS_LEARNED_SAVE_SECONDS 180
+#define BOTS_LEARNED_SAVE_IN_PLAY FALSE
 #else
 #define BOTS_LEARNED_SAVE_SECONDS 180
+#define BOTS_LEARNED_SAVE_IN_PLAY TRUE
 #endif
 
 struct bots_brain
@@ -1729,7 +1736,7 @@ static void bots_route_build(
 			links += bots_route.waypoints[from].link_count;
 			teleporters += bots_route.waypoints[from].teleport_links ? 1 : 0;
 		}
-		bots_log("bots: %s: %d waypoints, %ld links (%ld through teleporters)", bots_route.map,
+		bots_log("bots: %s: %d waypoints, %ld links (%ld teleporting)", bots_route.map,
 			bots_route.waypoint_count, links, teleporters);
 	}
 }
@@ -2272,8 +2279,8 @@ static void bots_learned_save(
 	if (!(text = (char *)malloc(BOTS_LEARNED_FILE_MAXIMUM)))
 		return;
 	length = halo_linux_snprintf(text, BOTS_LEARNED_FILE_MAXIMUM,
-		"# What the bots learned on %s (deleting it forgets it). l <from> <to>: g walked, b unusable, j jump, J failed,"
-		" c straight, v narrow\r\n"
+		"# What bots learned on %s (delete to forget). l from to: g walked, b unusable, j jump, J failed, c straight,"
+		" v narrow\r\n"
 		"trained %ld %ld %ld\r\n",
 		bots_route.map, bots_route.trained_ticks / BOTS_TICKS_PER_SECOND, bots_route.trained_games,
 		bots_route.learned_facts);
@@ -2324,7 +2331,7 @@ static void bots_learned_save(
 	if (length > 0 && !oxbox_write_data_file(path, text, (unsigned long)length) && bots_log_enabled())
 		bots_log("bots: couldn't write %s", path);
 	else if (bots_log_enabled())
-		bots_log("bots: %ld links of what the bots learned on %s kept in %s", lines, bots_route.map, path);
+		bots_log("bots: %ld learned links of %s saved in %s", lines, bots_route.map, path);
 	free(text);
 }
 
@@ -2434,7 +2441,7 @@ static void bots_route_update(
 		bots_route.trained_games++;
 		/* (the map's own ladders, after the files' ladder lines, which say better) */
 		if (bots_route_add_found_ladders() && bots_log_enabled())
-			bots_log("bots: %s: %d ladders found in the map, %d climbed", bots_route.map,
+			bots_log("bots: %s: %d ladders found, %d climbed", bots_route.map,
 				(int)bots_route.found_ladder_count, (int)bots_route.ladder_count);
 		bots_route.game_time = now;
 		for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
@@ -2459,7 +2466,8 @@ static void bots_route_update(
 	/* (and every 3 minutes of a game while it changed: a long game, the bot trainer's, or a console switched off) */
 	if (now < bots_route.learned_save_time)
 		bots_route.learned_save_time = now;
-	if ((bots_route.learned_dirty || bots_route.trained_ticks - bots_route.trained_saved >= 60 * BOTS_TICKS_PER_SECOND) &&
+	if (BOTS_LEARNED_SAVE_IN_PLAY &&
+		(bots_route.learned_dirty || bots_route.trained_ticks - bots_route.trained_saved >= 60 * BOTS_TICKS_PER_SECOND) &&
 		now - bots_route.learned_save_time >= BOTS_LEARNED_SAVE_SECONDS * BOTS_TICKS_PER_SECOND)
 	{
 		bots_learned_save();
@@ -8684,6 +8692,8 @@ void bots_update(
 #if defined(OXBOX_BOT_MOVE_COUNT)
 	bots_move_report();
 #endif
+	if (!BOTS_LEARNED_SAVE_IN_PLAY && game_engine_showing_postgame())
+		bots_learned_save();                    /* (the match over: what was learned in it; once, it isn't new after) */
 	network_game_server_set_bot_mode(BOTS_SETTING(bots_globals.mode, bots_globals.difficulty));
 	if (network_game_server_bots_held())
 		return;
