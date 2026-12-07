@@ -1523,8 +1523,8 @@ static void update_peers(void)
 
 				for (index2 = 0; index2 < MAXIMUM_STREAMS; index2++)
 					streams += p2p.streams[index2].used && p2p.streams[index2].peer == index;
-				platform_log("Internet play: %s %s: nothing heard for %d s (%d game connection%s open; "
-					"sent since the last report: %lu packets, %lu refused)",
+				platform_log("Internet play: %s %s: silent %d s (%d game connection%s open; "
+					"since: %lu sent, %lu refused)",
 					peer->is_host && !peer->is_player ? "host" : "player", peer->name, HEALTH_SILENCE_LOGGED / 1000,
 					streams, streams == 1 ? "" : "s", peer->health_out, peer->health_send_errors);
 				peer->health_silence_logged = 1;

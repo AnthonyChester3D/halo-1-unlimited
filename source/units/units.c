@@ -12719,7 +12719,8 @@ CORPSE_STILL_LONGEST_TICKS, or dead past Halo's own settling time
 enum
 {
 	CORPSE_STILL_SETTLING_TICKS = 30,
-	CORPSE_STILL_LONGEST_TICKS = 5 * TICKS_PER_SECOND
+	CORPSE_STILL_LONGEST_TICKS = 5 * TICKS_PER_SECOND,
+	CORPSE_UNSEEN_TICKS = TICKS_PER_SECOND
 };
 
 #if defined(OXBOX_CORPSE_COUNT)
@@ -12769,9 +12770,15 @@ boolean unit_corpse_still(
 	/* (playing dead: its countdown to getting up runs in its update, while it's at rest) */
 	if (unit->unit.feign_death_timer > 0)
 		NOT_STILL(4)
-	/* (a biped's limp body still relaxing onto the ground, or not started yet) */
-	if (unit->object.type == _object_type_biped && !biped_limp_body_settled(unit_index))
+	/* (a biped's limp body still relaxing onto the ground, or not started yet; v1.272: unless nobody here has seen the
+	body for CORPSE_UNSEEN_TICKS (render_objects.c stamps what it draws), when it waits as it lies until it's in view.
+	On a small busy map the host's grenades throw the bodies about all game: each landing relaxed again for 20 ticks at
+	about two live players' cost, 10-14 bodies at once in a 24-player Derelict, a third of the client's object time) */
+	if (unit->object.type == _object_type_biped && !biped_limp_body_settled(unit_index) &&
+		(word)((word)game_time_get() - unit->object.render_flags) <= CORPSE_UNSEEN_TICKS)
+	{
 		NOT_STILL(8)
+	}
 	dead_for = game_time_get() - unit->unit.time_of_death;
 	if (dead_for > CORPSE_STILL_LONGEST_TICKS)
 		STILL(0)

@@ -705,6 +705,14 @@ void biped_stop_melee_attack(
 	return;
 }
 
+#if defined(OXBOX_CORPSE_COUNT)
+/* lab: limp bodies started [0]; stopped while lying limp, by why: other [1], pushed (acceleration) [2], the host said
+moving [3], moved to the host's place [4], nudged toward it [5]; start refused: not at rest [6], airborne [7]; stopped
+before its relaxation ended [8]; bodies' states from the host [9], of them not at rest [10], put right [11] */
+unsigned long limp_lab[12];
+int limp_stop_why;
+#endif
+
 void biped_start_limp_body_physics(
 	long biped_index)
 {
@@ -713,6 +721,18 @@ void biped_start_limp_body_physics(
 		biped_definition_get(biped->definition_index)->biped.flags,
 		_biped_uses_limp_body_physics_bit);
 
+#if defined(OXBOX_CORPSE_COUNT)
+	/* lab: why a dead biped's limp body did or didn't start this tick */
+	if (uses_limp_body_physics && !TEST_FLAG(biped->biped.flags, _biped_limp_body_physics_active_bit))
+	{
+		if (!TEST_FLAG(biped->object.flags, _object_at_rest_bit))
+			limp_lab[6]++;
+		else if (TEST_FLAG(biped->biped.flags, _biped_airborne_bit))
+			limp_lab[7]++;
+		else
+			limp_lab[0]++;
+	}
+#endif
 	if (!debug_biped_limp_body_disable &&
 		uses_limp_body_physics &&
 		TEST_FLAG(biped->object.flags, _object_at_rest_bit) &&
@@ -740,6 +760,11 @@ void biped_stop_limp_body_physics(
 	if (TEST_FLAG(definition->biped.flags, _biped_uses_limp_body_physics_bit) &&
 		TEST_FLAG(biped->biped.flags, _biped_limp_body_physics_active_bit))
 	{
+#if defined(OXBOX_CORPSE_COUNT)
+		limp_lab[limp_stop_why == 1 ? 2 : limp_stop_why >= 3 && limp_stop_why <= 5 ? limp_stop_why : 1]++;
+		if (biped->biped.limp_body_current_relaxation_iterations < biped->biped.limp_body_max_relaxation_iterations)
+			limp_lab[8]++;
+#endif
 		SET_FLAG(biped->object.flags, _object_do_not_recompute_node_matrices_bit, FALSE);
 		SET_FLAG(biped->biped.flags, _biped_limp_body_physics_active_bit, FALSE);
 	}
@@ -1644,7 +1669,15 @@ void biped_accelerate(
 		}
 
 		if (TEST_FLAG(biped->object.damage_flags, _object_dead_bit))
+		{
+#if defined(OXBOX_CORPSE_COUNT)
+			limp_stop_why = 1;
+#endif
 			biped_stop_limp_body_physics(biped_index);
+#if defined(OXBOX_CORPSE_COUNT)
+			limp_stop_why = 0;
+#endif
+		}
 
 		add_vectors3d(
 			&biped->object.translational_velocity,
