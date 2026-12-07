@@ -789,11 +789,19 @@ hanging in the air or in a wall. Unfixed, as the push of the explosion that
 moved the host's body would have unfixed it here (that push reaches only the
 machines that see the body's player, network_damage.c); it lies limp again
 where it comes to rest (units.c). */
+#if defined(OXBOX_CORPSE_COUNT)
+extern unsigned long limp_lab[12];
+extern int limp_stop_why;
+#define LIMP_WHY(why) (limp_stop_why = (why))
+#else
+#define LIMP_WHY(why) ((void)0)
+#endif
 static void distributed_body_unfix_pose(
 	long object_index)
 {
 	if (distributed_body_get(object_index))
 		biped_stop_limp_body_physics(object_index);
+	LIMP_WHY(0);
 }
 
 /* A body at rest or moving as the host has it. Moving, its pose goes with
@@ -809,8 +817,16 @@ static void distributed_body_set_at_rest(
 
 	if (!biped)
 		return;
+#if defined(OXBOX_CORPSE_COUNT)
+	limp_lab[9]++;
 	if (!at_rest)
+		limp_lab[10]++;
+#endif
+	if (!at_rest)
+	{
+		LIMP_WHY(3);
 		distributed_body_unfix_pose(object_index);
+	}
 	else
 		SET_FLAG(biped->biped.flags, _biped_airborne_bit, FALSE);
 }
@@ -852,6 +868,7 @@ static void distributed_object_move(
 	offset.i = object->object.position.x - position->x;
 	offset.j = object->object.position.y - position->y;
 	offset.k = object->object.position.z - position->z;
+	LIMP_WHY(4);
 	distributed_body_unfix_pose(object_index);
 	object_set_position(object_index, position, forward, up);
 	if (velocity)
@@ -923,6 +940,7 @@ boolean network_objects_reconcile(
 		offset.i = object->object.position.x - blended.x;
 		offset.j = object->object.position.y - blended.y;
 		offset.k = object->object.position.z - blended.z;
+		LIMP_WHY(5);
 		distributed_body_unfix_pose(object_index);
 		object_set_position(object_index, &blended, &valid_forward, &valid_up);
 		if (!distributed_object_follows_host(object_index))
@@ -3021,6 +3039,32 @@ void network_objects_handle_states(
 		if (!own_vehicle)
 			SET_FLAG(object->object.flags, _object_at_rest_bit, at_rest);
 		distributed_body_set_at_rest(state->object_index, at_rest);
+#if defined(OXBOX_CORPSE_COUNT)
+		/* lab: a few of the host's bodies it doesn't have at rest, as it sends them and as they are here */
+		if (distributed_body_get(state->object_index) && !at_rest)
+		{
+			static long window = -1;
+			static int said;
+			void platform_log(char const *format, ...);
+
+			if (game_time_get() / 300 != window)
+			{
+				window = game_time_get() / 300;
+				said = 0;
+			}
+			if (said++ < 6)
+			{
+				platform_log("corpses lab: host body %08lx moving at %.2f %.2f %.2f (velocity %.3f %.3f %.3f), "
+					"here %.2f %.2f %.2f (velocity %.3f %.3f %.3f%s%s)", (unsigned long)state->object_index,
+					state->position.x, state->position.y, state->position.z, velocity.i, velocity.j, velocity.k,
+					object->object.position.x, object->object.position.y, object->object.position.z,
+					object->object.translational_velocity.i, object->object.translational_velocity.j,
+					object->object.translational_velocity.k,
+					TEST_FLAG(biped_get(state->object_index)->biped.flags, _biped_airborne_bit) ? ", airborne" : "",
+					object->object.parent_object_index != NONE ? ", attached" : "");
+			}
+		}
+#endif
 		dx = state->position.x - object->object.position.x;
 		dy = state->position.y - object->object.position.y;
 		dz = state->position.z - object->object.position.z;
@@ -3032,6 +3076,10 @@ void network_objects_handle_states(
 		{
 			continue;
 		}
+#if defined(OXBOX_CORPSE_COUNT)
+		if (distributed_body_get(state->object_index))
+			limp_lab[11]++;
+#endif
 		if (network_objects_reconcile(state->object_index, &state->position, &forward, &up, &velocity,
 			&angular_velocity, blend_distance))
 		{

@@ -1347,14 +1347,14 @@ void game_state_check_data_arrays(
 		if (allocation->good_time == NONE || allocation->reported)
 			continue;
 		allocation->reported = TRUE;
-		platform_log("game state: %.31s broke between ticks %ld and %ld of %.255s: signature %08lx, %s, "
-			"next %04x, count %d (%d used, free %d) of %d; last written by %s at %ld",
+		platform_log("game state: %.31s broke, ticks %ld-%ld, %.255s: sig %08lx %s, "
+			"next %04x, %d (%d used, free %d) of %d; by %s at %ld",
 			data->name, allocation->good_time, now, game_state_globals.header->map_name,
 			(unsigned long)data->signature, data->valid ? "valid" : "not valid",
 			(unsigned short)data->next_identifier, data->count, data->actual_count,
 			data->first_free_absolute_index, data->maximum_count, game_state_last_event,
 			game_state_last_event_time);
-		error(_error_silent, "game state: %.31s broke between ticks %ld and %ld (last written by %s at %ld)",
+		error(_error_silent, "game state: %.31s broke, ticks %ld-%ld (by %s at %ld)",
 			data->name, allocation->good_time, now, game_state_last_event, game_state_last_event_time);
 	}
 }

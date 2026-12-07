@@ -497,6 +497,18 @@ static void find_rendered_objects(
 		object_mark_function);
 
 	object_marker_end();
+#if defined(HALO_XBOX_TARGET)
+	/* oxbox (v1.272): each object found to draw this frame stamped with the game tick in its render_flags (a word the
+	game doesn't use): units.c unit_corpse_still lets a body nobody here has seen for a second wait to relax onto the
+	ground until it's in view */
+	{
+		word now = (word)game_time_get();
+		short stamp_index;
+
+		for (stamp_index = 0; stamp_index < render_object_globals.rendered_object_count; stamp_index++)
+			object_get(render_object_globals.rendered_object_indices[stamp_index])->object.render_flags = now;
+	}
+#endif
 #if defined(OXBOX_TYPE_STEPS)
 	{
 		/* (lab: each object found to draw this frame stamped, for objects.c's drawn / unseen biped counts) */
