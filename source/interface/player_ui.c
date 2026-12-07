@@ -752,7 +752,7 @@ void player_ui_fast_setup_network_server(
 
 	error(
 		_error_silent,
-		"failed to load network pregame screen... maybe you ran this from some place other than the game shell UI?");
+		"network pregame screen not loaded");
 	main_goto_main_menu();
 	return;
 }

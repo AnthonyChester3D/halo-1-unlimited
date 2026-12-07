@@ -1241,6 +1241,13 @@ static long object_get_cached_render_state(
 	return render_state_index;
 }
 
+#if defined(OXBOX_TYPE_STEPS)
+/* lab (v1.275): the processor time of the shadows' second half so far, the level's triangles under them found and
+drawn again with the shadow (render_object_shadow_end: structure_render_shadow); the first half draws the object into
+the shadow (process_rendered_objects splits a shadow's time) */
+static unsigned long long draw_lab_level_cycles_now;
+#endif
+
 static void render_object(
 	struct object_render_data *data)
 {
@@ -1276,8 +1283,17 @@ static void render_object(
 
 				if (render_object_shadow_begin(data, darkness_fraction * size_fraction))
 				{
+#if defined(OXBOX_TYPE_STEPS)
+					unsigned long long lab_level_start;
+#endif
 					render_object_list(data, NULL, data->object_index);
+#if defined(OXBOX_TYPE_STEPS)
+					lab_level_start = __builtin_ia32_rdtsc();
+#endif
 					render_object_shadow_end(data);
+#if defined(OXBOX_TYPE_STEPS)
+					draw_lab_level_cycles_now += __builtin_ia32_rdtsc() - lab_level_start;
+#endif
 				}
 			}
 		}
@@ -1355,6 +1371,7 @@ static void render_object(
 bipeds (with what they hold), dead ones, weapons lying or held apart, vehicles, scenery, the rest. Logged every 300
 frames as 'draw types:' */
 static unsigned long long draw_lab_cycles[2][6];
+static unsigned long long draw_lab_level_cycles[6];   /* (v1.275: of the shadows', the level's half) */
 static unsigned long draw_lab_counts[2][6];
 static unsigned long draw_lab_frames;
 #endif
@@ -1371,7 +1388,7 @@ static void process_rendered_objects(
 #if defined(OXBOX_TYPE_STEPS)
 		struct object_datum *lab_object;
 		int lab_kind;
-		unsigned long long lab_start;
+		unsigned long long lab_start, lab_level_before;
 #endif
 		data->object_index =
 			render_object_globals.rendered_object_indices[rendered_object_index];
@@ -1381,11 +1398,14 @@ static void process_rendered_objects(
 			(TEST_FLAG(lab_object->object.damage_flags, _object_dead_bit) ? 1 : 0) :
 			lab_object->object.type == _object_type_weapon ? 2 : lab_object->object.type == _object_type_vehicle ? 3 :
 			lab_object->object.type == _object_type_scenery ? 4 : 5;
+		lab_level_before = draw_lab_level_cycles_now;
 		lab_start = __builtin_ia32_rdtsc();
 #endif
 		render_object(data);
 #if defined(OXBOX_TYPE_STEPS)
 		draw_lab_cycles[data->shadow ? 1 : 0][lab_kind] += __builtin_ia32_rdtsc() - lab_start;
+		if (data->shadow)
+			draw_lab_level_cycles[lab_kind] += draw_lab_level_cycles_now - lab_level_before;
 		draw_lab_counts[data->shadow ? 1 : 0][lab_kind]++;
 #endif
 	}
@@ -1400,15 +1420,18 @@ static void process_rendered_objects(
 		{
 			if (draw_lab_counts[0][kind] || draw_lab_counts[1][kind])
 			{
-				platform_log("draw types: %s: %lu a frame, %lu us a frame (%lu each); shadows %lu a frame, %lu us",
+				platform_log("draw types: %s: %lu a frame, %lu us a frame (%lu each); shadows %lu a frame, %lu us (%lu us "
+					"of it the level's under them)",
 					kinds[kind], draw_lab_counts[0][kind] / draw_lab_frames,
 					(unsigned long)(draw_lab_cycles[0][kind] / draw_lab_frames / 733),
 					draw_lab_counts[0][kind] ? (unsigned long)(draw_lab_cycles[0][kind] / draw_lab_counts[0][kind] / 733) : 0,
 					draw_lab_counts[1][kind] / draw_lab_frames,
-					(unsigned long)(draw_lab_cycles[1][kind] / draw_lab_frames / 733));
+					(unsigned long)(draw_lab_cycles[1][kind] / draw_lab_frames / 733),
+					(unsigned long)(draw_lab_level_cycles[kind] / draw_lab_frames / 733));
 			}
 		}
 		csmemset(draw_lab_cycles, 0, sizeof(draw_lab_cycles));
+		csmemset(draw_lab_level_cycles, 0, sizeof(draw_lab_level_cycles));
 		csmemset(draw_lab_counts, 0, sizeof(draw_lab_counts));
 		draw_lab_frames = 0;
 	}

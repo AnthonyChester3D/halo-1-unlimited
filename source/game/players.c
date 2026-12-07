@@ -1055,7 +1055,7 @@ void player_control_fix_for_loaded_game_state(
 			if (local_player_index == MAXIMUM_LOCAL_PLAYERS)
 			{
 				error(2,
-					"failed to correct player control for restored saved game... probably won't be able to control the player");
+					"restored saved game: player control not corrected");
 			}
 		}
 		else

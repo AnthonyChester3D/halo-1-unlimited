@@ -5270,7 +5270,9 @@ void objects_update(
 					extern unsigned long corpse_still_reasons[9];
 					extern int unit_corpse_still_reason;
 #endif
-					if (unit_corpse_still(object_index))
+					boolean unit_corpse_skip_dying(long unit_index);   /* (units.c: v1.275, unseen: to its last frames) */
+
+					if (!unit_corpse_skip_dying(object_index) && unit_corpse_still(object_index))
 					{
 						/* (v1.200: biped_update counted a body's ticks lying still, and the game engine takes it away after
 						30 s of them: game_engine_update_purge; v1.195-199 left the bodies until the garbage limit) */
