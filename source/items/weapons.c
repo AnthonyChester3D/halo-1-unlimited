@@ -3506,9 +3506,11 @@ int weapon_resting_idle_reason;
 #define NOT_IDLE(why) return FALSE;
 #endif
 
-/* (what's the same for a weapon lying still and one a still body holds: nothing in it running) */
+/* (what's the same for a weapon lying still, one a still body holds and one put away: nothing in it running; its
+state idle, or for one put away its put-away state, which weapon_state_next keeps once its timer has run out) */
 static boolean weapon_idle_inside(
-	long weapon_index)
+	long weapon_index,
+	boolean put_away)
 {
 	struct weapon_datum *weapon = weapon_get(weapon_index);
 	struct weapon_definition *definition = weapon_definition_get(weapon->definition_index);
@@ -3524,8 +3526,11 @@ static boolean weapon_idle_inside(
 	{
 		NOT_IDLE(4)
 	}
-	if (weapon->weapon.state != _weapon_state_idle || weapon->weapon.state_timer != 0)
+	if ((weapon->weapon.state != _weapon_state_idle && !(put_away && weapon->weapon.state == _weapon_state_put_away)) ||
+		weapon->weapon.state_timer != 0)
+	{
 		NOT_IDLE(5)
+	}
 	if (weapon->weapon.heat > 0.0f || weapon->weapon.overcharged > 0.0f)
 		NOT_IDLE(6)
 	/* (a dropped weapon's light fades in 24 ticks; what it tracked only matters held: the first update after a pickup
@@ -3541,10 +3546,23 @@ static boolean weapon_idle_inside(
 		if (weapon->weapon.triggers[index].charging_effect_index != NONE)
 			NOT_IDLE(10)
 	}
+	/* (v1.274: one to reload starts it in its update: weapon_update) */
+	if (TEST_FLAG(weapon->weapon.flags, _weapon_needs_to_reload_bit))
+		NOT_IDLE(5)
 	for (index = 0; index < definition->weapon.magazines.count && index < 2; index++)
 	{
+		struct weapon_magazine_definition *magazine_definition =
+			TAG_BLOCK_GET_ELEMENT(&definition->weapon.magazines, index, struct weapon_magazine_definition);
+
 		if (weapon->weapon.magazines[index].state != _magazine_idle || weapon->weapon.magazines[index].state_timer != 0)
 			NOT_IDLE(11)
+		/* (v1.274: a magazine that recharges on its own fills in every update until it's full: none of the stock
+		weapons', a map's may) */
+		if (magazine_definition->rounds_recharged_per_second > 0 &&
+			weapon->weapon.magazines[index].rounds_loaded < magazine_definition->rounds_loaded_maximum)
+		{
+			NOT_IDLE(11)
+		}
 	}
 #if defined(OXBOX_CORPSE_COUNT)
 	weapon_resting_idle_reason = 0;
@@ -3566,7 +3584,25 @@ boolean weapon_resting_idle(
 		NOT_IDLE(2)
 	if (weapon->object.parent_object_index != NONE)
 		NOT_IDLE(3)
-	return weapon_idle_inside(weapon_index);
+	return weapon_idle_inside(weapon_index, FALSE);
+}
+
+/* oxbox (v1.274): whether a weapon put away in a unit's inventory is idle. Halo shows no weapon on a player's back:
+putting one away (units.c unit_ready_desired_weapon) takes it out of the world, hides it and keeps it active, so
+objects_update updated it every tick, a player's second weapon as dear as the one in his hands (a 24-player game on
+the console: 31-41 weapons a tick, 2-3 ms). Nothing in an idle one's update shows or changes: picking up its ammo
+writes the magazine (weapon_handle_potential_inventory_item), readying it sets its state, dropping it places it. */
+boolean weapon_holstered_idle(
+	long weapon_index)
+{
+	struct weapon_datum *weapon = weapon_get(weapon_index);
+
+	if (TEST_FLAG(weapon->object.flags, _object_connected_to_map_bit) || weapon->object.parent_object_index != NONE ||
+		!TEST_FLAG(weapon->item.flags, _item_attached_to_unit_bit))
+	{
+		NOT_IDLE(3)
+	}
+	return weapon_idle_inside(weapon_index, TRUE);
 }
 
 /* oxbox (v1.196): whether a weapon a still dead body holds is idle (units.c unit_corpse_still: the body, and so the
@@ -3575,7 +3611,7 @@ reaches it) */
 boolean weapon_held_idle(
 	long weapon_index)
 {
-	return weapon_idle_inside(weapon_index);
+	return weapon_idle_inside(weapon_index, FALSE);
 }
 #undef NOT_IDLE
 #endif

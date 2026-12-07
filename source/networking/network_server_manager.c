@@ -4422,14 +4422,14 @@ boolean network_game_server_remove_machine_from_game(
 			if (!sent_game_settings)
 			{
 				network_event(
-					"network_game_server_remove_machine_from_game() failed to send updated game settings to remaining clients");
+					"removing a machine: game settings not sent to the others");
 			}
 		}
 	}
 	else
 	{
 		network_event(
-			"attempted to remove an invalid machine from the game in network_game_server_remove_machine_from_game()");
+			"removing a machine: not a valid one");
 		network_event("machine name = <not implemented>");
 		network_event("machine index = %x", machine->machine_index);
 		network_game_server_dump(server);
@@ -5203,7 +5203,7 @@ static boolean network_game_server_add_new_client(
 				else
 				{
 					network_event(
-						"network_connection_get_address() failed to get a valid address in network_game_server_add_new_client()");
+						"adding a client: no valid address");
 				}
 
 				break;
@@ -5432,7 +5432,7 @@ static void network_game_server_send_rejection_message(
 	else
 	{
 		network_event(
-			"failed to create a message_server_machine_rejected message in network_game_server_send_rejection_message");
+			"failed to create a message_server_machine_rejected message");
 	}
 
 	return;

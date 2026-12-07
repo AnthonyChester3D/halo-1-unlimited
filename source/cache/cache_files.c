@@ -1626,6 +1626,7 @@ long scenario_tags_load(
 				extern void menu_tags_loaded(char const *map_name);
 
 				menu_tags_loaded(cache_file_globals.header.name);
+				OXBOX_PERF_LOAD(_oxbox_perf_load_menus)
 			}
 			/* (and the sounds of tag files, as below) */
 			{
@@ -1734,6 +1735,7 @@ long scenario_tags_load(
 
 				return NONE;
 			}
+			OXBOX_PERF_LOAD(_oxbox_perf_load_tags_validated)
 
 			cache_file_globals.tag_header = tag_cache_base_address;
 			match_vassert(
@@ -1774,6 +1776,7 @@ long scenario_tags_load(
 				extern void menu_tags_loaded(char const *map_name);
 
 				menu_tags_loaded(cache_file_globals.header.name);
+				OXBOX_PERF_LOAD(_oxbox_perf_load_menus)
 			}
 			/* port: the bitmaps the high-res HUD stands for (port/linux/game/hud_hires_tags.c) */
 			{

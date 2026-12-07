@@ -2417,7 +2417,7 @@ static boolean network_game_server_handle_message_client_remove_player_request_p
 	else
 	{
 		network_event(
-			"failed to handle a message_client_remove_player_request_pregame because the server is not in pregame");
+			"remove player request (pregame) refused: not in pregame");
 	}
 
 	return TRUE;
@@ -2662,7 +2662,7 @@ static boolean network_game_server_handle_message_client_graceful_game_exit_preg
 	else
 	{
 		network_event(
-			"failed to handle a message_client_graceful_game_exit_pregame message because the server is not in pregame");
+			"graceful exit (pregame) refused: not in pregame");
 	}
 
 	return TRUE;
@@ -2889,7 +2889,7 @@ static boolean network_game_server_handle_message_client_remove_player_request_p
 	else
 	{
 		network_event(
-			"failed to handle a message_client_remove_player_request_postgame because the server is not in post-game");
+			"remove player request (postgame) refused: not in postgame");
 	}
 
 	return TRUE;

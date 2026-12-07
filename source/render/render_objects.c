@@ -1322,6 +1322,15 @@ static void render_object(
 	return;
 }
 
+#if defined(OXBOX_TYPE_STEPS)
+/* lab (v1.274): what drawing each kind of object costs the processor, its own draw [0] and its shadow [1]: live
+bipeds (with what they hold), dead ones, weapons lying or held apart, vehicles, scenery, the rest. Logged every 300
+frames as 'draw types:' */
+static unsigned long long draw_lab_cycles[2][6];
+static unsigned long draw_lab_counts[2][6];
+static unsigned long draw_lab_frames;
+#endif
+
 static void process_rendered_objects(
 	struct object_render_data *data)
 {
@@ -1331,10 +1340,51 @@ static void process_rendered_objects(
 		rendered_object_index < render_object_globals.rendered_object_count;
 		rendered_object_index++)
 	{
+#if defined(OXBOX_TYPE_STEPS)
+		struct object_datum *lab_object;
+		int lab_kind;
+		unsigned long long lab_start;
+#endif
 		data->object_index =
 			render_object_globals.rendered_object_indices[rendered_object_index];
+#if defined(OXBOX_TYPE_STEPS)
+		lab_object = object_get(data->object_index);
+		lab_kind = lab_object->object.type == _object_type_biped ?
+			(TEST_FLAG(lab_object->object.damage_flags, _object_dead_bit) ? 1 : 0) :
+			lab_object->object.type == _object_type_weapon ? 2 : lab_object->object.type == _object_type_vehicle ? 3 :
+			lab_object->object.type == _object_type_scenery ? 4 : 5;
+		lab_start = __builtin_ia32_rdtsc();
+#endif
 		render_object(data);
+#if defined(OXBOX_TYPE_STEPS)
+		draw_lab_cycles[data->shadow ? 1 : 0][lab_kind] += __builtin_ia32_rdtsc() - lab_start;
+		draw_lab_counts[data->shadow ? 1 : 0][lab_kind]++;
+#endif
 	}
+#if defined(OXBOX_TYPE_STEPS)
+	if (!data->shadow && ++draw_lab_frames >= 300)
+	{
+		static char const *const kinds[6] = { "live bipeds", "dead bipeds", "weapons", "vehicles", "scenery", "other" };
+		void platform_log(char const *format, ...);
+		int kind;
+
+		for (kind = 0; kind < 6; kind++)
+		{
+			if (draw_lab_counts[0][kind] || draw_lab_counts[1][kind])
+			{
+				platform_log("draw types: %s: %lu a frame, %lu us a frame (%lu each); shadows %lu a frame, %lu us",
+					kinds[kind], draw_lab_counts[0][kind] / draw_lab_frames,
+					(unsigned long)(draw_lab_cycles[0][kind] / draw_lab_frames / 733),
+					draw_lab_counts[0][kind] ? (unsigned long)(draw_lab_cycles[0][kind] / draw_lab_counts[0][kind] / 733) : 0,
+					draw_lab_counts[1][kind] / draw_lab_frames,
+					(unsigned long)(draw_lab_cycles[1][kind] / draw_lab_frames / 733));
+			}
+		}
+		csmemset(draw_lab_cycles, 0, sizeof(draw_lab_cycles));
+		csmemset(draw_lab_counts, 0, sizeof(draw_lab_counts));
+		draw_lab_frames = 0;
+	}
+#endif
 
 	return;
 }

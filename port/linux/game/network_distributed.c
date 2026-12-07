@@ -294,6 +294,12 @@ aims near is sent at least every second tick, and every tick through a
 scope (a sniper sees a far player as well as a near one, as Ares does).
 (Cosines of the half angles.) */
 #define NEAR_PLAYER_DISTANCE 25.0f
+/* (v1.274: a client's other players it hasn't drawn for UNSEEN_PLAYER_TICKS, further than CLOSE_PLAYER_DISTANCE from
+its own (footsteps, a melee), and not firing, are updated every UNSEEN_PLAYER_PERIOD_TICKS:
+network_distributed_far_players_skipped) */
+#define CLOSE_PLAYER_DISTANCE 10.0f
+#define UNSEEN_PLAYER_TICKS 15
+#define UNSEEN_PLAYER_PERIOD_TICKS 3
 #define MIDDLE_PLAYER_DISTANCE 60.0f
 #define FAR_PLAYER_DISTANCE 120.0f
 #define AIMED_AT_COSINE 0.819f /* 35 degrees: on the screen */
@@ -4950,6 +4956,10 @@ same rules from its own players' places (objects.c objects_update): one far away
 isn't seen; one firing or throwing a grenade updates every tick. Its own players' units, anyone near or aimed at, and every unit while none of its players is alive (a
 dead player's camera can be anywhere) update every tick. opence.ini far_players = 0: every tick, as before. Returns
 a bit for each player (absolute index, the first 32) whose unit skips this tick's update. */
+#if defined(OXBOX_TYPE_STEPS)
+/* lab: others alive [0], firing [1], unseen and not close [2], skipped [3], ticks [4] */
+static unsigned long far_lab[5];
+#endif
 unsigned long network_distributed_far_players_skipped(
 	void)
 {
@@ -5019,11 +5029,17 @@ unsigned long network_distributed_far_players_skipped(
 		unit_index = player ? distributed_living_unit(player) : NONE;
 		if (unit_index == NONE)
 			continue;
+#if defined(OXBOX_TYPE_STEPS)
+		far_lab[0]++;
+#endif
 		/* (firing or throwing: every tick, so its shots, their tracers and their sounds come as often as they do here
 		too; the damage is the host's either way) */
 		if (unit_get(unit_index)->unit.control_flags & (FLAG(_unit_control_weapon_primary_trigger_bit) |
 			FLAG(_unit_control_weapon_secondary_trigger_bit) | FLAG(_unit_control_throw_grenade_bit)))
 		{
+#if defined(OXBOX_TYPE_STEPS)
+			far_lab[1]++;
+#endif
 			continue;
 		}
 		object_get_origin(unit_index, &origin);
@@ -5046,6 +5062,18 @@ unsigned long network_distributed_far_players_skipped(
 			nearest < NEAR_PLAYER_DISTANCE * NEAR_PLAYER_DISTANCE ? 1 :
 			nearest < MIDDLE_PLAYER_DISTANCE * MIDDLE_PLAYER_DISTANCE ? 2 :
 			nearest < FAR_PLAYER_DISTANCE * FAR_PLAYER_DISTANCE ? 3 : 4;
+		/* (v1.274: one in sight of the map's clusters but not drawn here for half a second, and not close: every third
+		tick. On a small map the clusters see nearly everyone, so the rule above left a 24-player console updating 17-19
+		players a tick it didn't draw, about 5 ms (Llama's Freshy's pack test); firing ones are updated every tick above,
+		one aimed near at least every second tick below) */
+		if (period < UNSEEN_PLAYER_PERIOD_TICKS && nearest >= CLOSE_PLAYER_DISTANCE * CLOSE_PLAYER_DISTANCE &&
+			(word)((word)now - object_get(unit_index)->object.render_flags) > UNSEEN_PLAYER_TICKS)
+		{
+			period = UNSEEN_PLAYER_PERIOD_TICKS;
+#if defined(OXBOX_TYPE_STEPS)
+			far_lab[2]++;
+#endif
+		}
 		if (period > 1 && (now + player_index) % period != 0)
 		{
 			/* (aimed near: as the host sends it) */
@@ -5070,9 +5098,25 @@ unsigned long network_distributed_far_players_skipped(
 				}
 			}
 			if (period > 1 && (now + player_index) % period != 0)
+			{
 				skipped |= 1UL << player_index;
+#if defined(OXBOX_TYPE_STEPS)
+				far_lab[3]++;
+#endif
+			}
 		}
 	}
+#if defined(OXBOX_TYPE_STEPS)
+	/* lab: what the rules did, a tick's worth each 300 ticks */
+	if (++far_lab[4] >= 300)
+	{
+		void platform_log(char const *format, ...);
+
+		platform_log("far players lab: a tick: %lu others alive, %lu firing, %lu unseen and not close, %lu skipped",
+			far_lab[0] / far_lab[4], far_lab[1] / far_lab[4], far_lab[2] / far_lab[4], far_lab[3] / far_lab[4]);
+		csmemset(far_lab, 0, sizeof(far_lab));
+	}
+#endif
 	return skipped;
 }
 #endif

@@ -95,6 +95,10 @@ enum oxbox_perf_load_step
 	_oxbox_perf_load_scenario,
 	_oxbox_perf_load_initialized,
 	_oxbox_perf_load_setup,
+	/* (v1.274: the tags' check split: the tag validator's end, the H1U menus built (the main menu: oxbox_sdk.c
+	menu_tags_loaded); Llama's console spent 8.4 s in the check at every main menu in some boots) */
+	_oxbox_perf_load_tags_validated,
+	_oxbox_perf_load_menus,
 	NUMBER_OF_OXBOX_PERF_LOAD_STEPS
 };
 
