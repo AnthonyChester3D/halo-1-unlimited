@@ -26,6 +26,7 @@ without a display to wait for, and its exits.
 #include "server_master.h"
 #include "server_netlist.h"
 #include "server_rotation.h"
+#include "halo_port_limits.h"
 
 #include <SDL3/SDL.h>
 #include <stdio.h>
@@ -248,6 +249,24 @@ static void check_game_data(void)
 	}
 }
 
+/* a test server for Xboxes' 24/32-player test builds (configure.py --xbox-players): its games of up to that many
+players carry the Xbox mark (network_server_manager.c oxbox_server_xbox_joinable), which released Xboxes (16 players)
+would take as theirs and fail to play: it plays on a LAN only */
+static void check_xbox_players(void)
+{
+#if HALO_PORT_XBOX_JOINED_PLAYERS != 16
+	if (config_boolean("network.online"))
+	{
+		server_log(_server_log_error, "server", "built for %d-player Xbox tests (configure.py --xbox-players %d): it "
+			"plays on a LAN only, released Xboxes can't play its bigger games; set network.online = false "
+			"(HALO_NET_ONLINE=false); exiting", HALO_PORT_XBOX_JOINED_PLAYERS, HALO_PORT_XBOX_JOINED_PLAYERS);
+		server_mode_exit(SERVER_EXIT_CONFIGURATION);
+	}
+	server_log(_server_log_warning, "server", "built for %d-player Xbox tests: a game over 16 players is for Xboxes "
+		"with a %d-player test build only", HALO_PORT_XBOX_JOINED_PLAYERS, HALO_PORT_XBOX_JOINED_PLAYERS);
+#endif
+}
+
 static void check_rotation(void)
 {
 	static struct server_rotation rotation;
@@ -416,6 +435,7 @@ void server_mode_start(void)
 		"settings in %s", server_mode_build(), HALO_PORT_NETWORK_VERSION, platform_data_root(), platform_save_root(),
 		config[0] ? config : "./");
 	check_game_data();
+	check_xbox_players();
 	check_rotation();
 	check_web_settings();
 	check_tunnel_port();

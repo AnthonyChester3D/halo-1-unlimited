@@ -80,6 +80,16 @@ parser.add_argument(
     help="profile-guided optimisation from this profile instead",
 )
 parser.add_argument(
+    "--xbox-players",
+    type=int,
+    choices=[16, 24, 32],
+    default=16,
+    help="a test server for Xboxes with a 24- or 32-player test build (default 16, every release's): its games of "
+    "up to that many players are listed as the Xboxes' and it may have one bot fewer. Released Xboxes take such a "
+    "game as theirs and can't play it, so the server refuses to start unless it plays on a LAN only "
+    "(network.online = false)",
+)
+parser.add_argument(
     "--android-ndk",
     type=str,
     help="Android NDK for `ninja android` (default: ANDROID_NDK_HOME, or the newest under the Android SDK)",
@@ -143,6 +153,7 @@ sln = SimpleNamespace(
     port_portable=args.portable,
     port_pgo=args.pgo,
     port_pgo_profile=args.pgo_profile,
+    port_xbox_players=args.xbox_players,
     android_ndk=args.android_ndk,
     android_guest_cc=args.android_guest_cc,
     web_emcc=args.web_emcc,
