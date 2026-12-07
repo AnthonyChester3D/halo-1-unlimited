@@ -1694,7 +1694,7 @@ boolean network_game_client_add_player(
 				NULL,
 				1)))
 			{
-				network_event("network_game_client_write() failed while sending a message_client_add_player_request_ingame message");
+				network_event("client write failed: add player request (in game)");
 			}
 		}
 		else

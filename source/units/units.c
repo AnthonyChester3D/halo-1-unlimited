@@ -12698,6 +12698,47 @@ enum
 	CORPSE_UNSEEN_TICKS = TICKS_PER_SECOND
 };
 
+/* oxbox (v1.275): a body nobody here has seen for CORPSE_UNSEEN_TICKS, lying at rest part way through its death
+animation, has the animation moved to its last frames: its next update ends it as an update at its end does
+(unit_update_animation's finish_dying: its limp body starts, the frame is held) and makes its node matrices in the lying
+pose; after that it waits still like any body (unit_corpse_still). TRUE: it was moved, and this tick's update runs
+(objects.c), not the still body's skip, so the pose is made before it lies still (v1.272's first build froze bodies part
+way through falling). In a 32-player game on a tight map the console updated about 17 bodies a tick, most of them
+playing a death animation nobody saw (Llama's v1.274 test, Send logs Q8X7TMJZ). Not a local player's own body: its first
+person view never draws it, and the death camera shows it falling. */
+boolean unit_corpse_skip_dying(
+	long unit_index)
+{
+	struct unit_datum *unit = unit_get(unit_index);
+	struct unit_definition *definition;
+	struct animation_graph *animation_graph;
+	struct animation *animation;
+
+	if (!TEST_FLAG(unit->object.damage_flags, _object_dead_bit) || !TEST_FLAG(unit->object.flags, _object_at_rest_bit) ||
+		unit->unit.animation.state != _unit_state_dying ||
+		(word)((word)game_time_get() - unit->object.render_flags) <= CORPSE_UNSEEN_TICKS)
+	{
+		return FALSE;
+	}
+	if (unit->unit.player_index != NONE && player_get(unit->unit.player_index)->local_player_index != NONE)
+		return FALSE;
+	definition = unit_definition_get(unit->definition_index);
+	if (definition->object.animation_graph.index == NONE || unit->object.animation.state.index == NONE)
+		return FALSE;
+	animation_graph = animation_graph_definition_get(definition->object.animation_graph.index);
+	if (unit->object.animation.state.index < 0 || unit->object.animation.state.index >= animation_graph->animations.count)
+		return FALSE;
+	animation = TAG_BLOCK_GET_ELEMENT(&animation_graph->animations, unit->object.animation.state.index, struct animation);
+	/* (one that loops, or too short to move, plays as it is) */
+	if (animation->private_loop_frame_index > 0 || animation->frame_count < 3 ||
+		unit->object.animation.state.frame_index >= animation->frame_count - 2)
+	{
+		return FALSE;
+	}
+	unit->object.animation.state.frame_index = (short)(animation->frame_count - 2);
+	return TRUE;
+}
+
 #if defined(OXBOX_CORPSE_COUNT)
 /* lab: why the last dead unit wasn't still (0: it was) */
 int unit_corpse_still_reason;

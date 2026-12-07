@@ -2702,7 +2702,7 @@ static boolean network_game_server_handle_message_client_map_is_precached_pregam
 	else
 	{
 		network_event(
-			"failed to handle a message_type_client_map_is_precached_pregame because the server is not in pregame");
+			"map precached (pregame) refused: not in pregame");
 	}
 
 	return TRUE;
