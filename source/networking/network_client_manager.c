@@ -2019,11 +2019,12 @@ boolean network_game_client_remove_player(
 				player_control_new_unit(player->controller_index, NONE);
 			}
 
-			/* port: a dedicated server's own machine never has a player
-			(port/linux/game/server_director.c): it leaves only when a player
-			of its own goes, which none is */
-			if (network_player_index == MAXIMUM_NUMBER_OF_PLAYERS &&
-				(!halo_server_mode() || player->machine_index == client->machine_index))
+			/* port: a dedicated server's own machine has no person (port/linux/game/server_director.c): its only
+			players are bots, those added after the bots' own machines ran out (network_game_server_add_bot), and one
+			leaving never ends the server's game. It did when the last of them went: lowering the bots from 16 to 2
+			removed the last-added bot first (every score 0), the server left its own game and every person was put
+			out ("The system link game has closed down", Llama, 2026-12-07) */
+			if (network_player_index == MAXIMUM_NUMBER_OF_PLAYERS && !halo_server_mode())
 			{
 				network_game_client_all_local_players_have_quit();
 				network_event("no local players remain in the game, exiting the game now");

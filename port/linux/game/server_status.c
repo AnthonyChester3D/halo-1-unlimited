@@ -53,6 +53,15 @@ static char const *const server_state_names[NUMBER_OF_SERVER_STATES] =
 	{ "waiting", "hosting", "lobby", "loading", "playing", "postgame", "stopping" };
 
 /* the scores last seen (server_status_scores_changed) */
+/* a player in the game's list: a person's slot, or a bot's (2026-12-07: one on the server's own machine, added after
+the bots' own machines ran out, has controller 16 and up, which network_player_is_valid doesn't take: it was left out
+of the page's players) */
+static boolean server_status_present(
+	struct network_player *player)
+{
+	return network_player_is_valid(player) || network_player_is_bot(player);
+}
+
 static long server_status_last_scores[MAXIMUM_SLOTS + 2];
 
 char const *server_status_state_name(
@@ -77,7 +86,7 @@ boolean server_status_player_name(
 	struct network_game *game = server_game();
 	long index;
 
-	if (!game || slot < 0 || slot >= MAXIMUM_SLOTS || !network_player_is_valid(&game->players[slot]))
+	if (!game || slot < 0 || slot >= MAXIMUM_SLOTS || !server_status_present(&game->players[slot]))
 	{
 		if (size > 0)
 			name[0] = 0;
@@ -125,7 +134,7 @@ static struct player_datum *server_status_datum(
 {
 	struct network_game *game = server_game();
 
-	if (!game || !game_engine_running() || !network_player_is_valid(&game->players[slot]))
+	if (!game || !game_engine_running() || !server_status_present(&game->players[slot]))
 		return NULL;
 	return distributed_player(game->players[slot].player_list_index);
 }
@@ -270,7 +279,7 @@ void server_status_players(
 	server_json_array_begin(json, "players");
 	for (slot = 0; game && slot < MAXIMUM_SLOTS; slot++)
 	{
-		if (network_player_is_valid(&game->players[slot]))
+		if (server_status_present(&game->players[slot]))
 			server_status_player(json, slot, role);
 	}
 	server_json_array_end(json);
@@ -347,7 +356,7 @@ void server_status_write(
 	double longest, mean;
 
 	for (slot = 0; game && slot < MAXIMUM_SLOTS; slot++)
-		players += network_player_is_valid(&game->players[slot]) != 0;
+		players += server_status_present(&game->players[slot]) != 0;
 	if (game)
 	{
 		long index;
@@ -597,7 +606,7 @@ static long server_status_slot_of(
 
 	for (slot = 0; game && absolute_index != NONE && slot < MAXIMUM_SLOTS; slot++)
 	{
-		if (network_player_is_valid(&game->players[slot]) &&
+		if (server_status_present(&game->players[slot]) &&
 			DATUM_INDEX_TO_ABSOLUTE_INDEX(game->players[slot].player_list_index) == absolute_index)
 		{
 			return slot;
