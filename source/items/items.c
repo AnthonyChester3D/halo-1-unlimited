@@ -298,12 +298,30 @@ static struct collision_surface const *item_rested_surface(struct item_datum con
 v1.196, and equipment, v1.200): at rest on its own (not on an object, which it follows), no spin left (an item comes to
 rest still turning, slowing by a tenth a tick for about half a minute), no detonation counting down, and not on a
 breakable surface (it falls when the surface breaks) or one gone */
+/* (v1.274: what an item rests on is still: item_update puts an item on an object at the object's first node each
+update, which stays put while the object lies still: a dead body at rest with its limp body settled (its node matrices
+kept), or anything at rest counting idle updates (objects.c's resting rules). Weapons dropped by the dying land on
+the bodies: 25-26 a tick of a 24-player Blood Gulch had been updated for this alone (xemu)) */
+static boolean item_rest_object_still(
+	long object_index)
+{
+	boolean biped_limp_body_settled(long biped_index);
+	struct object_datum *object = object_try_and_get(object_index);
+
+	if (!object || !TEST_FLAG(object->object.flags, _object_at_rest_bit))
+		return FALSE;
+	if (object->object.type == _object_type_biped)
+		return TEST_FLAG(object->object.damage_flags, _object_dead_bit) && biped_limp_body_settled(object_index);
+	return object->object.idle_ticks > 0;
+}
+
 boolean item_resting_still(
 	long item_index)
 {
 	struct item_datum *item = item_get(item_index);
 
-	if (!TEST_FLAG(item->object.flags, _object_at_rest_bit) || TEST_FLAG(item->item.flags, _item_on_object_bit) ||
+	if (!TEST_FLAG(item->object.flags, _object_at_rest_bit) ||
+		(TEST_FLAG(item->item.flags, _item_on_object_bit) && !item_rest_object_still(item->item.item_on_rest_object_index)) ||
 		TEST_FLAG(item->item.flags, _item_has_nonzero_angular_velocity_bit) || item->item.detonation_ticks > 0)
 	{
 		return FALSE;

@@ -5763,17 +5763,62 @@ static void load_finish(
 			load_ms(step[_mark_gpu_wait], step[_mark_present]), load_ms(step[_mark_present], now));
 	}
 	platform_log("load: %s: %ld ms: copied into the cache %ld ms (%ld file%s), the loading animation's end %ld ms, "
-		"the rest before the tags %ld ms; tags read %ld ms, rebuilt %ld ms, checked %ld ms; first BSP %ld ms; "
+		"the rest before the tags %ld ms; tags read %ld ms, rebuilt %ld ms, checked %ld ms (validated %ld, H1U menus "
+		"%ld, the rest %ld); first BSP %ld ms; "
 		"set up %ld ms; objects and AI placed %ld ms; to the first frame %ld ms",
 		load.map[0] ? load.map : "?", load_ms(load.start, now), copying, load.copies, load.copies == 1 ? "" : "s",
 		finishing, before >= 0 ? before - copying - finishing : -1,
 		load_ms(at[_oxbox_perf_load_begin], at[_oxbox_perf_load_tags_read]),
 		at[_oxbox_perf_load_tags_rebuilt] ? load_ms(at[_oxbox_perf_load_tags_read], at[_oxbox_perf_load_tags_rebuilt]) : 0,
 		load_ms(tags_end, at[_oxbox_perf_load_tags_checked]),
+		load_ms(tags_end, at[_oxbox_perf_load_tags_validated]),
+		at[_oxbox_perf_load_menus] ? load_ms(at[_oxbox_perf_load_tags_validated], at[_oxbox_perf_load_menus]) : 0L,
+		load_ms(at[_oxbox_perf_load_menus] ? at[_oxbox_perf_load_menus] : at[_oxbox_perf_load_tags_validated],
+			at[_oxbox_perf_load_tags_checked]),
 		load_ms(at[_oxbox_perf_load_tags_checked], at[_oxbox_perf_load_scenario]),
 		load_ms(at[_oxbox_perf_load_scenario], at[_oxbox_perf_load_initialized]),
 		load_ms(at[_oxbox_perf_load_initialized], at[_oxbox_perf_load_setup]),
 		load_ms(at[_oxbox_perf_load_setup], now));
+}
+
+/* (v1.274) the main menu's frame rate, logged every 10 s it runs under MENU_RATE_LOGGED fps: Llama saw the menus at
+about 15 fps after a press interrupted a sweep's campaign run, until a game started */
+#define MENU_RATE_LOGGED 28.0
+static void menu_rate_frame(
+	void)
+{
+	static __int64 window_start, last;
+	static long frames, slowest_ms;
+	struct scenario *scenario = global_scenario_try_and_get();
+	LARGE_INTEGER now;
+	long ms;
+
+	if (!scenario || scenario->type != _scenario_type_main_menu || !cache_file_globals.tags_loaded || !perf.frequency)
+	{
+		window_start = 0;
+		return;
+	}
+	QueryPerformanceCounter(&now);
+	if (!window_start)
+	{
+		window_start = last = now.QuadPart;
+		frames = slowest_ms = 0;
+		return;
+	}
+	ms = (long)((now.QuadPart - last) * 1000 / perf.frequency);
+	if (ms > slowest_ms)
+		slowest_ms = ms;
+	last = now.QuadPart;
+	frames++;
+	if (now.QuadPart - window_start >= perf.frequency * 10)
+	{
+		double fps = frames * (double)perf.frequency / (double)(now.QuadPart - window_start);
+
+		if (fps < MENU_RATE_LOGGED)
+			platform_log("menu: %.1f fps over 10 s (slowest frame %ld ms)", fps, slowest_ms);
+		window_start = now.QuadPart;
+		frames = slowest_ms = 0;
+	}
 }
 
 static void perf_frame(
@@ -5795,6 +5840,7 @@ static void perf_frame(
 		load_finish(probe_marks, mark_count);
 	if (sweep.on)
 		sweep_menu_frame();
+	menu_rate_frame();
 
 	QueryPerformanceCounter(&now_counter);
 	now = now_counter.QuadPart;

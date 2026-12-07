@@ -1594,7 +1594,7 @@ boolean network_game_client_request_remove_player(
 				NULL,
 				1)))
 			{
-				network_event("network_game_client_write() failed while sending a message_client_remove_player_request_postgame message");
+				network_event("client write failed: remove player request (postgame)");
 			}
 		}
 		else
@@ -1688,7 +1688,7 @@ boolean network_game_client_add_player(
 				NULL,
 				1)))
 			{
-				network_event("network_game_client_write() failed while sending a message_client_add_player_request_pregame message");
+				network_event("client write failed: add player request (pregame)");
 			}
 		}
 		else
@@ -2549,7 +2549,7 @@ boolean network_game_client_request_start_time_change(
 				NULL,
 				1))
 			{
-				network_event("network_game_client_request_start_time_change() failed to send a message_client_game_start_request message");
+				network_event("start time change: game start request not sent");
 			}
 		}
 	}
@@ -3115,7 +3115,7 @@ static void network_game_client_update_precache_status(
 					NULL,
 					1))
 				{
-					network_event("network_game_client_write() failed while sending a message_client_graceful_game_exit_pregame message");
+					network_event("client write failed: graceful exit (pregame)");
 				}
 			}
 		}

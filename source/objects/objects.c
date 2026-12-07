@@ -5311,8 +5311,13 @@ void objects_update(
 				if (!skip_update && resting_weapons && object_header->type == _object_type_weapon)
 				{
 					boolean weapon_resting_idle(long weapon_index);
+					boolean weapon_holstered_idle(long weapon_index);
 
-					if (weapon_resting_idle(object_index))
+					/* (v1.274: and an idle weapon put away in a player's inventory, out of the world: weapons.c
+					weapon_holstered_idle) */
+					if (weapon_resting_idle(object_index) ||
+						(!TEST_FLAG(object_get(object_index)->object.flags, _object_connected_to_map_bit) &&
+						weapon_holstered_idle(object_index)))
 					{
 #if defined(OXBOX_CORPSE_COUNT)
 						extern unsigned long weapon_idle_reasons[12];
