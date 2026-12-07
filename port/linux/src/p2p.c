@@ -1486,8 +1486,8 @@ static void health_report(void)
 			}
 			stream->reported_resends = resends;
 		}
-		platform_log("Internet play: %s %s: in %lu packets (%lu KB), out %lu (%lu KB), longest silence %lu ms, "
-			"round trip %lu ms, refused by the network %lu, did not open %lu%s",
+		platform_log("Internet play: %s %s: in %lu packets (%lu KB), out %lu (%lu KB), longest gap %lu ms, "
+			"round trip %lu ms, refused %lu, unopened %lu%s",
 			peer->is_host && !peer->is_player ? "host" : "player", peer->name, peer->health_in,
 			peer->health_in_bytes / 1024, peer->health_out, peer->health_out_bytes / 1024,
 			peer->health_longest_silence > now - peer->heard_time ? peer->health_longest_silence : now - peer->heard_time,

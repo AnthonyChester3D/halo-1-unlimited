@@ -12726,8 +12726,46 @@ enum
 #if defined(OXBOX_CORPSE_COUNT)
 /* lab: why the last dead unit wasn't still (0: it was) */
 int unit_corpse_still_reason;
+/* lab: a body let lie still unseen before its limp body settled, logged the first time (its animation then) */
+static void corpse_waiting_log(
+	long unit_index,
+	long dead_for)
+{
+	static long logged[64];
+	static int next;
+	void platform_log(char const *format, ...);
+	struct unit_datum *unit = unit_get(unit_index);
+	int i;
+
+	for (i = 0; i < 64; i++)
+	{
+		if (logged[i] == unit_index)
+			return;
+	}
+	logged[next] = unit_index;
+	next = (next + 1) % 64;
+	struct unit_definition *definition = unit_definition_get(unit->definition_index);
+	short frames = NONE;
+
+	if (definition->object.animation_graph.index != NONE && unit->object.animation.state.index != NONE)
+	{
+		struct animation_graph *graph = animation_graph_definition_get(definition->object.animation_graph.index);
+
+		if (unit->object.animation.state.index >= 0 && unit->object.animation.state.index < graph->animations.count)
+			frames = TAG_BLOCK_GET_ELEMENT(&graph->animations, unit->object.animation.state.index, struct animation)->frame_count;
+	}
+	platform_log("corpses lab: %08lx waits unseen: unit state %d, animation %d frame %d of %d, dead %ld ticks, %s%s%s",
+		(unsigned long)unit_index, unit->unit.animation.state, unit->object.animation.state.index,
+		unit->object.animation.state.frame_index, frames, dead_for,
+		TEST_FLAG(unit->object.flags, _object_at_rest_bit) ? "at rest" : "moving",
+		unit->object.type == _object_type_biped && TEST_FLAG(biped_get(unit_index)->biped.flags, _biped_airborne_bit) ?
+			", airborne" : "",
+		unit->object.type == _object_type_biped &&
+			TEST_FLAG(biped_get(unit_index)->biped.flags, _biped_limp_body_physics_active_bit) ? ", limp" : "");
+}
 #define NOT_STILL(why) { unit_corpse_still_reason = (why); return FALSE; }
-#define STILL(why) { unit_corpse_still_reason = 0; return TRUE; }
+#define STILL(why) { unit_corpse_still_reason = 0; if (lab_waiting) corpse_waiting_log(unit_index, \
+	game_time_get() - unit->unit.time_of_death); return TRUE; }
 #else
 #define NOT_STILL(why) return FALSE;
 #define STILL(why) return TRUE;
@@ -12741,6 +12779,10 @@ boolean unit_corpse_still(
 	struct animation_graph *animation_graph;
 	struct animation *animation;
 	long dead_for;
+	boolean waiting;
+#if defined(OXBOX_CORPSE_COUNT)
+	boolean lab_waiting = FALSE;
+#endif
 
 	if (!TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
 		NOT_STILL(1)
@@ -12771,16 +12813,28 @@ boolean unit_corpse_still(
 	if (unit->unit.feign_death_timer > 0)
 		NOT_STILL(4)
 	/* (a biped's limp body still relaxing onto the ground, or not started yet; v1.272: unless nobody here has seen the
-	body for CORPSE_UNSEEN_TICKS (render_objects.c stamps what it draws), when it waits as it lies until it's in view.
-	On a small busy map the host's grenades throw the bodies about all game: each landing relaxed again for 20 ticks at
-	about two live players' cost, 10-14 bodies at once in a 24-player Derelict, a third of the client's object time) */
-	if (unit->object.type == _object_type_biped && !biped_limp_body_settled(unit_index) &&
-		(word)((word)game_time_get() - unit->object.render_flags) <= CORPSE_UNSEEN_TICKS)
+	body for CORPSE_UNSEEN_TICKS (render_objects.c stamps what it draws) and its death animation is over, lying on its
+	last frame (below), when it waits as it lies until it's in view. On a small busy map the host's grenades throw the
+	bodies about all game: each landing relaxed again for 20 ticks at about two live players' cost, 10-14 bodies at once
+	in a 24-player Derelict, a third of the client's object time. v1.272's first test build let an unseen body lie still
+	5 s after it died whatever its animation: one that died where no player here could see (objects outside the
+	players' clusters aren't updated: objects_update's activation) froze part way through falling, and stayed standing
+	when the player came (Llama, 2026-12-07)) */
+	waiting = FALSE;
+	if (unit->object.type == _object_type_biped && !biped_limp_body_settled(unit_index))
 	{
-		NOT_STILL(8)
+		if ((word)((word)game_time_get() - unit->object.render_flags) <= CORPSE_UNSEEN_TICKS ||
+			unit->unit.animation.state != _unit_state_dying)
+		{
+			NOT_STILL(8)
+		}
+		waiting = TRUE;
 	}
+#if defined(OXBOX_CORPSE_COUNT)
+	lab_waiting = waiting;
+#endif
 	dead_for = game_time_get() - unit->unit.time_of_death;
-	if (dead_for > CORPSE_STILL_LONGEST_TICKS)
+	if (dead_for > CORPSE_STILL_LONGEST_TICKS && !waiting)
 		STILL(0)
 	if (dead_for <= CORPSE_STILL_SETTLING_TICKS)
 		NOT_STILL(5)
@@ -12792,8 +12846,33 @@ boolean unit_corpse_still(
 	if (unit->object.animation.state.index < 0 || unit->object.animation.state.index >= animation_graph->animations.count)
 		NOT_STILL(6)
 	animation = TAG_BLOCK_GET_ELEMENT(&animation_graph->animations, unit->object.animation.state.index, struct animation);
-	if (unit->object.animation.state.frame_index < animation->frame_count - 1)
+	/* (one waiting unseen: its death animation over, which holds it on its last frames: when it ends,
+	unit_update_animation steps it back one frame each tick, so it's checked here one before its last) */
+	if (unit->object.animation.state.frame_index < animation->frame_count - (waiting ? 2 : 1))
+	{
+#if defined(OXBOX_CORPSE_COUNT)
+		/* lab: a body waiting unseen held back by its frame: what frame it's on */
+		if (waiting)
+		{
+			static long window = -1;
+			static int said;
+			void platform_log(char const *format, ...);
+
+			if (game_time_get() / 300 != window)
+			{
+				window = game_time_get() / 300;
+				said = 0;
+			}
+			if (said++ < 8)
+				platform_log("corpses lab: %08lx waiting, held by its frame: animation %d frame %d of %d, dead %ld, %s%s",
+					(unsigned long)unit_index, unit->object.animation.state.index, unit->object.animation.state.frame_index,
+					animation->frame_count, dead_for,
+					TEST_FLAG(biped_get(unit_index)->biped.flags, _biped_limp_body_physics_active_bit) ? "limp " : "",
+					TEST_FLAG(unit->unit.animation.flags, _unit_animation_ignore_translation_bit) ? "ended" : "");
+		}
+#endif
 		NOT_STILL(7)
+	}
 	STILL(0)
 }
 #undef NOT_STILL
