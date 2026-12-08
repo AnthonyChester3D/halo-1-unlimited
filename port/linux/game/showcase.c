@@ -116,7 +116,6 @@ int oxbox_setting_showcase_seconds = 0;
 int oxbox_setting_showcase_bots = -1;   /* showcase_bots = N: that many bots (0 to 15), else the map's suggestion */
 int oxbox_setting_showcase_min_fps = 15;   /* showcase_min_fps = N: bots drop out under N frames a second (0: never) */
 int oxbox_setting_showcase_map_seconds = 90;   /* showcase_map_seconds = N: each map at most N seconds (0: no limit) */
-int oxbox_setting_showcase_preview = 0;   /* showcase_preview = 1: White on a map in the map list plays its showcase */
 int oxbox_setting_showcase_train = 0;     /* showcase_train = 1: the bot trainer (each map showcase_train_minutes) */
 int oxbox_setting_showcase_train_minutes = 10;
 extern int oxbox_setting_perf_sweep;     /* perf_sweep = 1: the perf sweep (oxbox_entry.c; oxbox_perf.c picks the runs) */
@@ -232,7 +231,7 @@ static struct
 	long shot_serial, checked_serial;     /* a shot started (each one), and the last one looked at (showcase_shot_check) */
 	long outside_serial;                  /* the last shot said to go outside the map partway */
 	short skipped_in_row;                 /* shots skipped one after another: the camera outside the map */
-	/* a preview (opence.ini showcase_preview = 1: White in the map list): this map's shots once, then the menus */
+	/* a preview (White in the map list): this map's shots once, then the menus */
 	boolean preview;
 	char preview_key[SHOWCASE_KEY_LENGTH];
 	void *lobby;                    /* (v1.270) the system link lobby the preview left, to make again after (OXMENU's) */
@@ -1851,15 +1850,15 @@ boolean showcase_start(
 	return TRUE;
 }
 
-/* White on a map in the map list (hmp_browse.c), with opence.ini showcase_preview = 1: that map's shots, once, then
-the main menu. A lobby the map list is in is left first (the showcase hosts its own game). FALSE when the map has no
-shots (or the setting is off) */
+/* White on a map in the map list (hmp_browse.c; v1.282: always, no longer opence.ini's showcase_preview): that map's
+shots, once, then back to the lobby's map list. A lobby the map list is in is left first (the showcase hosts its own
+game). FALSE when the map has no shots */
 boolean showcase_preview_request(
 	char const *key)
 {
 	unsigned long weight;
 
-	if (!oxbox_setting_showcase_preview || showcase.state != _showcase_off || !key || !showcase_listed_any(key, &weight))
+	if (showcase.state != _showcase_off || !key || !showcase_listed_any(key, &weight))
 		return FALSE;
 	strcpy(showcase.preview_key, key);
 	platform_log("showcase: preview of %s (White)", key);
