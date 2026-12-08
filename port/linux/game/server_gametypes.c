@@ -294,6 +294,7 @@ boolean server_gametype_build(
 {
 	boolean team_vehicles_given = FALSE;
 	boolean vehicle_counts_given = FALSE;
+	boolean before_taken = FALSE;
 	struct universal_variant before;
 
 	csmemset(variant, 0, sizeof(*variant));
@@ -324,6 +325,8 @@ boolean server_gametype_build(
 			snprintf(reason, (size_t)reason_size, "gametypes/%s.gametype has no game engine", gametype + 5);
 			return FALSE;
 		}
+		before = variant->universal_variant;
+		before_taken = TRUE;
 	}
 	else if (!server_gametype_base(gametype, variant, options))
 	{
@@ -360,6 +363,11 @@ boolean server_gametype_build(
 				gametype, file.engine_table, server_gametype_engine_name(variant->game_engine_index));
 			return FALSE;
 		}
+		/* (the base's vehicle set, before the file's own rules: a file's vehicle_set has to reach each team's
+		set below. Taken after them, it never did, and each team kept its base's set: vehicle_set = "default"
+		(Halo's ALL) on a team_slayer base gave Blood Gulch only Warthogs, Llama, 2026-12-08) */
+		before = variant->universal_variant;
+		before_taken = TRUE;
 		if (!server_gametype_apply_rules(file.rules, file.rule_count, variant, options, &team_vehicles_given,
 			&vehicle_counts_given, reason, reason_size))
 		{
@@ -381,18 +389,22 @@ boolean server_gametype_build(
 			}
 		}
 	}
-	before = variant->universal_variant;
+	if (!before_taken)
+		before = variant->universal_variant;
 	if (!server_gametype_apply_rules(rules, rule_count, variant, options, &team_vehicles_given, &vehicle_counts_given,
 		reason, reason_size))
 	{
 		return FALSE;
 	}
-	/* (each team's vehicles: the vehicle set's unless said, a count's
-	making them custom) */
+	/* (each team's vehicles: the vehicle set's unless said, a count's making them custom. team_vehicles =
+	"gametype" is the vehicle set's too, whichever line came first) */
 	if (vehicle_counts_given && !team_vehicles_given)
 		options->vehicle_set[0] = options->vehicle_set[1] = VARIANT_VEHICLE_SET_CUSTOM;
-	else if (!team_vehicles_given && before.vehicle_set != variant->universal_variant.vehicle_set)
+	else if (team_vehicles_given ? options->vehicle_set[0] != VARIANT_VEHICLE_SET_PC &&
+		options->vehicle_set[0] != VARIANT_VEHICLE_SET_CUSTOM : before.vehicle_set != variant->universal_variant.vehicle_set)
+	{
 		options->vehicle_set[0] = options->vehicle_set[1] = (byte)variant->universal_variant.vehicle_set;
+	}
 	/* (CTF always has teams) */
 	if (variant->game_engine_index == game_engine_ctf)
 		variant->universal_variant.teams = TRUE;
