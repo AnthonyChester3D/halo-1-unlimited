@@ -322,10 +322,9 @@ static boolean folder_map_add(char const *top, char const *sub)
 			snprintf(map->map_file, sizeof(map->map_file), "%s", name);
 		else if (ends_with(name, ".txt"))
 		{
-			/* (the info .txt: info.txt first, then any other, but never the showcase's, the bots' file or a pack's
-			order.txt) */
-			int rank = !ieq(name, "showcase.txt") || !ieq(name, "bots.txt") || !ieq(name, "order.txt") ? 0 :
-				!ieq(name, "info.txt") ? 2 : 1;
+			/* (the info .txt: info.txt only, as the Xbox's scan (v1.282): any other .txt had stood in when there was
+			none, the bots' learned file among them) */
+			int rank = !ieq(name, "info.txt") ? 2 : 0;
 
 			if (rank > info_rank)
 			{
