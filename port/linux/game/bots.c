@@ -400,6 +400,17 @@ onto the surface, so looking level into a ladder goes nowhere */
 #define BOTS_PI 3.14159265f
 #define BOTS_HOP_SECONDS_BASE 5.f           /* a hop longer than this plus a second a world unit: given up */
 #define BOTS_EXPLORE_RANGE 40.f             /* no route anywhere: straight for a waypoint this close */
+/* (v1.278) Slayer's hot spots, each held a while once reached: the map's middle, the enemy team's spawns, and fights
+remembered (where bots fired lately; on a server also where players died). A Slayer bot with nothing else to do went
+to the waypoint nobody had visited longest, or (team games, 4 in 10) to a teammate, who early on is at its base: they
+roamed their own end, and Blood Gulch's middle stayed empty (Llama, 32-player test). Lab (bots-only server, Blood
+Gulch Team Slayer, 16 bots): deaths in the middle 4 tenths between the bases 14% -> 25% */
+#define BOTS_FIGHT_MAXIMUM 12
+#define BOTS_FIGHT_TICKS (30 * BOTS_TICKS_PER_SECOND)        /* a fight remembered this long */
+#define BOTS_FIGHT_NOTE_TICKS (2 * BOTS_TICKS_PER_SECOND)    /* a bot's firing noted at most this often */
+#define BOTS_FIGHT_MERGE 6.f                /* a fight this close to one remembered: that one again */
+#define BOTS_HOT_RADIUS 8.f                 /* a hot spot held: about this far round it */
+#define BOTS_HOT_TICKS (20 * BOTS_TICKS_PER_SECOND)     /* ... for this long, and up to as long again */
 
 struct bots_waypoint
 {
@@ -484,7 +495,7 @@ static struct
 	short race_flag_count;
 	short race_flag_numbers[32];
 	real_point3d race_flags[32];
-	long goal_counts[10];                   /* bots after each kind of goal (the 10-second report) */
+	long goal_counts[11];                   /* bots after each kind of goal (the 10-second report; a reason each) */
 	long vehicle_entries, vehicle_exits, driving_ticks, gunning_ticks, vehicle_reverses;
 	long vehicle_firing_ticks, crew_waits, scouts, evades, weapon_switches, weapon_switches_done, reloads;
 	long crew_gave_up, seat_misses, went_around, slow_exits;
@@ -492,6 +503,17 @@ static struct
 	long fight_drives;                          /* (v1.230) drives toward the nearest enemy */
 	struct { long vehicle, until; } crewless[8];  /* vehicles whose driver waited for a gunner in vain */
 	long items_taken, retreats, regroups;
+	struct { real_point3d point; long time; } fights[BOTS_FIGHT_MAXIMUM];   /* (v1.278) hot spots: recent fights */
+	short fight_next;
+	real_point3d team_spawn[2];             /* (v1.278) where each team's bots come back to life (an average): Slayer's */
+	short team_spawn_count[2];              /* bases (Blood Gulch's Slayer spawns are at the other team's flag) */
+#if !defined(HALO_XBOX_TARGET)
+	/* (a server's: players' deaths are fights too (an Xbox host's bots go by their own firing alone: its memory), and
+	the report's spread: bot-ticks and deaths by tenths of the way from flag base 0 to flag base 1, Slayer bots holding
+	a hot spot (and those not there yet), hot spots chosen by kind) */
+	struct { real_point3d point; boolean alive; } lives[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+	long spread_bots[10], spread_deaths[10], hold_ticks, hold_outside, hot_trips[3];
+#endif
 	unsigned long long search_cycles_maximum, fight_cycles_maximum, walk_cycles_maximum;
 	unsigned long long cycles, search_cycles, cycles_tick_maximum, cycles_tick;
 	long round_last_index;                  /* a round of bots' actions: one tick's (several are built in a row
@@ -598,6 +620,7 @@ struct bots_brain
 	long target_unit;
 	boolean target_visible;
 	long target_seen_time;                  /* the last tick it was seen */
+	long fight_noted_time;                  /* (v1.278) its firing last noted as a fight */
 	long target_sighted_time;               /* when this sighting began: the reaction time counts from it */
 	real_point3d target_position;           /* where it was last seen (its body's center) */
 	long next_look_time;
@@ -647,6 +670,9 @@ struct bots_brain
 	long goal_blocked_until;                /* no straight walk for it before this tick */
 	real_point3d hold_point;                /* where the bot holding a spot walks to next */
 	long hold_until;
+	real_point3d hot_point;                 /* (v1.278) Slayer: the hot spot it heads for, then holds till hot_until */
+	long hot_until;
+	boolean hot_arrived;
 	short touch_ticks;                      /* standing on a ball that wasn't picked up: the action button */
 	real_point3d flee_point;                /* (v1.267) carrying a ball: the spot it runs to (its teammate's, or away) */
 	long flee_until;                        /* ... looked at again then */
@@ -775,6 +801,7 @@ enum
 	_bots_reason_hill,                      /* king of the hill, or a race's flag */
 	_bots_reason_item,                      /* a power weapon or a powerup (milestone 7) */
 	_bots_reason_vehicle,                   /* a vehicle to get into (milestone 8) */
+	_bots_reason_roam,                      /* (v1.278) Slayer: a hot spot, held a while (goal_counts' 11th) */
 	NUMBER_OF_BOTS_REASONS
 };
 
@@ -1650,6 +1677,13 @@ static void bots_route_build(
 			bots_route.race_flags[bots_route.race_flag_count++] = flag->position;
 		}
 	}
+#if !defined(HALO_XBOX_TARGET)
+	if (bots_log_enabled() && bots_route.ctf_base_valid[0] && bots_route.ctf_base_valid[1])
+	{
+		bots_log("bots: flag bases (%.1f %.1f %.1f), (%.1f %.1f %.1f)", bots_route.ctf_base[0].x, bots_route.ctf_base[0].y,
+			bots_route.ctf_base[0].z, bots_route.ctf_base[1].x, bots_route.ctf_base[1].y, bots_route.ctf_base[1].z);
+	}
+#endif
 	/* the map's own ladders: a waypoint at each one's foot and top */
 	bots_route_find_ladders();
 	/* the files' nodes (bots_learned.txt, bots.txt: another version's bot nodes, for a stock map) */
@@ -2290,6 +2324,109 @@ static void bots_avoid(
 	brain->avoid_next = (short)((brain->avoid_next + 1) % BOTS_AVOID_MAXIMUM);
 }
 
+#if defined(HALO_XBOX_TARGET)
+#define BOTS_HOT_COUNT(statement)
+#else
+#define BOTS_HOT_COUNT(statement) statement
+#endif
+
+/* (v1.278) a fight at a point: the one remembered near it again, else a new one in place of the oldest */
+static void bots_fight_note(
+	real_point3d const *point,
+	long now)
+{
+	short index;
+
+	for (index = 0; index < BOTS_FIGHT_MAXIMUM; index++)
+	{
+		long age = now - bots_route.fights[index].time;
+
+		if (age >= 0 && age < BOTS_FIGHT_TICKS && bots_distance3d(point, &bots_route.fights[index].point) < BOTS_FIGHT_MERGE)
+		{
+			bots_route.fights[index].time = now;
+			return;
+		}
+	}
+	bots_route.fights[bots_route.fight_next].point = *point;
+	bots_route.fights[bots_route.fight_next].time = now;
+	bots_route.fight_next = (short)((bots_route.fight_next + 1) % BOTS_FIGHT_MAXIMUM);
+}
+
+/* (v1.278) a new map or game: no fights, nobody alive yet */
+static void bots_fights_forget(
+	void)
+{
+	short index;
+
+	for (index = 0; index < BOTS_FIGHT_MAXIMUM; index++)
+		bots_route.fights[index].time = -2 * BOTS_FIGHT_TICKS;
+	bots_route.team_spawn_count[0] = bots_route.team_spawn_count[1] = 0;
+#if !defined(HALO_XBOX_TARGET)
+	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+		bots_route.lives[index].alive = FALSE;
+#endif
+}
+
+#if !defined(HALO_XBOX_TARGET)
+
+/* (v1.278) which tenth of the way from flag base 0 to flag base 1 a point is in (0-9, clamped); NONE: no two bases */
+static short bots_tenth(
+	real_point3d const *point)
+{
+	real_point3d const *base = bots_route.ctf_base;
+	real i = base[1].x - base[0].x, j = base[1].y - base[0].y;
+	real length2 = i * i + j * j;
+	long tenth;
+
+	if (!bots_route.ctf_base_valid[0] || !bots_route.ctf_base_valid[1] || length2 < 1.f)
+		return NONE;
+	tenth = (long)(10.f * ((point->x - base[0].x) * i + (point->y - base[0].y) * j) / length2);
+	return (short)(tenth < 0 ? 0 : tenth > 9 ? 9 : tenth);
+}
+
+/* (v1.278, once a tick, a server's) players dying: a fight where each fell; and the report's counts */
+static void bots_fights_tick(
+	long now)
+{
+	long index;
+
+	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	{
+		struct player_datum *player = bots_player_at(index);
+		struct object_datum *object = player && player->unit_index != NONE ?
+			(struct object_datum *)object_try_and_get(player->unit_index) : NULL;
+		boolean alive = object && !TEST_FLAG(object->object.damage_flags, _object_dead_bit);
+		real_point3d *point = &bots_route.lives[index].point;
+		short tenth;
+
+		if (alive)
+		{
+			object_get_origin(player->unit_index, point);
+			if (network_player_is_bot(&player->network_player_data))
+			{
+				struct bots_brain const *brain = &bots_brains[index];
+
+				if ((tenth = bots_tenth(point)) != NONE)
+					bots_route.spread_bots[tenth]++;
+				if (brain->goal_reason == _bots_reason_roam)
+				{
+					bots_route.hold_ticks++;
+					if (bots_distance2d(point, &brain->goal_point) > brain->goal_radius)
+						bots_route.hold_outside++;
+				}
+			}
+		}
+		else if (bots_route.lives[index].alive)
+		{
+			bots_fight_note(point, now);
+			if ((tenth = bots_tenth(point)) != NONE)
+				bots_route.spread_deaths[tenth]++;
+		}
+		bots_route.lives[index].alive = alive;
+	}
+}
+#endif
+
 /* the route layer for this map and game: built for a new map, its visits
 forgotten for a new game */
 static void bots_route_update(
@@ -2324,9 +2461,11 @@ static void bots_route_update(
 		bots_route.game_time = now;
 		for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
 			bots_brain_reset(&bots_brains[index], NONE);
+		bots_fights_forget();
 	}
 	else if (now < bots_route.game_time)
 	{
+		bots_fights_forget();
 		bots_learned_save();
 		bots_route.trained_games++;
 		for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
@@ -2369,6 +2508,9 @@ static void bots_route_update(
 			}
 		}
 	}
+#if !defined(HALO_XBOX_TARGET)
+	bots_fights_tick(now);
+#endif
 }
 
 /* a jump over a gap that didn't make it: never tried as a jump again (on this console: bots_learned_save) */
@@ -2704,6 +2846,66 @@ static short bots_explore(
 		}
 	}
 	return at;
+}
+
+/* (v1.278) a Slayer bot's next hot spot to hold. The map's middle mostly: between where the two teams spawn (team
+games), else between the flag bases. In a team game, 3 times in 10, the enemy's spawns; and 1 in 4 (3 in 10 in a free
+for all), a fight remembered (the newer and nearer, the likelier: fights gather where players spawn). FALSE: none */
+static boolean bots_hot_point(
+	struct bots_brain const *brain,
+	real_point3d const *position,
+	long now,
+	real_point3d *target)
+{
+	long team = bots_unit_team(brain->unit_index);
+	boolean teams = game_engine_get_variant()->universal_variant.teams;
+	boolean spawns = teams && bots_route.team_spawn_count[0] && bots_route.team_spawn_count[1];
+	real_point3d const *ends = spawns ? bots_route.team_spawn : bots_route.ctf_base;
+	boolean middle = spawns || (bots_route.ctf_base_valid[0] && bots_route.ctf_base_valid[1]);
+	real weights[BOTS_FIGHT_MAXIMUM];
+	real total = 0.f;
+	unsigned long roll = bots_random() % 20;
+	short index;
+
+	for (index = 0; index < BOTS_FIGHT_MAXIMUM; index++)
+	{
+		long age = now - bots_route.fights[index].time;
+
+		weights[index] = age >= 0 && age < BOTS_FIGHT_TICKS ? (real)(BOTS_FIGHT_TICKS - age) /
+			(1.f + bots_distance2d(position, &bots_route.fights[index].point) / 20.f) : 0.f;
+		total += weights[index];
+	}
+	if (total > 0.f && (roll < (teams ? 5UL : 6UL) || !middle))
+	{
+		real choice = total * (real)(bots_random() % 1024) / 1024.f;
+		short chosen = NONE;
+
+		for (index = 0; index < BOTS_FIGHT_MAXIMUM; index++)
+		{
+			if (weights[index] > 0.f)
+			{
+				chosen = index;
+				if ((choice -= weights[index]) < 0.f)
+					break;
+			}
+		}
+		*target = bots_route.fights[chosen].point;
+		BOTS_HOT_COUNT(bots_route.hot_trips[0]++;)
+		return TRUE;
+	}
+	if (!middle)
+		return FALSE;
+	if (spawns && team >= 0 && team < 2 && roll >= 14)
+	{
+		*target = bots_route.team_spawn[1 - team];
+		BOTS_HOT_COUNT(bots_route.hot_trips[2]++;)
+		return TRUE;
+	}
+	target->x = 0.5f * (ends[0].x + ends[1].x);
+	target->y = 0.5f * (ends[0].y + ends[1].y);
+	target->z = 0.5f * (ends[0].z + ends[1].z);
+	BOTS_HOT_COUNT(bots_route.hot_trips[1]++;)
+	return TRUE;
 }
 
 /* (v1.230) a driver's destination with nothing else to do: the waypoint nearest the nearest enemy, at least
@@ -3640,13 +3842,18 @@ static void bots_report(
 	void)
 {
 	unsigned long now = system_milliseconds();
+#if !defined(HALO_XBOX_TARGET) || defined(OXBOX_BOT_REPORT)
 	short visited = 0;
 	short index;
+#endif
 
 	if (!bots_log_enabled())
 		return;
 	if (bots_route.stuck_log_dirty && now - bots_route.stuck_log_time >= BOTS_STUCK_LOG_MILLISECONDS)
 		bots_stuck_log_write();
+	/* ((v1.278) the 10-second report: a server's, or an Xbox lab build's (OXBOX_BOT_REPORT). On the Xbox it took
+	~3.8 KB of the always-loaded memory, and bots are measured on servers now) */
+#if !defined(HALO_XBOX_TARGET) || defined(OXBOX_BOT_REPORT)
 	if (!bots_route.report_time)
 		bots_route.report_time = now;
 	if (now - bots_route.report_time < BOTS_REPORT_MILLISECONDS)
@@ -3764,6 +3971,27 @@ static void bots_report(
 			bots_skill()->name, bots_route.goal_counts[_bots_reason_item] / 3, bots_route.items_taken, bots_route.retreats,
 			bots_route.regroups);
 		bots_route.items_taken = bots_route.retreats = bots_route.regroups = 0;
+#if !defined(HALO_XBOX_TARGET)
+		{
+			long const *bots = bots_route.spread_bots, *deaths = bots_route.spread_deaths, *trips = bots_route.hot_trips;
+
+			if (bots_route.ctf_base_valid[0] && bots_route.ctf_base_valid[1])
+			{
+				bots_log("bots 10s:spread (tenths, flag base 0 to 1): bots %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld; deaths %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld",
+					bots[0], bots[1], bots[2], bots[3], bots[4], bots[5], bots[6], bots[7], bots[8], bots[9],
+					deaths[0], deaths[1], deaths[2], deaths[3], deaths[4], deaths[5], deaths[6], deaths[7], deaths[8], deaths[9]);
+			}
+			if (bots_route.hold_ticks)
+			{
+				bots_log("bots 10s:hot spots: %ld bot-ticks holding (%ld on the way), chosen: fight %ld, middle %ld, enemy spawns %ld",
+					bots_route.hold_ticks, bots_route.hold_outside, trips[0], trips[1], trips[2]);
+			}
+			csmemset(bots_route.spread_bots, 0, sizeof(bots_route.spread_bots));
+			csmemset(bots_route.spread_deaths, 0, sizeof(bots_route.spread_deaths));
+			csmemset(bots_route.hot_trips, 0, sizeof(bots_route.hot_trips));
+			bots_route.hold_ticks = bots_route.hold_outside = 0;
+		}
+#endif
 		bots_log("bots 10s:vehicles: %ld in, %ld out (%ld goal), %.1f bot-s driving, %.1f gunning, %ld reversed (%ld turn), %ld to fights; %ld bot-s fetching", bots_route.vehicle_entries,
 			bots_route.vehicle_exits, bots_route.objective_dismounts,
 			(double)bots_route.driving_ticks / BOTS_TICKS_PER_SECOND, (double)bots_route.gunning_ticks / BOTS_TICKS_PER_SECOND,
@@ -3813,6 +4041,7 @@ static void bots_report(
 	bots_route.teleports = 0;
 	bots_route.ticks = 0;
 	bots_route.cycles = bots_route.search_cycles = bots_route.cycles_tick_maximum = 0;
+#endif
 }
 
 /* whether this bot has waited longest for a search (of the bots playing now) */
@@ -4037,7 +4266,20 @@ static void bots_walk(
 	object_get_origin(unit_index, &position);
 	if (brain->unit_index != unit_index)
 	{
+		long team = bots_unit_team(unit_index);
+
 		bots_brain_reset(brain, unit_index);
+		/* ((v1.278) a team's spawns: where its bots come back to life, an average of the last few) */
+		if (team >= 0 && team < 2 && game_engine_get_variant() && game_engine_get_variant()->universal_variant.teams)
+		{
+			real_point3d *spawn = &bots_route.team_spawn[team];
+
+			if (!bots_route.team_spawn_count[team]++)
+				*spawn = position;
+			spawn->x += 0.2f * (position.x - spawn->x);
+			spawn->y += 0.2f * (position.y - spawn->y);
+			spawn->z += 0.2f * (position.z - spawn->z);
+		}
 #if defined(OXBOX_BOT_TUNING)
 		bots_brain_stagger(brain, now);
 #endif
@@ -5537,6 +5779,17 @@ static void bots_fight(
 					_unit_control_weapon_primary_trigger_bit);
 				action->primary_trigger = brain->trigger_ticks < 255 ? (real)brain->trigger_ticks / 255.f : 1.f;
 				bots_route.firing_ticks++;
+				/* ((v1.278) a fight: between it and its target) */
+				if (seen != NONE && (now - brain->fight_noted_time >= BOTS_FIGHT_NOTE_TICKS || now < brain->fight_noted_time))
+				{
+					real_point3d between;
+
+					between.x = 0.5f * (position.x + brain->target_position.x);
+					between.y = 0.5f * (position.y + brain->target_position.y);
+					between.z = 0.5f * (position.z + brain->target_position.z);
+					brain->fight_noted_time = now;
+					bots_fight_note(&between, now);
+				}
 			}
 			else if (brain->pause_ticks > 0)
 			{
@@ -6768,25 +7021,30 @@ static long bots_find_vehicle(
 	if (fresh)
 		long_trip = TRUE;
 	/* (v1.230) an objective game (the flag, the ball, the hill): a third of a team's bots in vehicles at most, the rest on
-	foot for it (a flag carrier aside: its ride home). With every bot that could driving, nobody took the flag */
-	if (teams && (engine == game_engine_ctf || engine == game_engine_oddball || engine == game_engine_king) &&
+	foot for it (a flag carrier aside: its ride home). With every bot that could driving, nobody took the flag.
+	((v1.278) Slayer too, a third of all bots in a free for all: on Blood Gulch half of them were after the vehicles
+	parked at the bases, and fought and died round them, never out in the middle) */
+	if ((engine == game_engine_slayer || (teams && (engine == game_engine_ctf || engine == game_engine_oddball ||
+		engine == game_engine_king))) &&
 		!(engine == game_engine_ctf && brain->unit_index != NONE && object_try_and_get(brain->unit_index) &&
 			bots_carries_objective((struct unit_datum *)object_get(brain->unit_index))))
 	{
-		short riding = 0;
+		short riding = 0, others = 0;
 		long index;
 
 		for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
 		{
 			struct bots_brain const *other = &bots_brains[index];
 
-			if (other != brain && other->unit_index != NONE && (other->seat_kind != _bots_seat_none ||
-				other->vehicle_object != NONE) && bots_unit_team(other->unit_index) == player->team_index)
+			if (other != brain && other->unit_index != NONE &&
+				(!teams || bots_unit_team(other->unit_index) == player->team_index))
 			{
-				riding++;
+				others++;
+				if (other->seat_kind != _bots_seat_none || other->vehicle_object != NONE)
+					riding++;
 			}
 		}
-		if (riding * 3 >= bots_team_bots(player))
+		if (riding * 3 >= (teams ? bots_team_bots(player) : others + 1))
 			return NONE;
 	}
 	object_iterator_new(&iterator, _object_mask_vehicle, 0);
@@ -7589,9 +7847,35 @@ static void bots_objective(
 	case game_engine_race:
 		bots_goal_race(brain, absolute_player_index, player, &position);
 		break;
+	case game_engine_slayer:
+		/* ((v1.278) a hot spot held a while: the map's middle, the enemy's base, a fight. Its bots roamed waypoints
+		nobody had visited for a while, or followed a teammate (early on at its base): Blood Gulch's middle stayed
+		empty. Not a driver: drivers head for the nearest enemy (bots_pick_destination). Lab: BOTS_LAB_NO_HOT_SPOTS =
+		as before) */
+#if !defined(BOTS_LAB_NO_HOT_SPOTS)
+		if (!brain->driving)
+		{
+			/* (a minute to get there; held 20 to 40 seconds from its arrival) */
+			if ((now >= brain->hot_until || now + 4 * BOTS_HOT_TICKS < brain->hot_until) &&
+				bots_hot_point(brain, &position, now, &brain->hot_point))
+			{
+				brain->hot_until = now + 3 * BOTS_HOT_TICKS;
+				brain->hot_arrived = FALSE;
+			}
+			if (!brain->hot_arrived && now < brain->hot_until &&
+				bots_distance2d(&position, &brain->hot_point) < BOTS_HOT_RADIUS)
+			{
+				brain->hot_arrived = TRUE;
+				brain->hot_until = now + BOTS_HOT_TICKS + (long)(bots_random() % BOTS_HOT_TICKS);
+			}
+			if (now < brain->hot_until)
+				bots_set_goal(brain, _bots_goal_hold, _bots_reason_roam, &brain->hot_point, BOTS_HOT_RADIUS, NONE);
+		}
+#endif
+		break;
 	}
 	if ((brain->goal_kind == _bots_goal_none && brain->goal_reason == _bots_reason_none) ||
-		brain->goal_reason == _bots_reason_defend)
+		brain->goal_reason == _bots_reason_defend || brain->goal_reason == _bots_reason_roam)
 	{
 		bots_goal_item(brain, unit, &position, now);
 	}
