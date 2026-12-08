@@ -47,6 +47,7 @@ struct new_particle_data
 	boolean attached_to_local_player;
 	boolean dont_draw_first_person;
 	boolean dont_draw_third_person;
+	boolean important;   /* oxbox (v1.280, in the pad byte): an explosion's (effects.c); may use the pool's last places */
 	real_point3d position;
 	real_vector3d direction;
 	real_vector3d velocity;
@@ -180,6 +181,18 @@ void particles_reconnect_to_structure_bsp(
 	void);
 void particle_new(
 	struct new_particle_data const *data);
+#if defined(HALO_XBOX_TARGET)
+long particle_count_thinned(long count);   /* (v1.280: fewer, never none, as the pool fills) */
+boolean particle_big_game(void);
+#if defined(OXBOX_PARTICLE_THIN_COUNT)
+struct particle_thin_lab
+{
+	unsigned long asked, made, parts_thinned, parts_at_one, refused, reserved, explosion_parts, next_log;
+	long peak;
+};
+extern struct particle_thin_lab particle_thin_lab;
+#endif
+#endif
 void particles_update(
 	real dt);
 /* port: whether the particle is drawn yet (a tick's update past it) */

@@ -339,7 +339,7 @@ struct effect_datum
 	short scale_a_function_index;
 	short scale_b_function_index;
 	short change_color_index;
-	short unused0e;
+	short explosion;   /* oxbox (v1.280, was unused): effect_is_explosion's answer, set when it's made */
 	struct location location;
 	real_rgb_color color;
 	real_vector3d velocity;
@@ -625,6 +625,45 @@ void effects_initialize(
 
 	return;
 }
+
+#if defined(HALO_XBOX_TARGET)
+/* oxbox (v1.280): an explosion is an effect with a damage part (an effect deals it as area damage: grenades, rockets,
+tank shells, needler blasts, vehicles blowing up) or a danger radius. Its particles aren't thinned as the pool fills
+and may use the pool's last places (particles.c): a grenade's blast shows why a player died (Llama). Asked once per
+effect, when it's made (effect_datum.explosion). */
+static boolean effect_is_explosion(
+	long definition_index)
+{
+	struct effect_definition *definition = effect_definition_get(definition_index);
+	boolean explosion;
+	long event_index;
+
+	explosion = definition->runtime_danger_radius != 0.0f;
+	for (event_index = 0; !explosion && event_index < definition->events.count; event_index++)
+	{
+		struct effect_event_definition *event = TAG_BLOCK_GET_ELEMENT(
+			&definition->events,
+			event_index,
+			struct effect_event_definition);
+		long part_index;
+
+		for (part_index = 0; part_index < event->parts.count; part_index++)
+		{
+			struct effect_part_definition *part = TAG_BLOCK_GET_ELEMENT(
+				&event->parts,
+				part_index,
+				struct effect_part_definition);
+
+			if (part->runtime_base_class_tag == DAMAGE_EFFECT_DEFINITION_TAG && part->reference.index != NONE)
+			{
+				explosion = TRUE;
+				break;
+			}
+		}
+	}
+	return explosion;
+}
+#endif
 
 void effects_initialize_for_new_map(
 	void)
@@ -1544,6 +1583,27 @@ static long effect_allocate(
 				effect->owner_object_index = owner_object_index;
 				effect->local_player_index = NONE;
 				effect->header.flags = 0;
+#if defined(HALO_XBOX_TARGET)
+				effect->explosion = effect_is_explosion(definition_index);
+#if defined(OXBOX_PARTICLE_THIN_COUNT)
+				{
+					/* lab: the first explosions of a session, by name */
+					static long said[12];
+					static long said_count;
+					long k;
+
+					for (k = 0; k < said_count && said[k] != definition_index; k++)
+						;
+					if (effect->explosion && k == said_count && said_count < 12)
+					{
+						void platform_log(char const *format, ...);
+
+						said[said_count++] = definition_index;
+						platform_log("particles lab: explosion %s", tag_get_name(definition_index));
+					}
+				}
+#endif
+#endif
 
 				effect_set_event(effect_index, 0);
 			}
@@ -2162,6 +2222,9 @@ static void effect_generate_particles(
 						particles->camera_mode == _effect_camera_mode_third_person_only;
 					data.dont_draw_third_person =
 						particles->camera_mode == _effect_camera_mode_first_person_only;
+#if defined(HALO_XBOX_TARGET)
+					data.important = (boolean)effect->explosion;
+#endif
 
 					particle_new(&data);
 				}
@@ -2457,6 +2520,20 @@ static void effect_update(
 						local_player_count() +
 						MAXIMUM_SPLIT_SCREEN_PARTICLE_COUNT);
 				}
+#if defined(HALO_XBOX_TARGET)
+				/* oxbox (v1.280): fewer, never none, as the particle pool fills (particles.c); an explosion's all */
+				if (!effect->explosion)
+				{
+					effect->particle_counts[particle_index] =
+						(byte)particle_count_thinned(effect->particle_counts[particle_index]);
+				}
+#if defined(OXBOX_PARTICLE_THIN_COUNT)
+				else
+				{
+					particle_thin_lab.explosion_parts++;
+				}
+#endif
+#endif
 			}
 
 			if (!TEST_FLAG(effect->header.flags, _effect_invisible_bit))

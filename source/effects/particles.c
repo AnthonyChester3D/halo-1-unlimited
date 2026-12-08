@@ -85,6 +85,9 @@ symbols in this file:
 #include "effects/material_effects.h"
 #include "game/game.h" /* port: game_players_are_double_speed (particle_drawn) */
 #include "game/players.h"
+#if defined(OXBOX_PARTICLE_THIN_COUNT) || defined(OXBOX_PARTICLE_FAMILY_COUNT)
+#include "game/game.h"   /* (lab: game_time_get) */
+#endif
 #include "interface/first_person_weapons.h"
 #include "memory/data.h"
 #include "objects/object_lights.h"
@@ -822,6 +825,187 @@ static boolean particle_update_physics(
 	return TRUE;
 }
 
+#if defined(OXBOX_PARTICLE_FAMILY_COUNT)
+/* lab: which particle tags fill the pool. Every 10th update the live particles are counted by tag (their share of
+the pool), particle_new counts made and refused by tag; 'particle families' lines every 30 s of game time */
+#include "tag_files/tag_files.h"
+#define FAMILY_SLOTS 128
+static struct particle_family
+{
+	long definition_index;
+	unsigned long live_samples, made, refused, first_person, attached;
+	real life_sum;
+} particle_families[FAMILY_SLOTS];
+static unsigned long particle_family_samples, particle_family_live_sum, particle_family_next_log, particle_family_updates;
+
+static struct particle_family *particle_family_get(
+	long definition_index)
+{
+	unsigned long slot = ((unsigned long)definition_index * 2654435761u) >> 25;
+	long tries;
+
+	for (tries = 0; tries < FAMILY_SLOTS; tries++, slot = (slot + 1) % FAMILY_SLOTS)
+	{
+		if (particle_families[slot].definition_index == definition_index)
+			return &particle_families[slot];
+		if (particle_families[slot].definition_index == 0)
+		{
+			particle_families[slot].definition_index = definition_index;
+			return &particle_families[slot];
+		}
+	}
+	return NULL;
+}
+
+static void particle_families_update(
+	void)
+{
+	void platform_log(char const *format, ...);
+	long particle_index;
+	unsigned long now = (unsigned long)game_time_get();
+
+	if (++particle_family_updates % 10 == 0)
+	{
+		particle_family_samples++;
+		for (particle_index = data_next_index(particle_data, NONE);
+			particle_index != NONE;
+			particle_index = data_next_index(particle_data, particle_index))
+		{
+			struct particle_datum *particle = particle_get(particle_index);
+			struct particle_family *family = particle_family_get(particle->definition_index);
+
+			particle_family_live_sum++;
+			if (family)
+			{
+				family->live_samples++;
+				if (TEST_FLAG(particle->flags, _particle_datum_attached_to_local_player_bit))
+					family->first_person++;
+				if (particle->object_index != NONE)
+					family->attached++;
+			}
+		}
+	}
+	if (now < particle_family_next_log)
+		return;
+	if (particle_family_next_log && particle_family_samples && particle_family_live_sum)
+	{
+		long shown;
+
+		platform_log("particle families: %lu live on average (%lu samples)",
+			particle_family_live_sum / particle_family_samples, particle_family_samples);
+		for (shown = 0; shown < 16; shown++)
+		{
+			struct particle_family *best = NULL;
+			long slot;
+
+			for (slot = 0; slot < FAMILY_SLOTS; slot++)
+			{
+				if (particle_families[slot].definition_index && particle_families[slot].definition_index != NONE &&
+					(!best || particle_families[slot].live_samples > best->live_samples))
+				{
+					best = &particle_families[slot];
+				}
+			}
+			if (!best || !best->live_samples)
+				break;
+			platform_log("particle family: %3lu%% %5lu live, made %5lu, refused %5lu, life %.2f s, first person %lu%%, "
+				"attached %lu%%: %s",
+				best->live_samples * 100 / particle_family_live_sum, best->live_samples / particle_family_samples,
+				best->made, best->refused, best->made ? best->life_sum / best->made : 0.0f,
+				best->first_person * 100 / best->live_samples, best->attached * 100 / best->live_samples,
+				tag_get_name(best->definition_index));
+			best->live_samples = 0;
+		}
+	}
+	memset(particle_families, 0, sizeof(particle_families));
+	particle_family_samples = 0;
+	particle_family_live_sum = 0;
+	particle_family_next_log = now + 30 * 30;
+}
+#endif
+
+#if defined(HALO_XBOX_TARGET)
+/* oxbox (v1.280): as the pool fills, each effect's particle parts make fewer particles, but never fewer than one, so
+every effect still shows (a grenade's fireball among them). It starts at half the pool in a game of more than 16
+players and at three quarters in any other game. v1.279 refused every new particle past half the pool above 16
+players: whole grenade explosions went missing and players seemed to die from nothing (Llama); a full pool did the
+same to any game, as on retail. Called once per particle part when an effect's event starts (effects.c). */
+#if defined(OXBOX_PARTICLE_THIN_COUNT)
+struct particle_thin_lab particle_thin_lab;
+#endif
+
+enum
+{
+	/* the pool's last places, kept for the local player's own first-person effects (the muzzle flash) and
+	explosions: what tells a player the gun works and why they died (Llama) */
+	PARTICLE_RESERVE = 64,
+	PARTICLE_BIG_GAME_PLAYERS = 16
+};
+/* a shell casing's life in a game of more than 16 players: long enough to fly off the screen, gone before it lands
+(stock casings live 30 s: in 24-player Blood Gulch with assault rifles, 12-16% of the pool lay on the ground) */
+#define CASING_BIG_GAME_SECONDS 0.5f
+
+boolean particle_big_game(
+	void)
+{
+	return player_data && player_data->actual_count > PARTICLE_BIG_GAME_PLAYERS;
+}
+
+/* a shell casing: its particle tag's name says so (stock: casing h ar bullet, casing h pistol, casing h shotgun,
+warthog gun casing par). Asked only in big games of a particle living longer than a casing may there. */
+static boolean particle_is_casing(
+	long definition_index)
+{
+	char const *name = tag_get_name(definition_index);
+
+	return name && stristr(name, "casing");
+}
+
+long particle_count_thinned(
+	long count)
+{
+	long most = HALO_PORT_MAXIMUM_PARTICLES;
+	long start = particle_big_game() ? most / 2 : most * 3 / 4;
+	long used = particle_data ? particle_data->actual_count : 0;
+	long thinned = count;
+
+#if defined(OXBOX_PARTICLE_THIN_LAB_START)
+	start = OXBOX_PARTICLE_THIN_LAB_START;
+#endif
+	if (count > 1 && used > start)
+		thinned = used >= most ? 1 : 1 + (count - 1) * (most - used) / (most - start);
+#if defined(OXBOX_PARTICLE_THIN_COUNT)
+	particle_thin_lab.asked += count;
+	particle_thin_lab.made += thinned;
+	if (used > particle_thin_lab.peak)
+		particle_thin_lab.peak = used;
+	if (thinned < count)
+		particle_thin_lab.parts_thinned++;
+	if (thinned == 1 && count > 1)
+		particle_thin_lab.parts_at_one++;
+	{
+		void platform_log(char const *format, ...);
+		unsigned long now = (unsigned long)game_time_get();
+
+		if (now >= particle_thin_lab.next_log)
+		{
+			if (particle_thin_lab.next_log)
+			{
+				platform_log("particles lab: %lu asked, %lu kept (%lu parts thinned, %lu to one), %lu refused (pool full), "
+					"%lu kept out of the last places, %lu explosion parts, peak %ld of %ld, thinning from %ld",
+					particle_thin_lab.asked, particle_thin_lab.made, particle_thin_lab.parts_thinned,
+					particle_thin_lab.parts_at_one, particle_thin_lab.refused, particle_thin_lab.reserved,
+					particle_thin_lab.explosion_parts, particle_thin_lab.peak, most, start);
+			}
+			memset(&particle_thin_lab, 0, sizeof(particle_thin_lab));
+			particle_thin_lab.next_log = now + 10 * 30;
+		}
+	}
+#endif
+	return thinned;
+}
+#endif
+
 void particle_new(
 	struct new_particle_data const *data)
 {
@@ -880,15 +1064,40 @@ void particle_new(
 	}
 
 #if defined(HALO_XBOX_TARGET)
-	/* oxbox (v1.279): a game of more than 16 players keeps at most half the particles (Llama's call: 32-player fights
-	are full of them; the 1024 filled ~100,000 times a session on Tryhard and Hiatus, drawing 2-4 ms a frame) */
-	if (player_data && player_data->actual_count > 16 && particle_data->actual_count >= HALO_PORT_MAXIMUM_PARTICLES / 2)
+	if (particle_data->actual_count >= HALO_PORT_MAXIMUM_PARTICLES - PARTICLE_RESERVE &&
+		!data->important && !(data->attached_to_local_player && data->object_index != NONE))
+	{
+#if defined(OXBOX_PARTICLE_THIN_COUNT)
+		particle_thin_lab.reserved++;
+#endif
+#if defined(OXBOX_PARTICLE_FAMILY_COUNT)
+		{
+			struct particle_family *family = particle_family_get(data->definition_index);
+
+			if (family)
+				family->refused++;
+		}
+#endif
 		return;
+	}
 #endif
 	particle_index = datum_new(particle_data);
 
 	if (particle_index == NONE)
+	{
+#if defined(OXBOX_PARTICLE_THIN_COUNT)
+		particle_thin_lab.refused++;
+#endif
+#if defined(OXBOX_PARTICLE_FAMILY_COUNT)
+		{
+			struct particle_family *family = particle_family_get(data->definition_index);
+
+			if (family)
+				family->refused++;
+		}
+#endif
 		return;
+	}
 
 	particle = particle_get(particle_index);
 
@@ -930,7 +1139,25 @@ void particle_new(
 		particle->lifespan = (particle->lifespan - PARTICLE_SHARED_LIFESPAN) /
 			local_player_count() + PARTICLE_SHARED_LIFESPAN;
 	}
+#if defined(HALO_XBOX_TARGET)
+	if (particle->lifespan > CASING_BIG_GAME_SECONDS && particle_big_game() &&
+		particle_is_casing(data->definition_index))
+	{
+		particle->lifespan = CASING_BIG_GAME_SECONDS;
+	}
+#endif
 
+#if defined(OXBOX_PARTICLE_FAMILY_COUNT)
+	{
+		struct particle_family *family = particle_family_get(data->definition_index);
+
+		if (family)
+		{
+			family->made++;
+			family->life_sum += particle->lifespan;
+		}
+	}
+#endif
 	particle->frame_span = definition->frames_per_second_upper_bound != 0.0f
 		? 1.0f / real_local_random_range(
 			definition->frames_per_second_lower_bound,
@@ -1053,6 +1280,9 @@ void particles_update(
 	long particle_index;
 
 	profile_enter(particles_update_section);
+#if defined(OXBOX_PARTICLE_FAMILY_COUNT)
+	particle_families_update();
+#endif
 
 	/* port: (particle_drawn) */
 	particles_last_update_dt = dt;
