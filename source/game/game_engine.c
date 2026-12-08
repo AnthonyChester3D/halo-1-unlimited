@@ -10425,6 +10425,28 @@ static void game_engine_give_loadout(
 	}
 }
 
+/* port (dedicated server): a gametype's spawn_grenades (server_gametypes.c, set for each game by server_director.c):
+a player spawns without the map's grenades when the game has more players than this (SHORT_MAX: always with them;
+0: never). Counted at each spawn, so a game that grows past it or shrinks back changes from the next spawn on. The
+host alone hands out a spawn's grenades */
+short game_engine_spawn_grenades_players = SHORT_MAX;
+
+static void game_engine_spawn_grenades_rule(
+	long player_index)
+{
+	struct player_datum *player = player_get(player_index);
+	struct unit_datum *unit;
+
+	if (game_engine_spawn_grenades_players == SHORT_MAX || !player_data ||
+		player_data->actual_count <= game_engine_spawn_grenades_players || game_engine_infinite_grenades_internal() ||
+		player->unit_index == NONE || !(unit = unit_try_and_get(player->unit_index)))
+	{
+		return;
+	}
+	unit->unit.grenade_counts[_unit_grenade_human_fragmentation] = 0;
+	unit->unit.grenade_counts[_unit_grenade_covenant_plasma] = 0;
+}
+
 void game_engine_postspawn_player_update(
 	long player_index)
 {
@@ -10441,6 +10463,7 @@ void game_engine_postspawn_player_update(
 	if (game_engine->player_update)
 	{
 		game_engine->player_update(player_index);
+		game_engine_spawn_grenades_rule(player_index);
 		return;
 	}
 
@@ -10538,6 +10561,7 @@ void game_engine_postspawn_player_update(
 	/* port: an OpenCE gametype's mode's equipment (Gun Game's weapon,
 	Infection's skull: port/linux/game/game_modes.c) */
 	game_modes_postspawn(player_index);
+	game_engine_spawn_grenades_rule(player_index);
 
 	return;
 }

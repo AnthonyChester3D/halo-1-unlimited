@@ -41,6 +41,7 @@ static const char *const loadout_weapon_words[] =
 	"plasma_rifle", "needler", NULL,
 };
 static const char *const team_vehicles_words[] = { "gametype", "pc", "custom", NULL };
+static const char *const spawn_grenades_words[] = { "always", "up_to_16", "never", NULL };
 /* (game_engine.h's _vehicle_category_count_*) */
 static const char *const vehicle_category_words[] = { "all", "none", "1", "2", "3", "4", "6", "8", NULL };
 
@@ -89,6 +90,8 @@ const struct server_rule_definition server_rule_definitions[] =
 	RULE_CHOICE("secondary_weapon", NULL, "options", ALL, loadout_weapon_words,
 		"A custom loadout's second weapon"),
 	RULE_BOOLEAN("no_map_weapons", NULL, "options", ALL, "No weapons lie on the map"),
+	RULE_CHOICE("spawn_grenades", NULL, "options", ALL, spawn_grenades_words,
+		"Players spawn with the map's grenades: always, only while the game has 16 players or fewer, or never"),
 	RULE_CHOICE("team_vehicles", NULL, "options", ALL, team_vehicles_words,
 		"Each team's vehicles: the vehicle set's (gametype), every one the map places (pc), or the counts below (custom)"),
 	RULE_INTEGER("warthogs", NULL, "options", ALL, 0, 4, "Warthogs of each team, with team_vehicles custom"),

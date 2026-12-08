@@ -747,6 +747,7 @@ static boolean server_apply_entry(
 		again, which choosing the level holds to the co-op default of 16) */
 		ui_widget_port_cooperative_settings_apply();
 		server_apply_game_settings();
+		game_engine_spawn_grenades_players = SHORT_MAX;
 	}
 	else
 	{
@@ -760,6 +761,7 @@ static boolean server_apply_entry(
 		network_game_server_change_map_name(network_server, entry->level);
 		player_ui_set_game_variant(&variant);
 		player_ui_set_game_variant_options(&options);
+		game_engine_spawn_grenades_players = server_gametype_spawn_grenades_players();
 		network_game_server_change_game_variant(network_server, &variant);
 		server_variant_name(&variant, variant_name, sizeof(variant_name));
 	}

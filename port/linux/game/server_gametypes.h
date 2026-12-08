@@ -33,4 +33,8 @@ engine (what a field a file leaves out plays as) */
 struct server_json;
 void server_gametype_builtin_values(struct server_json *json);
 
+/* the last build's spawn_grenades as game_engine.c's game_engine_spawn_grenades_players: SHORT_MAX always, 16 only up
+to 16 players, 0 never */
+short server_gametype_spawn_grenades_players(void);
+
 #endif

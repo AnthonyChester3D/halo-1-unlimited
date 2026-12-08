@@ -813,6 +813,8 @@ void game_engine_player_killed(
 /* ---------- globals */
 
 extern struct game_engine *game_engine;
+/* port (dedicated server): spawns without the map's grenades in a game of more players than this (game_engine.c) */
+extern short game_engine_spawn_grenades_players;
 
 /* ---------- public code */
 

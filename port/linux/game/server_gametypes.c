@@ -153,6 +153,18 @@ static void server_gametype_flag(
 	SET_FLAG(variant->universal_variant.flags, bit, value != 0);
 }
 
+/* (a dedicated server's own rules, outside the game's options (whose size is fixed: saved and sent): what the last
+build said; server_director.c takes them for the game it starts, right after its build) */
+static struct
+{
+	long spawn_grenades;                    /* spawn_grenades_words' index */
+} server_gametype_built;
+
+short server_gametype_spawn_grenades_players(void)
+{
+	return server_gametype_built.spawn_grenades == 1 ? 16 : server_gametype_built.spawn_grenades == 2 ? 0 : SHORT_MAX;
+}
+
 /* a rule over the variant and options (its engine already checked) */
 static void server_gametype_rule(
 	struct server_rule const *rule,
@@ -197,6 +209,7 @@ static void server_gametype_rule(
 	else if (!strcmp(key, "no_map_weapons")) options->no_map_weapons = (boolean)(value != 0);
 	else if (!strcmp(key, "hardcore")) options->hardcore = (boolean)(value != 0);
 	else if (!strcmp(key, "shared_vehicles")) options->shared_vehicles = (boolean)(value != 0);
+	else if (!strcmp(key, "spawn_grenades")) server_gametype_built.spawn_grenades = value;
 	else if (!strcmp(key, "light_vehicles") || !strcmp(key, "medium_vehicles") || !strcmp(key, "heavy_vehicles") ||
 		!strcmp(key, "flying_vehicles") || !strcmp(key, "turrets"))
 	{
@@ -292,6 +305,7 @@ static boolean server_gametype_rule_get(
 	GET("no_map_weapons", options->no_map_weapons != 0)
 	GET("hardcore", options->hardcore != 0)
 	GET("shared_vehicles", options->shared_vehicles != 0)
+	GET("spawn_grenades", server_gametype_built.spawn_grenades)
 	GET("team_vehicles", options->vehicle_set[0] == VARIANT_VEHICLE_SET_PC ? 1 :
 		options->vehicle_set[0] == VARIANT_VEHICLE_SET_CUSTOM ? 2 : 0)
 	GET("assault", variant->game_engine_variant.ctf.assault != 0)
@@ -387,6 +401,7 @@ boolean server_gametype_build(
 	boolean before_taken = FALSE;
 	struct universal_variant before;
 
+	csmemset(&server_gametype_built, 0, sizeof(server_gametype_built));
 	csmemset(variant, 0, sizeof(*variant));
 	csmemset(options, 0, sizeof(*options));
 	reason[0] = 0;
@@ -666,6 +681,11 @@ void server_gametype_check_entry(struct server_entry *entry)
 
 void server_gametype_builtin_values(struct server_json *json)
 {
+}
+
+short server_gametype_spawn_grenades_players(void)
+{
+	return SHORT_MAX;
 }
 
 char const *server_gametype_builtin_name(long index)

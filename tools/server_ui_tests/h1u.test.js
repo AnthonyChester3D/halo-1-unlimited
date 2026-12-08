@@ -159,6 +159,7 @@ test('the editor: lines it doesn\'t know are listed, CTF always has teams, oddba
   model = h1uGametypeModel(gametypeFields(gtSchema, 'ctf', []), gtBase, parseToml('base = "ctf"\n'), 'ctf');
   assert.ok(gtRows(model).teams.off);
   assert.strictEqual(h1uChoiceLabel('light_vehicles', '2'), '2 a team');
+  assert.strictEqual(h1uChoiceLabel('spawn_grenades', 'up_to_16'), 'Only up to 16 players');
   assert.strictEqual(h1uGametypeTitle('team_oddball'), 'Team Ball');
   assert.strictEqual(h1uGametypeTitle('elimination'), 'Elimination');
 });

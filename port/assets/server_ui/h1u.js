@@ -209,6 +209,7 @@ const H1U_GAMETYPE_SECTIONS = [
     { key: 'loadout', label: 'Starting weapons', help: 'What players spawn with: the weapon set\'s, or the two you choose below' },
     { key: 'primary_weapon', label: 'First weapon', needs: H1U_LOADOUT_NEEDED },
     { key: 'secondary_weapon', label: 'Second weapon', needs: H1U_LOADOUT_NEEDED },
+    { key: 'spawn_grenades', label: 'Spawn with grenades', help: 'The map\'s starting grenades; checked at each spawn, so a game that grows past 16 players changes from the next spawn on' },
     { key: 'infinite_grenades', label: 'Infinite grenades' },
   ] },
   { title: 'Vehicles', rows: [
@@ -268,6 +269,7 @@ const H1U_CHOICE_LABELS = {
   radar_players: { all: 'Everyone', friends: 'Teammates only', none: 'Nobody' },
   loadout: { category: 'Weapon set', custom: 'My choice' },
   weapon_set: { normal: 'Normal' },
+  spawn_grenades: { always: 'Always', up_to_16: 'Only up to 16 players', never: 'Never' },
 };
 const H1U_CATEGORY_KEYS = ['light_vehicles', 'medium_vehicles', 'heavy_vehicles', 'flying_vehicles', 'turrets'];
 const H1U_COUNT_KEYS = ['warthogs', 'ghosts', 'scorpions', 'rocket_warthogs', 'banshees', 'gun_turrets'];
