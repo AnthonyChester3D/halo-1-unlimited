@@ -1331,17 +1331,29 @@ static void server_list_menu_update(
 
 				score_limit_text->parameters.text_box.text = ui_widget_realloc(
 					score_limit_text->parameters.text_box.text,
-					8,
+					12,   /* oxbox (v1.281): 8, and room to keep three digits past an empty start (below) */
 					"c:\\halo\\SOURCE\\interface\\ui_widget_game_data_input_functions.c",
 					0x369);
 				if (score_limit_text->parameters.text_box.text)
 				{
+					/* oxbox (v1.281): room for a three-digit limit as for the player count above (a server's 100
+					showed as 10: the Linux runtime's _vsnwprintf writes its terminator inside the count) */
 					usnprintf(
 						score_limit_text->parameters.text_box.text,
-						3,
+						4,
 						L"%d",
 						server->score_limit);
 					score_limit_text->parameters.text_box.text[3] = 0;
+#if defined(HALO_XBOX_TARGET)
+					/* (its box is two digits wide and cuts a third: the box draws nothing, and
+					oxbox_games_ping_text_drawn draws the digits kept after the empty start) */
+					if (server->score_limit >= 100)
+					{
+						memmove(score_limit_text->parameters.text_box.text + 1,
+							score_limit_text->parameters.text_box.text, 4 * sizeof(wchar_t));
+						score_limit_text->parameters.text_box.text[0] = 0;
+					}
+#endif
 				}
 
 				switch (server->engine_type)
@@ -1390,7 +1402,7 @@ static void server_list_menu_update(
 					ruleset_text->parameters.text_box.string_list_index = 0x7310 + 10;   /* (hmp.h's HMP_COOP_STRING_BASE) */
 					teams_text->parameters.text_box.string_list_index = 0x7310 + 11;
 					if (score_limit_text->parameters.text_box.text)
-						score_limit_text->parameters.text_box.text[0] = 0;
+						score_limit_text->parameters.text_box.text[0] = score_limit_text->parameters.text_box.text[1] = 0;
 				}
 #endif
 #if defined(HALO_XBOX_TARGET)
@@ -1438,7 +1450,7 @@ static void server_list_menu_update(
 
 				score_limit_text->parameters.text_box.text = ui_widget_realloc(
 					score_limit_text->parameters.text_box.text,
-					8,
+					12,   /* oxbox (v1.281): 8, and room to keep three digits past an empty start (below) */
 					"c:\\halo\\SOURCE\\interface\\ui_widget_game_data_input_functions.c",
 					0x3A7);
 				if (score_limit_text->parameters.text_box.text)
@@ -4678,6 +4690,7 @@ static struct
 	long ping;
 	boolean pinged;
 	short step, value_y0, value_height, value_x;
+	short score_x0, score_y0, score_height;   /* (v1.281: the score limit's place, drawn by the word's hook) */
 	unsigned long drawn_time;
 } oxbox_games_ping;
 
@@ -4731,6 +4744,44 @@ void oxbox_games_ping_text_drawn(
 	wchar_t text[16];
 	rectangle2d drawn;
 
+	/* oxbox (v1.281): a three-digit score limit (a 32-player server's 100): its own box is two digits wide and cuts
+	the third, so the games list's update keeps its digits after an empty start (the box draws nothing) and they're drawn here, unclipped, where the box starts, in the word's
+	font ("Frags", a text box of its own, drawn after it); the word moves right by what the number is wider than
+	"88", remembered in the word box's spare byte (instances start zeroed) */
+	if (widget && oxbox_games_ping.anchor)
+	{
+		if (widget == oxbox_games_ping.anchor)
+		{
+			oxbox_games_ping.score_x0 = bounds->x0;
+			oxbox_games_ping.score_y0 = bounds->y0;
+			oxbox_games_ping.score_height = (short)(bounds->y1 - bounds->y0);
+		}
+		else if (widget == oxbox_games_ping.anchor->next)
+		{
+			wchar_t const *digits = oxbox_games_ping.anchor->parameters.text_box.text;
+			short wider = 0;
+
+			if (digits && !digits[0] && digits[1])
+			{
+				rectangle2d line, reference, cursor;
+
+				/* (as the box places text, wider) */
+				line.x0 = oxbox_games_ping.score_x0;
+				line.x1 = (short)(line.x0 + 400);
+				line.y0 = oxbox_games_ping.score_y0;
+				line.y1 = (short)(line.y0 + oxbox_games_ping.score_height);
+				rasterizer_draw_unicode_string(&line, NULL, NULL, 0, digits + 1);
+				draw_unicode_string_compute_bounds(&line, digits + 1, &drawn, &cursor);
+				draw_unicode_string_compute_bounds(&line, L"88", &reference, &cursor);
+				wider = (short)MAX(0, MIN(60, drawn.x1 - reference.x1));
+			}
+			if (wider != (short)widget->padding17)
+			{
+				widget->horizontal_offset = (short)(widget->horizontal_offset + wider - (short)widget->padding17);
+				widget->padding17 = (byte)wider;
+			}
+		}
+	}
 	if (!widget || !oxbox_games_ping.panel || !oxbox_games_ping.pinged)
 		return;
 	if (widget == oxbox_games_ping.above)
