@@ -64,7 +64,16 @@ if source.endswith('.bin'):
     while i + 48 <= len(b):
         h = struct.unpack_from('<12I', b, i)
         if h[0] != 0x4650584f or h[1] not in (1, 2):
-            print('profile.bin: no window header at byte %d' % i); break
+            # (Send logs keeps a big file's last 1 MB: the first window may be cut; on to the next header)
+            j = b.find(b'OXPF', i + 1)
+            while j >= 0 and (j + 48 > len(b) or struct.unpack_from('<I', b, j + 4)[0] not in (1, 2)):
+                j = b.find(b'OXPF', j + 1)
+            if j < 0:
+                print('profile.bin: no window header after byte %d' % i); break
+            if windows or i:
+                print('profile.bin: skipped %d bytes to the next window at byte %d' % (j - i, j))
+            i = j
+            continue
         i += 48
         run = None
         if h[1] == 2:
