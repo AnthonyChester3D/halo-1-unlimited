@@ -320,9 +320,14 @@ boolean item_resting_still(
 {
 	struct item_datum *item = item_get(item_index);
 
+	/* (v1.276: its spin itself, not only the flag: a client's copy gets the host's spin (network_objects.c) without the
+	flag, which only item_update sets (item_adjust_for_angular_velocity_change), so a weapon shot on the ground jumped to
+	the host's angles and didn't turn smoothly between them: Llama) */
 	if (!TEST_FLAG(item->object.flags, _object_at_rest_bit) ||
 		(TEST_FLAG(item->item.flags, _item_on_object_bit) && !item_rest_object_still(item->item.item_on_rest_object_index)) ||
-		TEST_FLAG(item->item.flags, _item_has_nonzero_angular_velocity_bit) || item->item.detonation_ticks > 0)
+		TEST_FLAG(item->item.flags, _item_has_nonzero_angular_velocity_bit) || item->item.detonation_ticks > 0 ||
+		item->object.angular_velocity.i != 0.f || item->object.angular_velocity.j != 0.f ||
+		item->object.angular_velocity.k != 0.f)
 	{
 		return FALSE;
 	}
