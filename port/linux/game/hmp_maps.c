@@ -1522,7 +1522,7 @@ void hmp_maps_scan(void)
 	for (i = 0; i < HMP_STOCK_LEVELS; i++) hmp_stats_seen(hmp_maps_stock_name(i));
 	for (i = 0; i < hmp_maps_globals.map_count; i++) hmp_stats_seen(MAP_KEY(i));
 	MEMORY_STEP("scan: stats");
-	hmp_log("maps: %d folder maps (%d visiting, %d in both), %d KB of names, in %d ms (folders %d ms, %d headers read)",
+	hmp_log("maps: %d folder maps (%d visiting, %d both), %d KB names, %d ms (folders %d, %d headers)",
 		hmp_maps_globals.map_count, hmp_maps_globals.scan_t, hmp_maps_globals.scan_both,
 		(hmp_maps_globals.names_capacity + 1023) / 1024, GetTickCount() - start, listed, misses);
 #if defined(HALO_XBOX_TARGET)
@@ -1538,6 +1538,12 @@ static void scan_if_needed(void)
 }
 
 long hmp_maps_count(void) { return hmp_maps_globals.map_count; }
+/* (v1.282) a map as the browser's tags file knows it: its key and its .map's last write (hmp_browse.c) */
+unsigned long hmp_maps_identity(long i)
+{
+	struct hmp_map const *m = &hmp_maps_globals.maps[i];
+	return scan_key_hash(MAP_KEY(i)) ^ m->map_time_low ^ (m->map_time_high << 7);
+}
 char const *hmp_maps_key(long i) { return i >= 0 && i < hmp_maps_globals.map_count ? MAP_KEY(i) : NULL; }
 /* (v1.233) whether map i's folder has a showcase.txt, as the scan listed it (the showcase opened each map's: 881 opens held
 the menu up 4 seconds after the intro) */
@@ -1670,6 +1676,7 @@ boolean hmp_maps_note_gametypes(char const *level_name, char const *text)
 		{
 			DeleteFileA(hmp_maps_globals.info_path);
 			result = MoveFileA(path, hmp_maps_globals.info_path) != 0;
+			hmp_browse_forget(i);                   /* (v1.282: its tags read again) */
 		}
 	}
 	LocalFree(in);

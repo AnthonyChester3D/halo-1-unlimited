@@ -1169,7 +1169,7 @@ static void share_windows(u32 now) {
     /* (a console joining the host's game: the transfers leave room in the network memory for its join) */
     if (g_cfg_auto && network_game_server_machine_joining()) {
         if (left > TOTAL_JOINING_KB) left = TOTAL_JOINING_KB;
-        if (!joining_logged) { joining_logged = 1; lg("host: a console is joining: downloads' windows down to %u KB in all for now", left); }
+        if (!joining_logged) { joining_logged = 1; lg("host: a console joining: downloads' windows %u KB for now", left); }
     } else joining_logged = 0;
     for (i = 0; i < SLOTS; i++) {
         struct slot *c = &g_sl[i];

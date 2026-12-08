@@ -681,7 +681,7 @@ static void infection_update(
 	}
 	if (infection.missing_skull)
 	{
-		platform_log("infection: no skull to give (the map has no Oddball ball), the round ends");
+		platform_log("infection: no skull (no Oddball ball): the round ends");
 		infection_finish(NONE);
 		return;
 	}
