@@ -592,6 +592,7 @@ void server_status_gametypes(
 	}
 	server_json_array_end(json);
 	server_json_object_end(json);
+	server_gametype_builtin_values(json);
 }
 
 /* ---------- the game's events (server_director.h) */

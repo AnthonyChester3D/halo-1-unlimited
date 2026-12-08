@@ -247,6 +247,96 @@ static void server_gametype_rule(
 	}
 }
 
+/* (the page's gametype editor: what a field left out of a file means) a rule's value in a built variant and options,
+the reverse of server_gametype_rule: FALSE for a key it doesn't know */
+static boolean server_gametype_rule_get(
+	char const *key,
+	struct game_variant const *variant,
+	struct game_variant_options const *options,
+	long *value)
+{
+	struct universal_variant const *universal = &variant->universal_variant;
+	static char const *const vehicles[NUMBER_OF_VARIANT_VEHICLES] =
+		{ "warthogs", "ghosts", "scorpions", "rocket_warthogs", "banshees", "gun_turrets" };
+	static char const *const categories[] = { "light_vehicles", "medium_vehicles", "heavy_vehicles", "flying_vehicles",
+		"turrets" };
+	long index;
+
+#define GET(name, expression) if (!strcmp(key, name)) { *value = (long)(expression); return TRUE; }
+	GET("score_to_win", universal->score_to_win)
+	GET("lives", universal->lives)
+	GET("respawn_time", universal->respawn_time / TICKS_PER_SECOND)
+	GET("respawn_time_growth", universal->respawn_time_growth / TICKS_PER_SECOND)
+	GET("suicide_penalty", universal->suicide_penalty / TICKS_PER_SECOND)
+	GET("health", universal->health * 100.0f + 0.5f)
+	GET("teams", universal->teams != 0)
+	GET("odd_man_out", universal->odd_man_out != 0)
+	GET("radar", TEST_FLAG(universal->flags, _game_variant_draw_object_in_motion_sensor_bit) != 0)
+	GET("friend_indicators", TEST_FLAG(universal->flags, _game_variant_allow_friendly_navpoints_bit) != 0)
+	GET("infinite_grenades", TEST_FLAG(universal->flags, _game_variant_infinite_grenades_bit) != 0)
+	GET("no_shields", TEST_FLAG(universal->flags, _game_variant_no_shields_bit) != 0)
+	GET("invisible", TEST_FLAG(universal->flags, _game_variant_always_invisible_bit) != 0)
+	GET("generic_equipment", TEST_FLAG(universal->flags, _game_variant_generic_starting_equipment_bit) != 0)
+	GET("weapon_set", universal->weapon_set)
+	GET("vehicle_set", universal->vehicle_set)
+	GET("goal_radar", universal->goal_radar)
+	GET("time_limit", options->time_limit)
+	GET("friendly_fire", options->friendly_fire)
+	GET("friendly_fire_penalty", options->friendly_fire_penalty)
+	GET("vehicle_respawn_time", options->vehicle_respawn_time)
+	GET("auto_team_balance", options->auto_team_balance != 0)
+	GET("radar_players", options->radar_players)
+	GET("loadout", options->loadout)
+	GET("primary_weapon", options->primary_weapon)
+	GET("secondary_weapon", options->secondary_weapon)
+	GET("no_map_weapons", options->no_map_weapons != 0)
+	GET("hardcore", options->hardcore != 0)
+	GET("shared_vehicles", options->shared_vehicles != 0)
+	GET("team_vehicles", options->vehicle_set[0] == VARIANT_VEHICLE_SET_PC ? 1 :
+		options->vehicle_set[0] == VARIANT_VEHICLE_SET_CUSTOM ? 2 : 0)
+	GET("assault", variant->game_engine_variant.ctf.assault != 0)
+	GET("reset_on_capture", variant->game_engine_variant.ctf.reset_on_capture != 0)
+	GET("flag_must_reset", variant->game_engine_variant.ctf.flag_must_reset != 0)
+	GET("flag_at_home_to_score", variant->game_engine_variant.ctf.flag_at_home_to_score != 0)
+	GET("single_flag_time", variant->game_engine_variant.ctf.single_flag_time / TICKS_PER_SECOND)
+	GET("no_death_bonus", variant->game_engine_variant.slayer.no_death_bonus != 0)
+	GET("no_kill_penalty", variant->game_engine_variant.slayer.no_kill_penalty != 0)
+	GET("kill_in_order", variant->game_engine_variant.slayer.kill_in_order != 0)
+	GET("moving_hill", variant->game_engine_variant.king.moving_hill != 0)
+	GET("random_start", variant->game_engine_variant.oddball.random_start != 0)
+	GET("ball_spawn_delay", variant->game_engine_variant.oddball.ball_spawn_delay != 0)
+	GET("speed_with_ball", variant->game_engine_variant.oddball.speed_with_ball)
+	GET("trait_with_ball", variant->game_engine_variant.oddball.trait_with_ball)
+	GET("trait_without_ball", variant->game_engine_variant.oddball.trait_without_ball)
+	GET("ball_type", variant->game_engine_variant.oddball.oddball_ball_type)
+	GET("ball_spawn_count", variant->game_engine_variant.oddball.ball_spawn_count)
+	GET("race_type", variant->game_engine_variant.race.race_type)
+	GET("team_scoring", variant->game_engine_variant.race.team_scoring)
+#undef GET
+	for (index = 0; index < (long)NUMBEROF(categories); index++)
+	{
+		if (!strcmp(key, categories[index]))
+		{
+			long category = key[0] == 'l' ? _vehicle_category_light : key[0] == 'm' ? _vehicle_category_medium :
+				key[0] == 'h' ? _vehicle_category_heavy : key[0] == 'f' ? _vehicle_category_flying :
+				_vehicle_category_turret;
+			long bits = options->vehicle_categories[0] | (options->vehicle_categories[1] << 8);
+
+			*value = (bits >> (3 * category)) & 7;
+			return TRUE;
+		}
+	}
+	for (index = 0; index < NUMBER_OF_VARIANT_VEHICLES; index++)
+	{
+		if (!strcmp(key, vehicles[index]))
+		{
+			*value = options->vehicle_counts[0][index];
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
 /* the rules over the variant, each of its engine: FALSE and why if one is
 another's */
 static boolean server_gametype_apply_rules(
@@ -507,6 +597,61 @@ void server_gametype_check_entry(
 	}
 }
 
+/* the page's gametype editor (/api/gametypes "builtin_values"): each built-in gametype's value of every rule of its
+engine, what a field a file leaves out plays as */
+void server_gametype_builtin_values(
+	struct server_json *json)
+{
+	char const *name;
+	long index;
+
+	server_json_object_begin(json, "builtin_values");
+	for (index = 0; (name = server_gametype_builtin_name(index)) != NULL; index++)
+	{
+		struct game_variant variant;
+		struct game_variant_options options;
+		char reason[SERVER_REASON_SIZE];
+		long engine_bit;
+		long rule;
+
+		if (!server_gametype_build(name, NULL, 0, &variant, &options, reason, sizeof(reason)))
+			continue;
+		engine_bit = variant.game_engine_index >= game_engine_ctf && variant.game_engine_index <= game_engine_race ?
+			1L << (variant.game_engine_index - game_engine_ctf) : 0;
+		server_json_object_begin(json, name);
+		for (rule = 0; rule < server_rule_definition_count(); rule++)
+		{
+			struct server_rule_definition const *definition = &server_rule_definitions[rule];
+			long value;
+
+			if (!(definition->engines & engine_bit) ||
+				!server_gametype_rule_get(definition->key, &variant, &options, &value))
+			{
+				continue;
+			}
+			if (definition->type == _server_rule_boolean)
+			{
+				server_json_boolean(json, definition->key, value != 0);
+			}
+			else if (definition->type == _server_rule_choice)
+			{
+				long count;
+
+				for (count = 0; definition->choices[count]; count++)
+					;
+				if (value >= 0 && value < count)
+					server_json_string(json, definition->key, definition->choices[value]);
+			}
+			else
+			{
+				server_json_integer(json, definition->key, value);
+			}
+		}
+		server_json_object_end(json);
+	}
+	server_json_object_end(json);
+}
+
 #else
 
 boolean server_gametype_build(char const *gametype, struct server_rule const *rules, long rule_count,
@@ -516,6 +661,10 @@ boolean server_gametype_build(char const *gametype, struct server_rule const *ru
 }
 
 void server_gametype_check_entry(struct server_entry *entry)
+{
+}
+
+void server_gametype_builtin_values(struct server_json *json)
 {
 }
 

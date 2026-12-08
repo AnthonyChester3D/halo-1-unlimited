@@ -28,4 +28,9 @@ char const *server_gametype_builtin_name(long index);
 "king", "race" */
 char const *server_gametype_engine_name(long game_engine_index);
 
+/* the page's gametype editor: /api/gametypes "builtin_values", each built-in gametype's value of every rule of its
+engine (what a field a file leaves out plays as) */
+struct server_json;
+void server_gametype_builtin_values(struct server_json *json);
+
 #endif

@@ -979,6 +979,13 @@ function startPage(root) {
     const parsed = parseToml($('gametype-text').value);
     const top = parsed.values[''];
     const disabled = !roleAtLeast(page.role, 'admin');
+    if (root.h1uServerUi && root.h1uServerUi.gametypeForm) { // (Halo 1 Unlimited: h1u.js draws the form)
+      root.h1uServerUi.gametypeForm({ ...h1uApi(!disabled), form: $('gametype-form'), text: () => $('gametype-text').value,
+        setText: (text) => { $('gametype-text').value = text; }, parseToml, setTomlValue, gametypeFields, builtinNames,
+        rerender: renderGametypeForm });
+      showTomlErrors();
+      return;
+    }
     const change = (table, key, value) => {
       $('gametype-text').value = setTomlValue($('gametype-text').value, table, key, value);
       if (key === 'base') renderGametypeForm();
@@ -1018,6 +1025,10 @@ function startPage(root) {
   listen('gametype-text', 'input', () => {
     const parsed = showTomlErrors();
     if (parsed.errors.length) return;
+    if (root.h1uServerUi && root.h1uServerUi.gametypeForm) { // (Halo 1 Unlimited: h1u.js's form, drawn again)
+      renderGametypeForm();
+      return;
+    }
     if ($('gametype-form').querySelector('[data-key="base"]').value !== parsed.values[''].base) {
       renderGametypeForm();
       return;

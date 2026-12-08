@@ -84,3 +84,81 @@ test('server.bots as the Bots panel shows it, and back', () => {
   assert.strictEqual(h1uBotsText('fill', 'x'), null);
   assert.strictEqual(h1uBotsText('max', ''), 'max');
 });
+
+// ---------- the gametype editor's model (h1u.js h1uGametypeModel)
+
+const { h1uGametypeModel, h1uChoiceLabel, h1uValueText, h1uGametypeTitle } = require('../../port/assets/server_ui/h1u.js');
+const { parseToml, gametypeFields } = require('../../port/assets/server_ui/app.js');
+
+const gtSchema = { fields: [
+  { key: 'teams', table: 'universal', engine: 'all', type: 'boolean', description: 'Teams' },
+  { key: 'score_to_win', alias: 'score', table: 'universal', engine: 'all', type: 'integer', min: 0, max: 999, description: 'Score' },
+  { key: 'no_shields', table: 'universal', engine: 'all', type: 'boolean', description: 'Players have no shields' },
+  { key: 'vehicle_set', alias: 'vehicles', table: 'universal', engine: 'all', type: 'choice',
+    choices: ['default', 'none', 'warthog', 'ghost', 'scorpion'], description: 'The vehicles on the map' },
+  { key: 'team_vehicles', table: 'options', engine: 'all', type: 'choice', choices: ['gametype', 'pc', 'custom'], description: 'x' },
+  { key: 'light_vehicles', table: 'options', engine: 'all', type: 'choice', choices: ['all', 'none', '1', '2'], description: 'x' },
+  { key: 'warthogs', table: 'options', engine: 'all', type: 'integer', min: 0, max: 4, description: 'x' },
+  { key: 'auto_team_balance', table: 'options', engine: 'all', type: 'boolean', description: 'x' },
+  { key: 'ball_type', table: 'oddball', engine: 'oddball', type: 'integer', min: 0, max: 2, description: 'x' },
+  { key: 'new_rule', table: 'options', engine: 'all', type: 'boolean', description: 'A rule this editor has no row for' },
+] };
+const gtBase = { teams: true, score_to_win: 50, no_shields: false, vehicle_set: 'warthog', team_vehicles: 'gametype',
+  light_vehicles: 'all', warthogs: 0, auto_team_balance: true, new_rule: false };
+const gtRows = (model) => Object.fromEntries(model.sections.flatMap((section) => section.rows).map((row) => [row.key, row]));
+const gtModel = (text, base = gtBase, engine = 'slayer') =>
+  h1uGametypeModel(gametypeFields(gtSchema, 'team_slayer', []), base, parseToml(text), engine);
+
+test('the editor: a file that sets nothing plays as its base, the vehicle set\'s fields on', () => {
+  const model = gtModel('base = "team_slayer"\n');
+  const rows = gtRows(model);
+  assert.strictEqual(model.changed, 0);
+  assert.deepStrictEqual(model.unknown, []);
+  assert.strictEqual(rows.vehicle_set.set, false);
+  assert.strictEqual(h1uValueText(rows.vehicle_set, rows.vehicle_set.baseValue), 'Warthogs');
+  assert.strictEqual(rows.vehicle_set.off, null);
+  assert.ok(rows.warthogs.off, 'counts greyed without custom vehicles');
+  assert.ok(!rows.ball_type, 'another engine\'s field left out');
+  assert.ok(model.sections.some((section) => section.title === 'Other' && section.rows[0].key === 'new_rule'));
+});
+
+test('the editor: Halo\'s ALL is "default", and custom vehicles grey the set and light up the counts', () => {
+  let rows = gtRows(gtModel('base = "team_slayer"\n[universal]\nvehicle_set = "default"\n'));
+  assert.strictEqual(rows.vehicle_set.set, true);
+  assert.strictEqual(h1uValueText(rows.vehicle_set, rows.vehicle_set.value), 'All');
+  rows = gtRows(gtModel('base = "team_slayer"\n[options]\nteam_vehicles = "custom"\n'));
+  assert.ok(rows.vehicle_set.off && rows.light_vehicles.off);
+  assert.strictEqual(rows.warthogs.off, null);
+  // (the server's rule: a count given without team_vehicles makes them custom)
+  rows = gtRows(gtModel('base = "team_slayer"\n[options]\nwarthogs = 2\n'));
+  assert.strictEqual(rows.team_vehicles.playing, 'custom');
+  assert.strictEqual(rows.warthogs.off, null);
+  assert.ok(rows.vehicle_set.off);
+});
+
+test('the editor: no_ switches shown the right way round, aliases read, teams-only rows greyed', () => {
+  const model = gtModel('base = "slayer"\n[universal]\nno_shields = true\nscore = 25\nteams = false\n');
+  const rows = gtRows(model);
+  assert.strictEqual(h1uValueText(rows.no_shields, rows.no_shields.value), 'Off');
+  assert.strictEqual(rows.no_shields.label, 'Shields');
+  assert.strictEqual(rows.score_to_win.value, 25);
+  assert.strictEqual(rows.score_to_win.fileKey, 'score');
+  assert.ok(rows.auto_team_balance.off);
+  assert.strictEqual(model.changed, 3);
+});
+
+test('the editor: lines it doesn\'t know are listed, CTF always has teams, oddball\'s numbers named', () => {
+  let model = gtModel('base = "team_slayer"\n[options]\nspeed = 3\n');
+  assert.deepStrictEqual(model.unknown, ['[options] speed']);
+  const fields = gametypeFields(gtSchema, 'oddball', []);
+  model = h1uGametypeModel(fields, { ...gtBase, ball_type: 2 }, parseToml('base = "oddball"\n'), 'oddball');
+  const rows = gtRows(model);
+  assert.strictEqual(rows.ball_type.kind, 'named');
+  assert.deepStrictEqual(rows.ball_type.options.map((option) => option[1]), ['Normal', 'Reverse tag', 'Juggernaut']);
+  assert.strictEqual(h1uValueText(rows.ball_type, rows.ball_type.baseValue), 'Juggernaut');
+  model = h1uGametypeModel(gametypeFields(gtSchema, 'ctf', []), gtBase, parseToml('base = "ctf"\n'), 'ctf');
+  assert.ok(gtRows(model).teams.off);
+  assert.strictEqual(h1uChoiceLabel('light_vehicles', '2'), '2 a team');
+  assert.strictEqual(h1uGametypeTitle('team_oddball'), 'Team Ball');
+  assert.strictEqual(h1uGametypeTitle('elimination'), 'Elimination');
+});
