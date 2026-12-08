@@ -105,6 +105,10 @@ symbols in this file:
 #include "shaders/shader_definitions.h"
 #include "shaders/shaders.h"
 #include "game/players.h"
+#if defined(HALO_XBOX_TARGET)
+#include "game/game_globals.h"
+#include "scenario/scenario.h"
+#endif
 #include "interface/first_person_weapons.h"
 #include "camera/director.h"
 #include "cutscene/cinematics.h"
@@ -458,6 +462,36 @@ void render_object_shadows(
 }
 
 /* ---------- private code */
+
+#if defined(HALO_XBOX_TARGET)
+/* oxbox (v1.277): the shadows a game of more than ITEM_SHADOWS_MOST_PLAYERS players goes without: weapons lying about
+(one a player holds is drawn in his own shadow), equipment (grenades, powerups) and grenades thrown. Llama's call after
+his 32-player tests: on Tryhard a frame spent ~2 ms on the weapons' shadows alone, 85% of it the level's triangles under
+them found and drawn again (lab 'draw types'), out of 19-22 ms drawing */
+#define ITEM_SHADOWS_MOST_PLAYERS 16
+static boolean object_item_shadow_dropped(
+	struct object_datum const *object)
+{
+	struct game_globals *globals;
+	short index;
+
+	if (!player_data || player_data->actual_count <= ITEM_SHADOWS_MOST_PLAYERS)
+		return FALSE;
+	if (object->object.type == _object_type_weapon || object->object.type == _object_type_equipment)
+		return TRUE;
+	if (object->object.type != _object_type_projectile || !(globals = scenario_get_game_globals()))
+		return FALSE;
+	for (index = 0; index < globals->grenades.count; index++)
+	{
+		if (TAG_BLOCK_GET_ELEMENT(&globals->grenades, index, struct game_globals_grenade)->projectile.index ==
+			object->definition_index)
+		{
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+#endif
 
 static boolean object_is_first_person_camera(
 	long object_index)
@@ -1229,6 +1263,9 @@ static void render_object(
 
 		if (!object_is_first_person_camera(data->object_index) &&
 			!TEST_FLAG(object->object.flags, _object_shadowless_bit) &&
+#if defined(HALO_XBOX_TARGET)
+			!object_item_shadow_dropped(object) &&
+#endif
 			(!TEST_FLAG(object->object.flags, _object_invisible_bit) ||
 				object->object.first_child_object_index != NONE))
 		{

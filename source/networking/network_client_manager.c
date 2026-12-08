@@ -1400,7 +1400,7 @@ boolean network_game_client_game_settings_updated(
 	}
 
 	network_event(
-		"invalid message_server_game_settings_update message received player count %d machine count %d difficulty %d",
+		"game settings update refused: %d players, %d machines, difficulty %d",
 		message_packet->player_count,
 		message_packet->machine_count,
 		message_packet->difficulty);
