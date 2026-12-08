@@ -1514,8 +1514,8 @@ static void put_resume(const char *path, const struct resume *rs) {
     if (h != INVALID_HANDLE) { WriteFile(h, rs, sizeof *rs, &put, 0); FlushFileBuffers(h); CloseHandle(h); }
 }
 
-/* a folder's info .txt: info.txt, else another .txt, never the showcase's (showcase.txt), the bots' (bots.txt) or a
-pack's order.txt (name into `path`, which holds the folder). 1 = found */
+/* a folder's info .txt: info.txt only (v1.282: another .txt had stood in, the bots' learned file among them; name
+into `path`, which holds the folder). 1 = found */
 static int txt_in(char *path) {
     char *e = path + slen(path);
     int best = 0;
@@ -1528,7 +1528,7 @@ static int txt_in(char *path) {
         char *nm = g_fd + 0x2c;
         int rank;
         if ((*(u32 *)g_fd & 0x10) || !ends_with(nm, ".txt") || slen(nm) >= 40) continue;
-        rank = !ieq(nm, "showcase.txt") || !ieq(nm, "bots.txt") || !ieq(nm, "order.txt") ? 0 : !ieq(nm, "info.txt") ? 2 : 1;
+        rank = !ieq(nm, "info.txt") ? 2 : 0;
         if (rank > best) { *e = '\\'; scpy(e + 1, nm); best = rank; }
     } while (best < 2 && FindNextFileA(h, g_fd));
     CloseHandle(h);
@@ -2126,15 +2126,14 @@ static void cl_extra(u32 now) {
     }
 }
 
-/* the download's info .txt (info.txt first, never the showcase's, the bots' or a pack's order.txt), whose first line
-is the map's name: watched for as the download starts */
+/* the download's info .txt (info.txt only: v1.282), whose first line is the map's name: watched for as the download
+starts */
 static void cl_title_start(void) {
     int k, best = 0;
     g_title_file = -1; g_title_len = 0; g_title[0] = 0; g_title_a[0] = 0;
     for (k = 1; k < (int)g_cl.r.nfiles; k++) {
         const char *n = g_cl.r.f[k].name;
-        int rank = !ends_with(n, ".txt") || !ieq(n, "showcase.txt") || !ieq(n, "bots.txt") || !ieq(n, "order.txt") ? 0 :
-            !ieq(n, "info.txt") ? 2 : 1;
+        int rank = !ieq(n, "info.txt") ? 2 : 0;
         if (rank > best) { best = rank; g_title_file = k; }
     }
 }

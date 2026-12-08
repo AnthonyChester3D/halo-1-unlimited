@@ -839,11 +839,6 @@ static void read_settings(const char *path)
 			extern int oxbox_setting_showcase_min_fps;
 			oxbox_setting_showcase_min_fps = value;
 		}
-		else if (same_text(name, "showcase_preview"))
-		{
-			extern int oxbox_setting_showcase_preview;
-			oxbox_setting_showcase_preview = value != 0;
-		}
 		else if (same_text(name, "showcase_train"))
 		{
 			extern int oxbox_setting_showcase_train;

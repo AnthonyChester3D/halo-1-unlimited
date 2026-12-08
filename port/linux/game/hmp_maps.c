@@ -491,12 +491,12 @@ static void build_list(void)
 
 /* ---------- private code: the scan */
 
-/* a .txt's claim to be a folder map's info .txt: info.txt first, then any other, but never the showcase's
-(showcase.txt) or the bots' (bots.txt) files, nor a pack's order.txt; 0 for none */
+/* a .txt's claim to be a folder map's info .txt: info.txt only (v1.282: any other .txt had stood in when there was
+none: the game's own bots_learned.txt named maps "# what bots learned"; HMP and the installer always write info.txt);
+0 for none */
 static short info_rank(char const *f)
 {
-	if (!ends_with(f, ".txt") || !ieq(f, "showcase.txt") || !ieq(f, "bots.txt") || !ieq(f, "order.txt")) return 0;
-	return !ieq(f, "info.txt") ? 2 : 1;
+	return !ieq(f, "info.txt") ? 1 : 0;
 }
 
 /* a map.link's path: one line, a .map on the hard drive's E:, F: or G: ("F:\Games\Halo NHE\maps\atlas.map"). FALSE =
@@ -1542,7 +1542,7 @@ long hmp_maps_count(void) { return hmp_maps_globals.map_count; }
 unsigned long hmp_maps_identity(long i)
 {
 	struct hmp_map const *m = &hmp_maps_globals.maps[i];
-	return scan_key_hash(MAP_KEY(i)) ^ m->map_time_low ^ (m->map_time_high << 7);
+	return scan_key_hash(MAP_KEY(i)) ^ m->map_time_low ^ (m->map_time_high << 7) ^ (m->info_file == NONE ? 0x9E3779B9ul : 0);
 }
 char const *hmp_maps_key(long i) { return i >= 0 && i < hmp_maps_globals.map_count ? MAP_KEY(i) : NULL; }
 /* (v1.233) whether map i's folder has a showcase.txt, as the scan listed it (the showcase opened each map's: 881 opens held

@@ -2,7 +2,7 @@
 HMP_BROWSE.C
 
 Halo Universal's map browser (hmp.h; Halo Universal's browse.c). The map list can be sorted eight ways; X
-changes the sort (White, with opence.ini showcase_preview = 1, plays the map's showcase), LT / RT jump between its groups, and the sort is remembered (hmp_stats.c):
+changes the sort (White plays the map's showcase), LT / RT jump between its groups, and the sort is remembered (hmp_stats.c):
 
 	Packs            Halo's order (order.txt, packs together): Halo's maps, then each pack, then your maps
 	Favorites        your favorites first, then the rest in Halo's order
@@ -883,14 +883,12 @@ boolean hmp_browse_event(struct widget_instance *list, struct event_record const
 		return TRUE;
 	}
 #if defined(OXBOX_SHOWCASE)
-	/* (White, with opence.ini showcase_preview = 1: the map's showcase, if it has one, the error sound if it hasn't.
-	Without the setting White does nothing here, silently: a player who doesn't know the setting hears no error) */
+	/* (White: the map's showcase, if it has one, the error sound if it hasn't; v1.282: always, no setting) */
 	if (button == 5)
 	{
-		extern int oxbox_setting_showcase_preview;
 		boolean showcase_preview_request(char const *key);
 
-		if (press && oxbox_setting_showcase_preview)
+		if (press)
 			ui_play_audio_feedback_sound(showcase_preview_request(entry) ? 1 : 4);
 		return TRUE;
 	}
