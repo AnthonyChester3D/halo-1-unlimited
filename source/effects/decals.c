@@ -1619,6 +1619,7 @@ void decals_reconnect_to_structure_bsp(
 #if defined(HALO_XBOX_TARGET)
 #define DECAL_BIG_GAME_SECONDS 10.0f
 #define DECAL_BIG_GAME_FADE 3.0f
+#define DECAL_BIG_GAME_BLOOD 60.0f   /* (v1.286: Llama's pick) */
 boolean decal_from_explosion;   /* (effects.c: the decal an explosion's effect makes) */
 boolean particle_big_game(void);   /* (particles.c: more than 16 players) */
 #endif
@@ -2231,21 +2232,24 @@ void decal_new_from_collision(
 								definition->decay_time_lower_bound,
 								definition->decay_time_upper_bound);
 #if defined(HALO_XBOX_TARGET)
-							/* oxbox (v1.285): in a game of more than 16 players bullet holes last
+							/* oxbox (v1.286): in a game of more than 16 players bullet holes last
 							DECAL_BIG_GAME_SECONDS (the last DECAL_BIG_GAME_FADE fading), not 180-300 s: a 24-player
 							Blood Gulch had ~1,700 decals after two minutes, 1,200 of them bullet holes, about 1 ms
-							a frame to draw at 32 players. Blood (its tag's name says so) and explosions' scorch marks
-							(decal_from_explosion: effects.c) keep theirs: the battle's ground stays marked (Llama);
-							the map's own (permanent) too. (v1.284 cut blood to 30 s as well) */
-							if (!permanent && !decal_from_explosion && particle_big_game() &&
-								(decal->lifetime <= 0.0f || decal->lifetime > DECAL_BIG_GAME_SECONDS))
+							a frame to draw at 32 players. Blood (its tag's name says so) lasts DECAL_BIG_GAME_BLOOD
+							(its own fade kept: stock 20 s): blood was most of the decals' quads at 180 s (v1.285:
+							~1,900 of ~2,500), and Llama wants the battle's ground marked for a while. Explosions'
+							scorch marks (decal_from_explosion: effects.c: few) and the map's own (permanent) keep
+							theirs. (v1.284: everything 30 s) */
+							if (!permanent && !decal_from_explosion && particle_big_game())
 							{
 								char const *name = tag_get_name(decal_definition_index);
+								boolean blood = name && stristr(name, "blood");
+								real most = blood ? DECAL_BIG_GAME_BLOOD : DECAL_BIG_GAME_SECONDS;
 
-								if (!name || !stristr(name, "blood"))
+								if (decal->lifetime <= 0.0f || decal->lifetime > most)
 								{
-									decal->lifetime = DECAL_BIG_GAME_SECONDS;
-									if (decal->decay_time > DECAL_BIG_GAME_FADE)
+									decal->lifetime = most;
+									if (!blood && decal->decay_time > DECAL_BIG_GAME_FADE)
 										decal->decay_time = DECAL_BIG_GAME_FADE;
 								}
 							}
