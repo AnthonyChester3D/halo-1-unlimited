@@ -972,15 +972,14 @@ boolean cache_file_open(
 		sizeof(struct cache_file_header));
 #if defined(HALO_XBOX_TARGET)
 	/* oxbox: the open map's identity for a 128 MB console's RAM cache: its whole header (name, checksum, length, the
-	shared files' reference with its tag data's CRC), and the FTP server's changes since boot */
+	shared files' reference with its tag data's CRC) */
 	{
-		extern long oxbox_ftp_writes;
 		unsigned char const *bytes = (unsigned char const *)header;
 		unsigned long hash = 2166136261u, k;
 
 		for (k = 0; k < sizeof(struct cache_file_header); k++)
 			hash = (hash ^ bytes[k]) * 16777619u;
-		open_map_identity = (hash ^ ((unsigned long)oxbox_ftp_writes << 16) ^ cache_ram_forgets) | 1;
+		open_map_identity = (hash ^ cache_ram_forgets) | 1;
 	}
 #endif
 

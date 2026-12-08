@@ -4,12 +4,12 @@ INCLUDE ovl.ld   /* OpenCE .bss over the retail game's unused code and globals (
 SECTIONS {
   . = 0x3B9000;
   __oxbox_image_start = .;
-  .text : { *(.text.oxbox_entry) *(EXCLUDE_FILE(*oxbox_perf.o *oxbox_ftp.o *oxbox_update.o *mbedtls/library/*.o *oxbox_menus.o *oxbox_ram.o *oxbox_shot.o *third_party/zlib/deflate.o *third_party/zlib/trees.o) .text .text.*) }
-  .rodata : { *(EXCLUDE_FILE(*oxbox_perf.o *oxbox_ftp.o *oxbox_update.o *mbedtls/library/*.o *oxbox_menus.o *oxbox_ram.o *oxbox_shot.o *third_party/zlib/deflate.o *third_party/zlib/trees.o) .rodata .rodata.*) }
-  .data : { *(EXCLUDE_FILE(*oxbox_perf.o *oxbox_ftp.o *oxbox_update.o *mbedtls/library/*.o *oxbox_menus.o *oxbox_ram.o *oxbox_shot.o *third_party/zlib/deflate.o *third_party/zlib/trees.o) .data .data.*) }
+  .text : { *(.text.oxbox_entry) *(EXCLUDE_FILE(*oxbox_perf.o *oxbox_update.o *mbedtls/library/*.o *oxbox_menus.o *oxbox_ram.o *oxbox_shot.o *third_party/zlib/deflate.o *third_party/zlib/trees.o) .text .text.*) }
+  .rodata : { *(EXCLUDE_FILE(*oxbox_perf.o *oxbox_update.o *mbedtls/library/*.o *oxbox_menus.o *oxbox_ram.o *oxbox_shot.o *third_party/zlib/deflate.o *third_party/zlib/trees.o) .rodata .rodata.*) }
+  .data : { *(EXCLUDE_FILE(*oxbox_perf.o *oxbox_update.o *mbedtls/library/*.o *oxbox_menus.o *oxbox_ram.o *oxbox_shot.o *third_party/zlib/deflate.o *third_party/zlib/trees.o) .data .data.*) }
   .init_array : { __oxbox_init_start = .; KEEP(*(.init_array*)) __oxbox_init_end = .; }
   __oxbox_image_end = .;
-  .bss (NOLOAD) : { __oxbox_bss_start = .; *(EXCLUDE_FILE(*oxbox_perf.o *oxbox_ftp.o *oxbox_update.o *mbedtls/library/*.o *oxbox_menus.o *oxbox_ram.o *oxbox_shot.o *third_party/zlib/deflate.o *third_party/zlib/trees.o) .bss .bss.* COMMON)
+  .bss (NOLOAD) : { __oxbox_bss_start = .; *(EXCLUDE_FILE(*oxbox_perf.o *oxbox_update.o *mbedtls/library/*.o *oxbox_menus.o *oxbox_ram.o *oxbox_shot.o *third_party/zlib/deflate.o *third_party/zlib/trees.o) .bss .bss.* COMMON)
                     __oxbox_bss_end = .; }
   /* the developers' perf log (port/oxbox/oxbox_perf.c), code, data and buffers, in its own XBE section (OXPERF, tools/mkxbe.py)
      after the image: not loaded at boot, only when opence.ini says perf_log = 1 or perf_sweep = 1 (oxbox_sdk.c
@@ -20,13 +20,6 @@ SECTIONS {
   __oxperf_load_end = .;
   .oxperf.bss (NOLOAD) : { *oxbox_perf.o(.bss .bss.* COMMON) }
   __oxperf_end = .;
-  /* the developers' FTP server (port/oxbox/net/oxbox_ftp.c), likewise: OXFTP, loaded only with ftp = 1 (oxbox_sdk.c) */
-  . = ALIGN(0x1000);
-  __oxftp_start = .;
-  .oxftp : { *oxbox_ftp.o(.text .text.* .rodata .rodata.* .data .data.*) }
-  __oxftp_load_end = .;
-  .oxftp.bss (NOLOAD) : { *oxbox_ftp.o(.bss .bss.* COMMON) }
-  __oxftp_end = .;
   /* the update check (port/oxbox/net/oxbox_update.c) and Mbed TLS under it, likewise: OXUPD, loaded for the check and
      unloaded after it (oxbox_sdk.c oxbox_update_frame) */
   . = ALIGN(0x1000);

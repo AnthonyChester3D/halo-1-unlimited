@@ -3941,9 +3941,6 @@ boolean object_force_inside_bsp(
 	return result;
 }
 
-#if defined(HALO_XBOX_TARGET)
-extern int oxbox_setting_resting_objects;   /* (port/oxbox/oxbox_entry.c, v1.200: object_connect_lights, objects_update) */
-#endif
 #if defined(OXBOX_TYPE_STEPS)
 /* lab: each object type's update by step (object_update's), its own time (children's in theirs), logged every 300 ticks
 by objects_update; and how many had their lights connected, were at rest, animated or kept their node matrices */
@@ -5082,19 +5079,16 @@ void objects_update(
 		(network_distributed.c) */
 		unsigned long network_distributed_far_players_skipped(void);
 
-		extern int oxbox_setting_resting_corpses;   /* (port/oxbox/oxbox_entry.c) */
-		extern int oxbox_setting_resting_weapons;
-
 		far_players_skipped = network_distributed_far_players_skipped();
 		/* oxbox (v1.195): corpses at rest, below; (v1.236) the campaign's too, co-op's too. A body that plays dead
 		(feign_death_timer), gets back up (unit_port_resurrect) or burns (unit_start_flaming_to_death) changes what
 		unit_corpse_still reads, so it's updated again the tick it does. v1.195-235 left the campaign out: Bungie's
 		b30 had few bodies, but a custom level's big fight left ~100 (Operation 4C12 on the console: 11-17 ms a tick) */
-		resting_corpses = oxbox_setting_resting_corpses;
+		resting_corpses = TRUE;   /* (v1.283: always: opence.ini's resting_corpses/weapons/objects gone) */
 		/* (v1.196: idle weapons lying still, below; (v1.236) the campaign's too: each dead actor drops one) */
-		resting_weapons = oxbox_setting_resting_weapons;
+		resting_weapons = TRUE;
 		/* (v1.200: parked vehicles, equipment lying still, still scenery, below; the campaign's too) */
-		resting_objects = oxbox_setting_resting_objects;
+		resting_objects = TRUE;
 #if defined(OXBOX_REST_CHECK)
 		resting_objects = FALSE;   /* (lab: they're updated and compared instead: rest_check_update) */
 #endif
@@ -5521,7 +5515,7 @@ static void object_connect_lights(
 				/* oxbox (v1.200): an off light stays in the map where it was (object_lights.c light_attached_off) */
 				boolean light_attached_off(long light_index);
 
-				if (disconnect && reconnect && oxbox_setting_resting_objects &&
+				if (disconnect && reconnect &&
 					light_attached_off(object->object.attachment_indices[i]))
 				{
 #if defined(OXBOX_TYPE_STEPS)

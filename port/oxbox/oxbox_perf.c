@@ -2588,11 +2588,9 @@ perfect are measured again, the slowest first (sweep_next) */
 #define SWEEP_VERSION 12   /* (v1.225 9: vehicles' mass points tested among their neighbours; v1.227 10: 15 bots first; v1.236 11: campaign bodies and dropped weapons at rest skipped; v1.237 12: the level's passes cut into chunks once a frame, light searches' bounds) */
 #define SWEEP_PRIORITY "sweep_priority.txt"     /* (perf\: maps measured first, a key a line) */
 
-/* v1.201: perf_sweep_lod = 1 with perf_sweep_pass N: the pass's maps (perf\sweep_list_p<N>.txt) measured with widescreen
-models' level of detail size (opence.ini lod_widescreen, render_objects.c) at each of these, one after the other, round r
-in perf\sweep_p<N+r>.csv (its first line says the view), all in one boot; perf_sweep_report.py --compare sets two side by
-side */
-static long const sweep_lod_values[] = { 50, 75, 100 };
+/* (v1.201-282 had level-of-detail rounds (perf_sweep_lod) and scaled passes (opence.ini res_scale): both gone in v1.283,
+widescreen models' detail is fixed at half their size (render_objects.c); a table's header still says res_scale 100,
+lod_widescreen 50 for the report) */
 
 struct sweep_done
 {
@@ -2651,7 +2649,6 @@ static struct
 	double low_seconds, under10_seconds, longest_low;
 	char status[12];
 	char const *problem;                        /* (a bad_map row's reason: the map browser's) */
-	boolean scaling;                            /* (perf_sweep_scaling: runs 4 and 5 for the slow maps) */
 	unsigned char needed_base, slow_run;        /* (the map's normal runs; the run the scaling runs repeat) */
 	long base_scale;                            /* (opence.ini's res_scale, put back after a scaling run) */
 	boolean halted;                             /* (stopped by a press, or every map done: errors shown again) */
@@ -2661,9 +2658,6 @@ static struct
 	long scale;                                 /* (opence.ini res_scale, 1-99: a scaled pass; 0 the normal one) */
 	long pass;                                  /* (opence.ini perf_sweep_pass, 1-99: a pass of its own; 0 the normal one) */
 	boolean ffa;                                /* (opence.ini perf_sweep_ffa: a pass of its own plays free-for-all Slayer) */
-	long lod_rounds;                            /* (v1.201 perf_sweep_lod: the pass played again at each SWEEP_LOD_VALUES) */
-	long base_pass;                             /* (... the first round's pass; each round the next number) */
-	long base_lod;                              /* (... opence.ini's lod_widescreen, put back after) */
 	char results[24], marker[24];               /* (its files in perf\: sweep.csv, sweep_now.txt; sweep_r70.csv...) */
 	long runs_this_boot;                        /* (rows written since this boot: the sweep complete box's text) */
 	/* v1.199, the master table (perf\sweep.csv, no pass): which maps come next (sweep_next) */
@@ -3060,12 +3054,10 @@ static void sweep_append(
 	{
 		char head[160];
 		extern int oxbox_widescreen(void);
-		extern int oxbox_setting_lod_widescreen;
 
 		/* (v1.201: and the view the table's rows were measured in) */
-		_snprintf(head, sizeof(head), "# Halo 1 Unlimited perf sweep v1 (port/oxbox/oxbox_perf.c), res_scale %ld, "
-			"widescreen %d, lod_widescreen %d\r\n", sweep.scale ? sweep.scale : 100L, oxbox_widescreen() ? 1 : 0,
-			oxbox_setting_lod_widescreen);
+		_snprintf(head, sizeof(head), "# Halo 1 Unlimited perf sweep v1 (port/oxbox/oxbox_perf.c), res_scale 100, "
+			"widescreen %d, lod_widescreen 50\r\n", oxbox_widescreen() ? 1 : 0);
 		head[sizeof(head) - 1] = 0;
 		WriteFile(file, head, (unsigned long)strlen(head), &put, NULL);
 		WriteFile(file, sweep_fields, sizeof(sweep_fields) - 1, &put, NULL);
@@ -3524,13 +3516,11 @@ static short sweep_run_bots(
 	return run == 0 ? 4 : run == 1 ? 8 : sweep.full_bots;
 }
 
-/* the scale this run draws at (a scaling run's; else opence.ini's) */
+/* (v1.283: no scaled drawing any more: runs 4 and 5 are never made) */
 static void sweep_set_scale(
 	long run)
 {
-	extern int oxbox_setting_res_scale;
-
-	oxbox_setting_res_scale = run == 4 ? SWEEP_SCALE_85 : run == 5 ? SWEEP_SCALE_70 : (int)sweep.base_scale;
+	(void)run;
 }
 
 /* back at the main menu between runs: the watchdog on till the next run starts (SWEEP_MENU_SECONDS), unless a press
@@ -4380,33 +4370,13 @@ static void sweep_initialize(
 		sweep.drive = 'T';
 		CreateDirectoryA("T:\\perf", NULL);
 	}
-	/* (a scaled pass, opence.ini res_scale: its own rows, and only perf\sweep_list.txt's maps when there's one) */
+	/* (a pass of its own, perf_sweep_pass: its own rows, and only its list's maps when there's one) */
 	{
-		extern int oxbox_setting_res_scale;
-
-		sweep.scale = oxbox_setting_res_scale >= 1 && oxbox_setting_res_scale < 100 ? oxbox_setting_res_scale : 0;
-		sweep.base_scale = oxbox_setting_res_scale;
-		if (sweep.scale)
-		{
-			_snprintf(sweep.results, sizeof(sweep.results), "sweep_r%ld.csv", sweep.scale);
-			_snprintf(sweep.marker, sizeof(sweep.marker), "sweep_now_r%ld.txt", sweep.scale);
-		}
-		else if (sweep.pass)
+		sweep.scale = sweep.base_scale = 0;
+		if (sweep.pass)
 		{
 			_snprintf(sweep.results, sizeof(sweep.results), "sweep_p%ld.csv", sweep.pass);
 			_snprintf(sweep.marker, sizeof(sweep.marker), "sweep_now_p%ld.txt", sweep.pass);
-			/* (v1.201: a level-of-detail round, its value set for the whole round) */
-			if (sweep.lod_rounds)
-			{
-				extern int oxbox_setting_lod_widescreen;
-
-				if (!sweep.base_pass)
-				{
-					sweep.base_pass = sweep.pass;
-					sweep.base_lod = oxbox_setting_lod_widescreen;
-				}
-				oxbox_setting_lod_widescreen = (int)sweep_lod_values[sweep.pass - sweep.base_pass];
-			}
 		}
 		else
 		{
@@ -4420,7 +4390,7 @@ static void sweep_initialize(
 	{
 		char name[24];
 
-		_snprintf(name, sizeof(name), "sweep_list_p%ld.txt", sweep.base_pass ? sweep.base_pass : sweep.pass);
+		_snprintf(name, sizeof(name), "sweep_list_p%ld.txt", sweep.pass);
 		name[sizeof(name) - 1] = 0;
 		sweep_path(path, sizeof(path), name);
 		if (GetFileAttributesA(path) != (DWORD)-1)
@@ -4460,11 +4430,8 @@ static void sweep_initialize(
 		sweep.scale || sweep.pass ? "'s maps, when it's there)" : "");
 	{
 		extern int oxbox_widescreen(void);
-		extern int oxbox_setting_lod_widescreen;
 
-		platform_log("perf sweep: the view: %s; widescreen models' detail chosen at %d%% of their size%s",
-			oxbox_widescreen() ? "widescreen" : "4:3", oxbox_setting_lod_widescreen,
-			sweep.lod_rounds ? " (perf_sweep_lod: this round's)" : "");
+		platform_log("perf sweep: the view: %s", oxbox_widescreen() ? "widescreen" : "4:3");
 	}
 	/* (a run the last boot started and never wrote: the Xbox crashed or hung in it) */
 	sweep_path(path, sizeof(path), sweep.marker);
@@ -4749,23 +4716,6 @@ static long sweep_next(
 			sweep.key, sweep.name, sweep.solo ? "campaign" : "multiplayer", run, (int)sweep.bots,
 			run == 4 ? ", drawn at 85% (its slowest run was under 29 fps)" : run == 5 ? ", drawn at 70% (still under 29 at 85%)" : "");
 		return sweep.solo ? _oxbox_sweep_solo : _oxbox_sweep_multiplayer;
-	}
-	/* (v1.201: the next level-of-detail round, its own table: sweep_initialize again on the next pass number) */
-	if (sweep.base_pass && sweep.pass - sweep.base_pass + 1 < (long)NUMBEROF(sweep_lod_values))
-	{
-		platform_log("perf sweep: level-of-detail round %ld (%ld%%) is done (%c:\\perf\\%s); the next: %ld%%",
-			sweep.pass - sweep.base_pass + 1, sweep_lod_values[sweep.pass - sweep.base_pass], sweep.drive, sweep.results,
-			sweep_lod_values[sweep.pass - sweep.base_pass + 1]);
-		sweep.pass++;
-		sweep.initialized = FALSE;
-		sweep.done_count = 0;
-		return sweep_next(key, size, bots);
-	}
-	if (sweep.base_pass)
-	{
-		extern int oxbox_setting_lod_widescreen;
-
-		oxbox_setting_lod_widescreen = (int)sweep.base_lod;
 	}
 	sweep_watch_off();
 	sweep.halted = TRUE;
@@ -6045,14 +5995,10 @@ static void read_settings(
 			sweep.on = value != 0;
 		else if (!strcmp(name, "perf_sweep_detail"))
 			sweep.detail = value != 0;
-		else if (!strcmp(name, "perf_sweep_scaling"))
-			sweep.scaling = value != 0;
 		else if (!strcmp(name, "perf_sweep_pass"))
 			sweep.pass = value >= 1 && value <= 99 ? value : 0;
 		else if (!strcmp(name, "perf_sweep_ffa"))
 			sweep.ffa = value != 0;
-		else if (!strcmp(name, "perf_sweep_lod"))
-			sweep.lod_rounds = value != 0;
 		else if (!strcmp(name, "perf_sweep_redo"))
 			sweep.redo_all = value != 0;
 		else if (!strcmp(name, "perf_sweep_seconds") && value >= 10)
@@ -6078,7 +6024,6 @@ struct oxbox_perf_hooks *oxbox_perf_start(
 	perf.cycle_frequency = 733333333.0;
 	memset(&sweep, 0, sizeof(sweep));
 	sweep.seconds = 60;
-	sweep.scaling = TRUE;
 	read_settings("D:\\opence.ini");
 	read_settings("T:\\opence.ini");
 	QueryPerformanceFrequency(&frequency);

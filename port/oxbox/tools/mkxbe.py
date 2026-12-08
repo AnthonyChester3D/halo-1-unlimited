@@ -132,30 +132,15 @@ if perf_end > perf_start:
     add_section(d, 'OXPERF', 5, perf_start, perf_end - perf_start, perf_raw, len(perf))
     struct.pack_into('<I', d, 0x10c, perf_start + perf_size - base)   # size of image
     nsec += 1
-# the developers' FTP server (port/oxbox/net/oxbox_ftp.c: link.ld's .oxftp and .oxftp.bss), likewise its own section,
-# OXFTP, right after OXPERF, loaded only when opence.ini says ftp = 1 (oxbox_sdk.c oxbox_ftp_frame)
-ftp_start, ftp_load_end, ftp_end = sym['__oxftp_start'], sym['__oxftp_load_end'], sym['__oxftp_end']
-ftp_size = 0
-if ftp_end > ftp_start:
-    subprocess.run(['llvm-objcopy', '-O', 'binary', '--only-section=.oxftp', elf, os.path.join(os.path.dirname(elf), 'oxbox_ftp.bin')], check=True)
-    ftpb = open(os.path.join(os.path.dirname(elf), 'oxbox_ftp.bin'), 'rb').read()
-    assert len(ftpb) == ftp_load_end - ftp_start, (hex(len(ftpb)), hex(ftp_load_end - ftp_start))
-    assert perf_size and ftp_start == perf_start + perf_size and not ftp_start & 0xFFF, (hex(ftp_start), hex(perf_start + perf_size))
-    ftp_raw = len(d)
-    d += ftpb + bytes((-len(ftpb)) % 0x1000)
-    ftp_size = ((ftp_end + 0xFFF) & ~0xFFF) - ftp_start
-    add_section(d, 'OXFTP', 5, ftp_start, ftp_end - ftp_start, ftp_raw, len(ftpb))
-    struct.pack_into('<I', d, 0x10c, ftp_start + ftp_size - base)   # size of image
-    nsec += 1
 # the update check (port/oxbox/net/oxbox_update.c and Mbed TLS: link.ld's .oxupd and .oxupd.bss), likewise its own
-# section, OXUPD, right after OXFTP, loaded for the check and unloaded after it (oxbox_sdk.c oxbox_update_frame)
+# section, OXUPD, right after OXPERF (v1.283: the FTP server's OXFTP between them is gone), loaded for the check and unloaded after it (oxbox_sdk.c oxbox_update_frame)
 upd_start, upd_load_end, upd_end = sym['__oxupd_start'], sym['__oxupd_load_end'], sym['__oxupd_end']
 upd_size = 0
 if upd_end > upd_start:
     subprocess.run(['llvm-objcopy', '-O', 'binary', '--only-section=.oxupd', elf, os.path.join(os.path.dirname(elf), 'oxbox_update.bin')], check=True)
     updb = open(os.path.join(os.path.dirname(elf), 'oxbox_update.bin'), 'rb').read()
     assert len(updb) == upd_load_end - upd_start, (hex(len(updb)), hex(upd_load_end - upd_start))
-    assert ftp_size and upd_start == ftp_start + ftp_size and not upd_start & 0xFFF, (hex(upd_start), hex(ftp_start + ftp_size))
+    assert perf_size and upd_start == perf_start + perf_size and not upd_start & 0xFFF, (hex(upd_start), hex(perf_start + perf_size))
     upd_raw = len(d)
     d += updb + bytes((-len(updb)) % 0x1000)
     upd_size = ((upd_end + 0xFFF) & ~0xFFF) - upd_start

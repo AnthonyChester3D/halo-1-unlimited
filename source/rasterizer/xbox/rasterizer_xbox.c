@@ -787,9 +787,6 @@ static struct rasterizer_xbox_d3d_globals rasterizer_xbox_d3d_globals = { 0 };
 #define global_d3d_surface_render_primary_copy rasterizer_xbox_d3d_globals.global_d3d_surface_render_primary_copy
 
 D3DDevice *global_d3d_device = NULL;
-#if defined(HALO_XBOX_TARGET)
-int oxbox_setting_push_buffer_kb;
-#endif
 
 /* the shared 256-entry palette; January's own
  * IDirect3DDevice8_CreatePalette(global_d3d_device, D3DPALETTE_256,
@@ -1624,18 +1621,6 @@ void rasterizer_set_target(
 			global_window_parameters.camera.viewport_bounds.x0;
 		viewport.Height = global_window_parameters.camera.viewport_bounds.y1 -
 			global_window_parameters.camera.viewport_bounds.y0;
-		/* oxbox: the resolution scaling test: the 3D view into res_scale percent of the window, its top left
-		(rasterizer_xbox_screen_effect.c stretches it after) */
-		{
-			extern int oxbox_setting_res_scale;
-			extern boolean oxbox_res_scale_drawing;
-
-			if (oxbox_res_scale_drawing)
-			{
-				viewport.Width = viewport.Width * (unsigned long)oxbox_setting_res_scale / 100;
-				viewport.Height = viewport.Height * (unsigned long)oxbox_setting_res_scale / 100;
-			}
-		}
 	}
 	else
 	{
@@ -2939,19 +2924,6 @@ boolean _rasterizer_initialize(
 {
 	boolean success;
 
-#if defined(HALO_XBOX_TARGET)
-	/* oxbox (v1.158): opence.ini push_buffer_kb (128 to 1024, whole 32 KB kick-offs), a test of what a smaller
-	Direct3D push buffer than Halo's 512 KB costs in frame rate: each KB less is a KB more free memory */
-	{
-		extern int oxbox_setting_push_buffer_kb;
-
-		if (oxbox_setting_push_buffer_kb >= 128 && oxbox_setting_push_buffer_kb <= 1024)
-		{
-			rasterizer_globals.push_buffer_size = (short)(oxbox_setting_push_buffer_kb & ~31);
-			error(_error_silent, "push buffer: %d KB (opence.ini push_buffer_kb)", rasterizer_globals.push_buffer_size);
-		}
-	}
-#endif
 	if (rasterizer_globals.push_buffer_size == 0)
 		rasterizer_globals.push_buffer_size = RASTERIZER_DEFAULT_PUSH_BUFFER_SIZE;
 	if (rasterizer_globals.kick_off_size == 0)

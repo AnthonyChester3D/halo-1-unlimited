@@ -4963,7 +4963,6 @@ static unsigned long far_lab[5];
 unsigned long network_distributed_far_players_skipped(
 	void)
 {
-	extern int oxbox_setting_far_players;   /* (port/oxbox/oxbox_entry.c) */
 	struct structure_bsp *structure_bsp;
 	short cluster_count;
 	real_point3d viewers[MAXIMUM_LOCAL_PLAYERS];
@@ -4977,7 +4976,7 @@ unsigned long network_distributed_far_players_skipped(
 	short player_index;
 	long now;
 
-	if (!oxbox_setting_far_players || game_connection() != _game_connection_network_client)
+	if (game_connection() != _game_connection_network_client)
 		return 0;
 	structure_bsp = global_structure_bsp_get();
 	cluster_count = structure_bsp ? (short)structure_bsp->clusters.count : 0;
