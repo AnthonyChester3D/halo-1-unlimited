@@ -1784,6 +1784,13 @@ static void effect_generate_part(
 				part_definition->radius_modifier_lower_bound,
 				part_definition->radius_modifier_upper_bound);
 
+#if defined(HALO_XBOX_TARGET)
+			{
+				extern boolean decal_from_explosion;   /* (decals.c, v1.284: an explosion's scorch keeps its life) */
+
+				decal_from_explosion = (boolean)effect->explosion;
+			}
+#endif
 			decal_new(
 				part_definition->reference.index,
 				world_point,
@@ -1792,6 +1799,13 @@ static void effect_generate_part(
 				FALSE,
 				NONE,
 				NULL);
+#if defined(HALO_XBOX_TARGET)
+			{
+				extern boolean decal_from_explosion;
+
+				decal_from_explosion = FALSE;
+			}
+#endif
 			break;
 		}
 
