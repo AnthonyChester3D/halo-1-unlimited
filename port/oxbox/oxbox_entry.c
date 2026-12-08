@@ -532,13 +532,8 @@ int oxbox_setting_audio_effects = 1;
 int oxbox_setting_bot_log = 0;
 int oxbox_setting_perf_log = 0;   /* (read by oxbox_perf.c too, v1.218) */
 int oxbox_setting_perf_sweep = 0;   /* (the perf sweep: oxbox_perf.c, played by showcase.c) */
-int oxbox_setting_far_players = 1;   /* (v1.195: a network client's far players: network_distributed.c) */
-int oxbox_setting_resting_corpses = 1;   /* (v1.195: corpses at rest left alone: objects.c objects_update) */
-int oxbox_setting_resting_weapons = 1;   /* (v1.196: idle weapons lying still left alone: objects.c objects_update) */
 int oxbox_setting_show_campaign_parts;   /* (v1.250: a split level's later parts in the level lists, hmp_maps.c) */
-int oxbox_setting_resting_objects = 1;   /* (v1.200: parked vehicles, still equipment and scenery: objects.c objects_update) */
 int oxbox_setting_ram_cache = 1;         /* (a 128 MB console's RAM cache: oxbox_ram.c; 0 = off) */
-int oxbox_setting_lod_widescreen = 50;   /* (v1.201: widescreen models' level of detail size, percent: render_objects.c) */
 extern unsigned char display_framerate;   /* (main.c's, a boolean) */
 
 /* a whole file written beside the logs (the XBE's folder, else T:); FALSE when neither could be written */
@@ -640,58 +635,6 @@ static void read_settings(const char *path)
 			continue;
 		while (*p == ' ' || *p == '\t')
 			p++;
-		/* (the FTP server's password: text, as typed, up to 32 characters; oxbox_sdk.c) */
-		if (same_text(name, "ftp_password"))
-		{
-			extern char oxbox_setting_ftp_password[33];
-			int length = 0;
-
-			while (p[length] && p[length] != '\r' && length < 32)
-				length++;
-			while (length && (p[length - 1] == ' ' || p[length - 1] == '\t'))
-				length--;
-			memcpy(oxbox_setting_ftp_password, p, (size_t)length);
-			oxbox_setting_ftp_password[length] = 0;
-			platform_log("settings: ftp_password from %s", path);
-			continue;
-		}
-#if defined(OXBOX_NET_TEST)
-		/* (the online test's addresses: a.b.c.d, oxbox_nettest.c) */
-		if (same_text(name, "net_test_host") || same_text(name, "net_test_dns") || same_text(name, "net_test_static"))
-		{
-			extern unsigned long oxbox_net_test_host, oxbox_net_test_dns, oxbox_net_test_static;
-			unsigned long address = 0, part = 0;
-			int parts = 0, part_digits = 0;
-
-			for (;; p++)
-			{
-				if (*p >= '0' && *p <= '9' && part_digits < 3)
-				{
-					part = part * 10 + (unsigned long)(*p - '0');
-					part_digits++;
-					continue;
-				}
-				if (!part_digits || part > 255)
-					break;
-				address |= part << (8 * parts++);
-				part = 0;
-				part_digits = 0;
-				if (*p != '.' || parts == 4)
-					break;
-			}
-			if (parts == 4)
-			{
-				if (same_text(name, "net_test_host"))
-					oxbox_net_test_host = address;
-				else if (same_text(name, "net_test_static"))
-					oxbox_net_test_static = address;
-				else
-					oxbox_net_test_dns = address;
-				platform_log("settings: %s from %s", name, path);
-			}
-			continue;
-		}
-#endif
 #if defined(OXBOX_NET_P2P) && defined(OXBOX_COOP_TEST)
 		/* (the co-op test build: "debug.<name> = <value>" lines set the PC's config.toml debug settings, e.g.
 		port/linux/game/network_test.c's debug.network_test = host:levels\b30\b30:coop) */
@@ -757,41 +700,16 @@ static void read_settings(const char *path)
 			oxbox_setting_audio_effects = value != 0;
 		else if (same_text(name, "fps_counter"))
 			display_framerate = value != 0;
-		else if (same_text(name, "push_buffer_kb"))
-		{
-			extern int oxbox_setting_push_buffer_kb;   /* (rasterizer_xbox.c's _rasterizer_initialize) */
-			oxbox_setting_push_buffer_kb = value;
-		}
-		else if (same_text(name, "level_triangles"))
-		{
-			extern int oxbox_setting_level_triangles;   /* (views over 16,384 level triangles: structure_render.c) */
-			oxbox_setting_level_triangles = value <= 2 ? value : 1;
-		}
-		else if (same_text(name, "res_scale"))
-		{
-			extern int oxbox_setting_res_scale;   /* (the resolution scaling test: rasterizer_xbox_screen_effect.c) */
-			oxbox_setting_res_scale = value;
-		}
 		else if (same_text(name, "bot_log"))
 			oxbox_setting_bot_log = value != 0;
 		else if (same_text(name, "perf_log"))
 			oxbox_setting_perf_log = value != 0;
 		else if (same_text(name, "perf_sweep"))
 			oxbox_setting_perf_sweep = value != 0;
-		else if (same_text(name, "far_players"))
-			oxbox_setting_far_players = value != 0;
-		else if (same_text(name, "resting_corpses"))
-			oxbox_setting_resting_corpses = value != 0;
-		else if (same_text(name, "resting_weapons"))
-			oxbox_setting_resting_weapons = value != 0;
-		else if (same_text(name, "resting_objects"))
-			oxbox_setting_resting_objects = value != 0;
 		else if (same_text(name, "show_campaign_parts"))
 			oxbox_setting_show_campaign_parts = value != 0;
 		else if (same_text(name, "ram_cache"))
 			oxbox_setting_ram_cache = value;
-		else if (same_text(name, "lod_widescreen"))
-			oxbox_setting_lod_widescreen = value < 10 ? 10 : value > 100 ? 100 : value;
 		else if (same_text(name, "log_pools"))
 		{
 			extern int oxbox_setting_log_pools;   /* (oxbox_diagnostics.c) */
@@ -802,20 +720,10 @@ static void read_settings(const char *path)
 			extern int oxbox_setting_map_check;
 			oxbox_setting_map_check = value != 0;
 		}
-		else if (same_text(name, "ftp"))
-		{
-			extern int oxbox_setting_ftp;
-			oxbox_setting_ftp = value != 0;
-		}
 		else if (same_text(name, "update_check"))
 		{
 			extern int oxbox_setting_update_check;
 			oxbox_setting_update_check = value;
-		}
-		else if (same_text(name, "ftp_port"))
-		{
-			extern int oxbox_setting_ftp_port;
-			oxbox_setting_ftp_port = value > 0 && value < 65536 ? value : 21;
 		}
 #if defined(OXBOX_SHOWCASE)
 		/* (the showcase screensaver: port/linux/game/showcase.c) */
@@ -855,28 +763,6 @@ static void read_settings(const char *path)
 			oxbox_setting_showcase_map_seconds = value <= 0 ? 0 : value < 15 ? 15 : value > 3600 ? 3600 : value;
 		}
 #endif
-#if defined(OXBOX_NET_TEST)
-		else if (same_text(name, "net_test"))
-		{
-			extern int oxbox_net_test;
-			oxbox_net_test = value != 0;
-		}
-		else if (same_text(name, "net_test_bypass"))
-		{
-			extern int oxbox_net_test_bypass;
-			oxbox_net_test_bypass = value != 0;
-		}
-		else if (same_text(name, "net_test_port"))
-		{
-			extern int oxbox_net_test_port;
-			oxbox_net_test_port = value;
-		}
-		else if (same_text(name, "net_test_screen"))
-		{
-			extern int oxbox_net_test_screen;
-			oxbox_net_test_screen = value != 0;
-		}
-#endif
 #if defined(OXBOX_NET_P2P)
 		else if (same_text(name, "online"))
 		{
@@ -893,13 +779,6 @@ static void read_settings(const char *path)
 		{
 			extern int oxbox_crossplay;
 			oxbox_crossplay = value != 0;
-		}
-#endif
-#if defined(OXBOX_NET_TEST)
-		else if (same_text(name, "net_test_join"))
-		{
-			extern int oxbox_net_test_join;
-			oxbox_net_test_join = value != 0;
 		}
 #endif
 		else if (same_text(name, "online_tunnel_port"))

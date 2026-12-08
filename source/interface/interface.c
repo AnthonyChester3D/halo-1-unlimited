@@ -440,30 +440,6 @@ void interface_draw_fullscreen_overlays(
 		wchar_t const *status = game_engine ? NULL : hmp_maps_check_status();
 		long font = status ? tag_loaded('font', "ui\\small_ui") : NONE;
 
-		/* (and the developers' FTP server's address while it runs, opence.ini ftp = 1: oxbox_sdk.c) */
-		{
-			extern char oxbox_ftp_status[64];
-			long small = oxbox_ftp_status[0] && !game_engine ? tag_loaded('font', "ui\\small_ui") : NONE;
-
-			if (small != NONE)
-			{
-				real_argb_color color = { 1.0f, 0.6f, 1.0f, 0.6f };
-				rectangle2d bounds;
-				wchar_t wide[64];
-				int index;
-
-				for (index = 0; oxbox_ftp_status[index] && index < 63; index++)
-					wide[index] = (wchar_t)(unsigned char)oxbox_ftp_status[index];
-				wide[index] = 0;
-				draw_string_set_draw_mode(small, NONE, 1, 0, &color);   /* (right-justified) */
-				draw_string_set_tab_stops(NULL, 0);
-				bounds.x0 = 320;
-				bounds.x1 = 616;
-				bounds.y0 = 448;
-				bounds.y1 = 468;
-				rasterizer_draw_unicode_string(&bounds, NULL, NULL, 0, wide);
-			}
-		}
 		/* (the offer of a newer release, opence.ini update_check: oxbox_sdk.c, on the main menu alone; and map sharing's
 		room prompt, a download over KEEP DOWNLOADS UNDER, in a lobby: hmp_share.c. ui_widget.c gives them A and B) */
 		if (!game_engine)
@@ -515,38 +491,6 @@ void interface_draw_fullscreen_overlays(
 			bounds.y0 = 448;
 			bounds.y1 = 468;
 			rasterizer_draw_unicode_string(&bounds, NULL, NULL, 0, status);
-		}
-	}
-#endif
-#if defined(OXBOX_NET_TEST)
-	/* oxbox: the online test's result (port/oxbox/oxbox_nettest.c), in the menus */
-	{
-		extern char oxbox_net_test_lines[8][64];
-		extern volatile int oxbox_net_test_line_count;
-		extern int oxbox_net_test_screen;   /* (opence.ini net_test_screen = 1) */
-		real_argb_color color = { 1.0f, 1.0f, 0.9f, 0.3f };
-		long font = tag_loaded('font', "ui\\large_ui");
-		int count = oxbox_net_test_line_count, line;
-
-		if (oxbox_net_test_screen && font != NONE && !game_engine && count > 0)
-		{
-			draw_string_set_draw_mode(font, NONE, 0, 0, &color);   /* (left-justified) */
-			draw_string_set_tab_stops(NULL, 0);
-			for (line = 0; line < count; line++)
-			{
-				wchar_t wide[64];
-				rectangle2d bounds;
-				int index;
-
-				for (index = 0; oxbox_net_test_lines[line][index] && index < 63; index++)
-					wide[index] = (wchar_t)(unsigned char)oxbox_net_test_lines[line][index];
-				wide[index] = 0;
-				bounds.x0 = 24;
-				bounds.x1 = 636;
-				bounds.y0 = (short)(12 + line * 21);
-				bounds.y1 = (short)(bounds.y0 + 22);
-				rasterizer_draw_unicode_string(&bounds, NULL, NULL, 0, wide);
-			}
 		}
 	}
 #endif

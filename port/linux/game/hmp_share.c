@@ -2837,8 +2837,6 @@ boot_held:
     session_tick(server || client);
     hmp_maps_check_tick();
     {
-        void oxbox_ftp_frame(int menus);   /* (oxbox_sdk.c: the developers' FTP server, in the menus only) */
-        oxbox_ftp_frame(loaded && ieq(loaded, "ui") == 0);
         {
             void oxbox_update_frame(int menus);   /* (oxbox_sdk.c: the look for a newer release, in the menus) */
             oxbox_update_frame(loaded && ieq(loaded, "ui") == 0);

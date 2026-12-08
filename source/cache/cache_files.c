@@ -1389,31 +1389,6 @@ boolean cache_files_give_time_to_precache(
 	if (map_share_downloading(map_name))
 		return FALSE;
 #ifdef HALO_XBOX_TARGET
-	/* oxbox: with the developers' FTP server on (opence.ini ftp = 1), a folder map is copied into the map cache
-	afresh the first time it's asked for after it's chosen, and after any change through the server: a new version
-	put there is what's played, never the cache's older copy */
-	{
-		extern int oxbox_setting_ftp;
-		extern long oxbox_ftp_writes;
-		extern boolean cache_files_forget_cached_map(char const *map_name);
-		static char fresh_map[64];
-		static long fresh_writes = -1;
-
-		if (oxbox_setting_ftp && map_name[0] == '+' &&
-			(strncmp(fresh_map, map_name, sizeof(fresh_map) - 1) || fresh_writes != oxbox_ftp_writes))
-		{
-			boolean loaded = cache_files_precache_map_loaded(map_name);
-
-			if (!loaded || !cache_files_precache_in_progress())
-			{
-				if (loaded && cache_files_forget_cached_map(map_name))
-					error(_error_silent, "ftp on: map '%s' copied into the map cache afresh", map_name);
-				strncpy(fresh_map, map_name, sizeof(fresh_map) - 1);
-				fresh_map[sizeof(fresh_map) - 1] = 0;
-				fresh_writes = oxbox_ftp_writes;
-			}
-		}
-	}
 	/* oxbox: a client's folder map that isn't on this Xbox: nothing to precache. Map sharing asks the host for it once
 	the host's settings name it (cache_files_map_present); until then, a lobby rejoined after a download was cut off
 	(the main menu's map name still the host's) was precached at once, before the settings came, and failed:

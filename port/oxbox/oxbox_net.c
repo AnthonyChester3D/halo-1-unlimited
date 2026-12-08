@@ -151,6 +151,14 @@ static void count(int which, int result)
 		for (i = 0; i < 4; i++)
 			counts[i].calls = counts[i].bytes = counts[i].would_block = counts[i].errors = 0;
 		report_sockets();
+#if defined(OXBOX_NET_LWIP)
+		{
+			/* (v1.283: lwIP's own counts too, as the online test's thread logged them every 10 seconds) */
+			void oxbox_lwip_log_stats(void);
+
+			oxbox_lwip_log_stats();
+		}
+#endif
 		SetLastError(error);
 	}
 }

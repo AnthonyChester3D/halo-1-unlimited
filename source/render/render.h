@@ -128,7 +128,6 @@ struct structure_level_triangle_counts
 	long lent;       /* (v1.265: the map has the room for 32,768) */
 };
 extern struct structure_level_triangle_counts structure_level_triangles;
-extern int oxbox_setting_level_triangles;
 extern long structure_level_gather_limit;
 enum { LEVEL_TRIANGLES_BIG = 32768 };
 #endif
