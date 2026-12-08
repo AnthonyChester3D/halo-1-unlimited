@@ -679,7 +679,7 @@ static boolean network_client_unreliable_connection_read(
 		{
 			error(
 				_error_silent,
-				"packet in queue is #%d bytes, but we can only handle #%d bytes!; resetting unreliable incoming queue",
+				"unreliable queue reset: a %d-byte packet, room for %d",
 				message_size,
 				*buffer_size);
 		}

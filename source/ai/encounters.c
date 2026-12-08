@@ -3245,7 +3245,7 @@ static boolean encounter_place_actor(
 		}
 		else
 		{
-			error(_error_silent, "WARNING: cannot spawn actors in %s/%s because the actor variant specified for this squad is NONE or invalid", encounter_definition->name, squad_definition->name);
+			error(_error_silent, "actors not spawned in %s/%s: the squad's actor variant is none or invalid", encounter_definition->name, squad_definition->name);
 		}
 	}
 

@@ -3754,7 +3754,7 @@ void ai_scripting_link_activation(
 		{
 			error(
 				_error_silent,
-				"ai_link_activation: cannot link to another encounter, MAXIMUM_ACTIVATION_LINK_INDICES_PER_ENCOUNTER is %d",
+				"ai_link_activation: encounter link list full (%d)",
 				MAXIMUM_ACTIVATION_LINK_INDICES_PER_ENCOUNTER);
 		}
 	}
