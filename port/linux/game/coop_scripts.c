@@ -577,7 +577,7 @@ void coop_scripts_teleport_followers(
 
 	if (coop_scripts_lead() && destination && player_index_from_unit_index(unit_index) != NONE)
 	{
-		platform_log("co-op: a script moved a player to (%.1f %.1f %.1f): %d other players follow", destination->x,
+		platform_log("co-op: a script moved a player to (%.1f %.1f %.1f): %d follow", destination->x,
 			destination->y, destination->z, (int)count);
 	}
 	if (count == 0 || !destination)

@@ -2759,7 +2759,7 @@ static void distributed_client_create(
 			return;
 		}
 		/* something else in its place: gone */
-		OBJECTS_DIAGNOSTIC(("netobj: host object %08lx (def %08lx): %08lx (def %08lx, %s) in its place, deleted",
+		OBJECTS_DIAGNOSTIC(("netobj: host object %08lx (def %08lx): %08lx (def %08lx, %s) there, deleted",
 			change->object_index, change->definition_index, existing_index,
 			existing ? existing->definition_index : NONE,
 			objects_client_has[absolute_index] == existing_index ? "the host's" : "this machine's"));
@@ -4141,7 +4141,7 @@ void network_objects_client_tick(
 				char text[512];
 
 				unit_oxbox_weapon_diagnostic(unit_index, text, sizeof(text));
-				OBJECTS_DIAGNOSTIC(("netobj: own unit %08lx (player %d, tick %ld): none in hand: %s; control %08lx; engine %d",
+				OBJECTS_DIAGNOSTIC(("netobj: unit %08lx (p%d, t%ld): none in hand: %s; control %08lx; engine %d",
 					unit_index, local_player_index, game_time_get(), text,
 					player_control_get_desired_weapon(local_player_index, unit_index),
 					game_engine_get_variant() ? (int)game_engine_get_variant()->game_engine_index : -1));
@@ -4154,7 +4154,7 @@ void network_objects_client_tick(
 		char pool[64];
 
 		objects_diagnostic_pool(pool);
-		platform_log("netobj: client: %ld made, %ld deleted, %ld failed, %ld own removed; %s; %s",
+		platform_log("netobj: client: %ld made, %ld deleted, %ld failed, %ld own gone; %s; %s",
 			objects_statistics.creates, objects_statistics.deletes, objects_statistics.create_failures,
 			objects_statistics.own_objects_removed, objects_client_synchronized ? "synchronized" : "not synchronized", pool);
 	}

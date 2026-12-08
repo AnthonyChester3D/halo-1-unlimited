@@ -42,6 +42,7 @@ say "<gametype> on <map>" under their title with the gametype's picture.
 #include "hmp.h"
 
 #include <string.h>
+#include <stddef.h>
 #include <xtl.h>
 
 /* ---------- constants */
@@ -136,6 +137,8 @@ struct position_item
 void *__stdcall LocalAlloc(unsigned int flags, unsigned int bytes);
 void *__stdcall LocalFree(void *memory);
 void *oxbox_pages_take(unsigned long bytes);     /* (v1.249: the tables' memory, all of it given back: oxbox_sdk.c) */
+long oxbox_read_data_file(const char *path, void *data, unsigned long size);     /* (oxbox_entry.c) */
+int oxbox_write_data_file(const char *path, const void *data, unsigned long size);
 void oxbox_pages_free(void *base);
 char const *cache_files_loaded_map_name(void);
 char const *network_game_current_map_name(void);
@@ -174,11 +177,12 @@ static struct
 	long base_count;
 	unsigned char *groups;             /* each list position's group */
 	struct position_item *items;
-	boolean capped;
-	char genre_names[MAXIMUM_GENRES][24];
+	char genre_names[MAXIMUM_GENRES][24];         /* (4-aligned to genre_base_count: oxbox_menus.c's view of them) */
 	long genre_count;
 	struct { unsigned char genre; char spec[32]; } assignments[MAXIMUM_GENRE_ASSIGNMENTS];
 	long assignment_count;
+	long genre_base_count;                       /* (v1.282: genres.txt's; info files' come after: oxbox_menus.c's view) */
+	boolean capped;
 	/* parsing */
 	struct map_tags *parsing;
 	long parse_line;
@@ -199,6 +203,7 @@ static struct
 	struct widget_instance *prompt_list;
 	unsigned long prompt_seen, prompt_stick;
 	long prefill;                                /* (v1.269: the next map whose info .txt is read while the list is idle) */
+	boolean tags_dirty;                          /* (v1.282: tags read since d:\browse_tags.bin was) */
 	short swallow;                          /* the button that closed it + 1, ignored until pressed afresh (0: none) */
 	short prompt_grey;                      /* the prompt's line drawn in grey (Delete, when it can't be), or NONE */
 	wchar_t prompt_text[160];
@@ -307,6 +312,7 @@ static void load_genres(void)
 	read_lines("d:\\maps\\genres.txt", genres_line);
 	read_lines("T:\\maps\\genres.txt", genres_line);
 	if (!g.genre_count) for (k = 0; k < (long)NUMBEROF(default_genres); k++) genre_of(default_genres[k], TRUE);
+	g.genre_base_count = g.genre_count;
 }
 /* does a genres.txt name mean this map (a stock map's name or title, a folder's key, a pack's map by its folder)? */
 static boolean spec_is(char const *spec, long entry)
@@ -454,6 +460,7 @@ static struct map_tags *tags_of(long entry)
 		char const *s = hmp_maps_key(entry - HMP_STOCK_LEVELS) + 1, *q;
 		long got;
 		t->parsed = 1;
+		g.tags_dirty = TRUE;
 		for (q = s; *q; q++) if (*q == '/') s = q + 1;
 		sort_name(t->sort_name, s);                  /* (the folder's name until info.txt gives one) */
 		got = hmp_maps_read_info(entry - HMP_STOCK_LEVELS, text, sizeof(text));
@@ -681,6 +688,24 @@ static void draw_button(char const *name, short x, short y, unsigned long alpha)
 /* ---------- public code */
 
 /* the maps were scanned (map_count of them), or the menus' memory is freed (NONE) */
+/* (v1.282) What each folder map's info .txt says for the Players, Genres, Gametypes and Name sorts, kept between the
+menus in d:\\browse_tags.bin by OXMENU (oxbox_menus.c: read through this hook as the tags are made, written as it
+unloads): the tags go with the menus' memory at every match, and a sort that needs them read every info file again
+when the main menu came back (833: 8.3 s on Llama's console, every match) */
+void (*hmp_browse_tags_read)(void);
+unsigned long hmp_maps_identity(long i);
+typedef char map_tags_size_check[sizeof(struct map_tags) == 20 ? 1 : -1];   /* (oxbox_menus.c's view: parsed at 7) */
+typedef char genres_view_check[(offsetof(__typeof__(hmp_browse_globals), genre_names) & 3) == 0 &&
+	offsetof(__typeof__(hmp_browse_globals), genre_base_count) - offsetof(__typeof__(hmp_browse_globals), genre_names) ==
+	MAXIMUM_GENRES * 24 + 4 + MAXIMUM_GENRE_ASSIGNMENTS * 33 + 4 ? 1 : -1];   /* (oxbox_menus.c's struct browse_genres) */
+void *hmp_browse_tags(long *count, boolean **dirty, void **genres)
+{
+	*count = g.tag_count;
+	*dirty = &g.tags_dirty;
+	*genres = g.genre_names;                    /* (the genres' names to genre_base_count: oxbox_menus.c's view) */
+	return g.tags;
+}
+
 void hmp_browse_scan(long map_count)
 {
 	long k;
@@ -690,11 +715,13 @@ void hmp_browse_scan(long map_count)
 	g.tags = map_count > 0 ? (struct map_tags *)oxbox_pages_take((unsigned long)map_count * sizeof(struct map_tags)) : NULL;
 	g.tag_count = g.tags ? map_count : 0;
 	load_genres();
+	if (hmp_browse_tags_read) hmp_browse_tags_read();
 }
 
 void hmp_browse_forget(long i)
 {
-	if (g.tags && i >= 0 && i < g.tag_count) { g.tags[i].parsed = 0; g.tags[i].genres = 0; }
+	if (g.tags && i >= 0 && i < g.tag_count) { g.tags[i].parsed = 0; g.tags[i].genres = 0; g.tags_dirty = TRUE; }
+	else if (!g.tags) DeleteFileA("d:\\browse_tags.bin");   /* (in a game: all read again) */
 }
 
 void hmp_browse_apply(void)
@@ -705,6 +732,7 @@ void hmp_browse_apply(void)
 		g.tags = (struct map_tags *)oxbox_pages_take((unsigned long)hmp_maps_count() * sizeof(struct map_tags));
 		g.tag_count = g.tags ? hmp_maps_count() : 0;
 		load_genres();
+		if (hmp_browse_tags_read) hmp_browse_tags_read();
 	}
 	if (s >= 0 && s < NUMBER_OF_HMP_SORTS) g.sort = s;
 	apply();

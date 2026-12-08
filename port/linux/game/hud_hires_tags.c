@@ -250,7 +250,7 @@ void hud_hires_tags_loaded(
 		}
 		else if (!hud_hires_asset_fits(asset, bitmap->width, bitmap->height))
 		{
-			platform_log("high-res hud: %s bitmap %ld is %dx%d here, which its texture does not fit",
+			platform_log("high-res hud: %s bitmap %ld is %dx%d: its texture doesn't fit",
 				hud_hires_asset_tag(asset), hud_hires_asset_bitmap(asset), bitmap->width, bitmap->height);
 		}
 		else if (hud_hires_asset_sprites(asset))

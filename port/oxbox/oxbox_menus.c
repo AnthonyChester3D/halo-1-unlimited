@@ -1553,10 +1553,136 @@ void oxbox_menus_downloads_title(char *out, int size, long used_mb)
 /* ---------- public code (oxbox_sdk.c's, while OXMENU is loaded: its menu_tags_loaded and the rest call these) */
 
 /* ui.map has loaded: TRUE when screens were added (else nothing is, and the section can go) */
+/* (v1.282) the map browser's tags file, d:\\browse_tags.bin (hmp_browse.c): 'OXBT', the count, a hash of the
+genres genres.txt names and its assignments, the genres' count and names as they were (the info files add theirs
+after genres.txt's: the tags' genre bits are their places), then each folder map's identity (its key and .map's last
+write: hmp_maps.c) and its 20 bytes of tags (byte 7: read). Read as the browser makes its tags (through its hook,
+while this is loaded), each map's entry looked for near its place (maps added or gone move them); written as the
+menus go, when tags were read since */
+#define BROWSE_TAGS_PATH "d:\\browse_tags.bin"
+#define BROWSE_TAGS_MAGIC 0x5442584Ful
+#define BROWSE_TAGS_NEAR 64
+#define BROWSE_GENRES 32
+struct browse_genres                       /* (hmp_browse.c's globals from genre_names to genre_base_count) */
+{
+	char names[BROWSE_GENRES][24];
+	long count;
+	struct { unsigned char genre; char spec[32]; } assignments[128];
+	long assignment_count;
+	long base_count;
+};
+struct browse_tags_head { unsigned long magic, count, hash, genre_count; char genre_names[BROWSE_GENRES][24]; };
+struct browse_tags_entry { unsigned long identity; unsigned char tags[20]; };
+extern void (*hmp_browse_tags_read)(void);
+void *hmp_browse_tags(long *count, boolean **dirty, void **genres);
+unsigned long hmp_maps_identity(long i);
+long oxbox_read_data_file(const char *path, void *data, unsigned long size);
+int oxbox_write_data_file(const char *path, const void *data, unsigned long size);
+void *oxbox_pages_take(unsigned long bytes);
+void oxbox_pages_free(void *base);
+
+static unsigned long browse_hash_text(unsigned long h, char const *s)
+{
+	for (; *s; s++)
+		h = (h ^ (unsigned char)*s) * 16777619ul;
+	return (h ^ 0xFF) * 16777619ul;
+}
+
+static void browse_tags_file(boolean write)
+{
+	long count, i, k, n;
+	boolean *dirty;
+	struct browse_genres *genres;
+	unsigned long hash = 2166136261ul, size;
+	unsigned char *tags = (unsigned char *)hmp_browse_tags(&count, &dirty, (void **)&genres);
+	struct browse_tags_head *head;
+	struct browse_tags_entry *e;
+
+#if defined(OXBOX_BROWSE_TAGS_LAB)
+	platform_log("browse lab: %s: tags %p count %ld dirty %d base %ld genres %ld assignments %ld", write ? "write" : "read",
+		tags, count, (int)*dirty, genres->base_count, genres->count, genres->assignment_count);
+#endif
+	if (!tags || count <= 0 || (write && !*dirty) || genres->base_count > BROWSE_GENRES ||
+		genres->count > BROWSE_GENRES || genres->assignment_count > 128)
+	{
+		return;
+	}
+	for (i = 0; i < genres->base_count; i++)
+		hash = browse_hash_text(hash, genres->names[i]);
+	for (i = 0; i < genres->assignment_count; i++)
+		hash = browse_hash_text(hash ^ genres->assignments[i].genre, genres->assignments[i].spec);
+	size = sizeof(struct browse_tags_head) + (unsigned long)(count + BROWSE_TAGS_NEAR) * sizeof(struct browse_tags_entry);
+	if (!(head = (struct browse_tags_head *)oxbox_pages_take(size)))
+		return;
+	e = (struct browse_tags_entry *)(head + 1);
+	if (write)
+	{
+		head->magic = BROWSE_TAGS_MAGIC;
+		head->count = (unsigned long)count;
+		head->hash = hash;
+		head->genre_count = (unsigned long)genres->count;
+		memcpy(head->genre_names, genres->names, sizeof(head->genre_names));
+		for (i = 0; i < count; i++)
+		{
+			e[i].identity = hmp_maps_identity(i);
+			memcpy(e[i].tags, tags + i * 20, 20);
+		}
+		if (oxbox_write_data_file(BROWSE_TAGS_PATH, head,
+			sizeof(struct browse_tags_head) + (unsigned long)count * sizeof(struct browse_tags_entry)))
+		{
+			*dirty = FALSE;
+		}
+	}
+	else if ((n = oxbox_read_data_file(BROWSE_TAGS_PATH, head, size)) > (long)sizeof(struct browse_tags_head) &&
+		head->magic == BROWSE_TAGS_MAGIC && head->hash == hash && head->genre_count <= BROWSE_GENRES &&
+		(long)head->genre_count >= genres->base_count)
+	{
+		long read = 0;
+
+		/* (the genres the info files had added, in their places) */
+		memcpy(genres->names, head->genre_names, sizeof(genres->names));
+		genres->count = (long)head->genre_count;
+		n = MIN((n - (long)sizeof(struct browse_tags_head)) / (long)sizeof(struct browse_tags_entry), (long)head->count);
+		for (i = 0; i < count; i++)
+		{
+			unsigned long id = hmp_maps_identity(i);
+
+			for (k = 0; k <= 2 * BROWSE_TAGS_NEAR; k++)
+			{
+				long j = i + (k & 1 ? -(k + 1) / 2 : k / 2);
+
+				if (j >= 0 && j < n && e[j].identity == id)
+				{
+					if (e[j].tags[7])
+					{
+						memcpy(tags + i * 20, e[j].tags, 20);
+						read++;
+					}
+					break;
+				}
+			}
+		}
+		platform_log("browse: %ld of %ld maps' tags from %s", read, count, BROWSE_TAGS_PATH);
+	}
+#if defined(OXBOX_BROWSE_TAGS_LAB)
+	else
+		platform_log("browse lab: %s (%ld maps, hash %08lx)", write ? "not written" : "not read", count, hash);
+	if (write)
+		platform_log("browse lab: written (%ld maps, %ld genres, hash %08lx)", count, genres->count, hash);
+#endif
+	oxbox_pages_free(head);
+}
+
+static void browse_tags_read(void)
+{
+	browse_tags_file(FALSE);
+}
+
 boolean oxbox_menus_loaded(
 	void)
 {
 	release(FALSE);
+	hmp_browse_tags_read = browse_tags_read;
 	menus_build();
 	if (!oxbox_menus.original_instances)
 		release(FALSE);
@@ -1573,6 +1699,8 @@ void oxbox_menus_unloaded(
 	host_picture_stop();
 	library_index_forget();
 	confirm_forget();
+	browse_tags_file(TRUE);
+	hmp_browse_tags_read = NULL;
 	release(TRUE);
 }
 

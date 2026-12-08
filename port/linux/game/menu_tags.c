@@ -2628,7 +2628,7 @@ void menu_tags_loaded(
 		platform_log("menus: there is no widget named %s, the main menu", menus->root);
 	}
 	menu_tags.loaded = TRUE;
-	platform_log("menus: %ld widgets, %ld string lists and %ld bitmaps added to the map's %ld tags",
+	platform_log("menus: %ld widgets, %ld lists, %ld bitmaps added to %ld tags",
 		widget_count, own_lists + menus->string_list_count, menus->bitmap_count, build.first_index);
 	goto done;
 

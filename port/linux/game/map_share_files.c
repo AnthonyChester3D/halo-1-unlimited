@@ -753,7 +753,7 @@ static void naming_finish(
 	base[base_length] = 0;
 	if (!rename_beside(naming->folder, naming->name, base, ".map"))
 	{
-		error(_error_silent, "map sharing: '%s' was not renamed %s.map (that file exists, or this one is in use)",
+		error(_error_silent, "map sharing: '%s' not renamed %s.map (exists, or in use)",
 			path, base);
 		return;
 	}

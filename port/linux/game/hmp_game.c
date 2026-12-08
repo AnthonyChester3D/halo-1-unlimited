@@ -227,7 +227,7 @@ static void open_dialog(short local)
 	};
 	struct widget_instance *dialog, *stack[24], *w, *text = NULL;
 	long sp = 0, i;
-	if (!can_end()) { hmp_log("game: END GAME: not now (the match is ending, or a console is still loading)"); return; }
+	if (!can_end()) { hmp_log("game: END GAME: not now (ending, or a console loading)"); return; }
 	dialog = create(names[hmp_game_globals.size[local] == '4' ? 2 : hmp_game_globals.size[local] == '2' ? 1 : 0], NONE, NULL, local);
 	if (!dialog) { hmp_log("game: END GAME: the map has no dialog to ask with"); return; }
 	stack[sp++] = dialog;                            /* its text boxes, by name */
@@ -608,7 +608,7 @@ static void gametypes_new(struct widget_instance *root, struct widget_instance *
 	if (!name[0] || (profile_index = playlist_profile_new(root->local_player_index, name)) == NONE)
 	{
 		ui_play_audio_feedback_sound(4);
-		hmp_log("gametypes: couldn't make a new gametype (the disk is full, or there are too many)");
+		hmp_log("gametypes: couldn't make a new one (disk full, or too many)");
 		return;
 	}
 	for (k = 0; k < 11 && name[k]; k++) variant.human_readable_game_description[k] = name[k];
@@ -763,7 +763,7 @@ void hmp_game_pause_menu_opened(struct widget_instance *root, short local)
 	}
 	hmp_game_globals.item[local] = item->definition_tag_index;
 	hmp_game_globals.switch_item[local] = switch_team;
-	hmp_log(switch_team ? "game: SWITCH TEAM added to the pause menu (a dedicated server's team game)" :
+	hmp_log(switch_team ? "game: SWITCH TEAM added (a dedicated server's team game)" :
 		"game: END GAME added to the host's pause menu");
 }
 
