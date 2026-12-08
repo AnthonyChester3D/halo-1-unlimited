@@ -3797,12 +3797,17 @@ static void game_engine_update_purge(
 	{
 		struct object_iterator biped_iterator;
 
+		/* (v1.279: 10 seconds still in a game of more than 16 players, 30 in a smaller one. Llama: a tight map's bodies
+		lie in heaps that grenades set falling again. The host's rule: a client never deletes an object the host told
+		it of, so a dedicated server's bodies go when it says) */
+		long cutoff_ticks = player_data && player_data->actual_count > 16 ? 300 : 900;
+
 		object_iterator_new(&biped_iterator, _object_mask_biped, 0);
 		while (object_iterator_next(&biped_iterator))
 		{
 			struct object_datum *object;
 
-			cutoff_time = 900;
+			cutoff_time = cutoff_ticks;
 			object = object_get(biped_iterator.index);
 
 			if (object->object.idle_ticks > (short)cutoff_time &&
