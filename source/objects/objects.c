@@ -5336,6 +5336,13 @@ void objects_update(
 								{
 									extern unsigned long limp_lab[12];
 
+									{
+										extern unsigned long relax_start_lab[2];
+
+										platform_log("corpses: relaxations begun in %ld ticks: %lu lying, %lu kneeling or standing",
+											ticks_seen, relax_start_lab[0], relax_start_lab[1]);
+										csmemset(relax_start_lab, 0, sizeof(relax_start_lab));
+									}
 									platform_log("corpses: limp bodies in %ld ticks: %lu started; stopped: other %lu, pushed %lu, host "
 										"says moving %lu, moved to the host's place %lu, nudged %lu (%lu before relaxed); start refused: "
 										"not at rest %lu, airborne %lu; host body states %lu, not at rest %lu, put right %lu", ticks_seen,

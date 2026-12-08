@@ -12736,6 +12736,14 @@ boolean unit_corpse_skip_dying(
 		return FALSE;
 	}
 	unit->object.animation.state.frame_index = (short)(animation->frame_count - 2);
+#if !defined(OXBOX_SKIP_DYING_NO_POSE)
+	/* (v1.276: its node matrices made here, at that frame, unblended: the update this tick starts its limp body, which
+	keeps the node matrices as they are (_object_do_not_recompute_node_matrices_bit) before the update would make them, so
+	v1.275 kept the pose of the tick before, part way through falling: bodies kneeling or standing, then sagging from
+	there as they came into view (Llama's v1.275 screenshots). The placed-dead path above makes them the same way) */
+	unit->object.animation.interpolation_frame_count = 0;
+	object_compute_node_matrices_recursive(unit_index);
+#endif
 	return TRUE;
 }
 

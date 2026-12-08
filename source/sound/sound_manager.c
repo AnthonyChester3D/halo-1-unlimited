@@ -2622,7 +2622,7 @@ long sound_new_impulse(
 		{
 			error(
 				_error_silent,
-				"attempt to play a sound that was not a mono 22k compressed sound or a stereo 22k or 44k compressed sound.");
+				"a sound not mono 22k or stereo 22k/44k compressed: not played");
 		}
 	}
 

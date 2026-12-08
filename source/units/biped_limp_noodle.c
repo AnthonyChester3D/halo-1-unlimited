@@ -862,6 +862,11 @@ static void biped_limp_noodle_adjust_orientations(
 	return;
 }
 
+#if defined(OXBOX_CORPSE_COUNT)
+/* lab (v1.276): relaxations started flat [0] and tall [1] (objects.c logs them) */
+unsigned long relax_start_lab[2];
+#endif
+
 boolean biped_limp_noodle_relax_nodes_onto_environment(
 	long biped_index)
 {
@@ -891,6 +896,22 @@ boolean biped_limp_noodle_relax_nodes_onto_environment(
 #if defined(OXBOX_CORPSE_COUNT)
 		unsigned long long whole_t0 = __builtin_ia32_rdtsc();
 		unsigned long long turn_t0;
+
+		/* lab (v1.276): the pose a relaxation starts from: its nodes' height from lowest to highest, flat (lying) or
+		tall (kneeling, standing: v1.275's bodies that jumped to their death animation's end kept the pose before) */
+		if (biped->biped.limp_body_current_relaxation_iterations == 0)
+		{
+			real lowest = node_matrices[0].position.z, highest = lowest;
+
+			for (node_index = 1; node_index < animation_graph->nodes.count; node_index++)
+			{
+				if (node_matrices[node_index].position.z < lowest)
+					lowest = node_matrices[node_index].position.z;
+				if (node_matrices[node_index].position.z > highest)
+					highest = node_matrices[node_index].position.z;
+			}
+			relax_start_lab[highest - lowest > 0.45f ? 1 : 0]++;
+		}
 #endif
 
 		for (node_index = 0; node_index < animation_graph->nodes.count; node_index++)
