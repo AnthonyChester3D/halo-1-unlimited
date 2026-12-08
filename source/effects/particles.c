@@ -258,10 +258,17 @@ void particles_initialize(
 	return;
 }
 
+#if defined(HALO_XBOX_TARGET)
+static void particle_kinds_forget(void);   /* (below: tag indexes are a map's own) */
+#endif
+
 void particles_initialize_for_new_map(
 	void)
 {
 	data_make_valid(particle_data);
+#if defined(HALO_XBOX_TARGET)
+	particle_kinds_forget();
+#endif
 
 	return;
 }
@@ -951,14 +958,50 @@ boolean particle_big_game(
 	return player_data && player_data->actual_count > PARTICLE_BIG_GAME_PLAYERS;
 }
 
-/* a shell casing: its particle tag's name says so (stock: casing h ar bullet, casing h pistol, casing h shotgun,
-warthog gun casing par). Asked only in big games of a particle living longer than a casing may there. */
-static boolean particle_is_casing(
+/* (v1.284) the particles a game of more than 16 players cuts down, by their tag's name: shell casings (stock: casing h
+ar bullet, casing h pistol, casing h shotgun, warthog gun casing par) live 0.5 s; bullet hits' smoke (smoke impact:
+40% of Tryhard's pool at 32 players, 1.5 s each) a third of its life; bullet hits' sparks (sparks trail: 36%) every
+other one made. Explosions' particles aren't touched (particle_new). The last few tags' answers are kept. */
+enum
+{
+	_particle_kind_other,
+	_particle_kind_casing,
+	_particle_kind_impact_smoke,
+	_particle_kind_impact_sparks,
+	PARTICLE_KINDS_KEPT = 8
+};
+static struct
+{
+	long definition_index;
+	long kind;
+} particle_kinds[PARTICLE_KINDS_KEPT];
+static long particle_kinds_next;
+
+static void particle_kinds_forget(
+	void)
+{
+	memset(particle_kinds, 0xFF, sizeof(particle_kinds));   /* (definition NONE: none kept) */
+}
+
+static long particle_kind(
 	long definition_index)
 {
-	char const *name = tag_get_name(definition_index);
+	char const *name;
+	long k, kind;
 
-	return name && stristr(name, "casing");
+	for (k = 0; k < PARTICLE_KINDS_KEPT; k++)
+	{
+		if (particle_kinds[k].definition_index == definition_index)
+			return particle_kinds[k].kind;
+	}
+	name = tag_get_name(definition_index);
+	kind = !name ? _particle_kind_other : stristr(name, "casing") ? _particle_kind_casing :
+		stristr(name, "smoke impact") ? _particle_kind_impact_smoke : stristr(name, "sparks trail") ?
+		_particle_kind_impact_sparks : _particle_kind_other;
+	particle_kinds[particle_kinds_next].definition_index = definition_index;
+	particle_kinds[particle_kinds_next].kind = kind;
+	particle_kinds_next = (particle_kinds_next + 1) % PARTICLE_KINDS_KEPT;
+	return kind;
 }
 
 long particle_count_thinned(
@@ -1030,6 +1073,17 @@ void particle_new(
 
 	if (data->definition_index == NONE)
 		return;
+#if defined(HALO_XBOX_TARGET)
+	/* (v1.284: a big game's bullet hits make every other spark: particle_kind) */
+	if (!data->important && particle_big_game() &&
+		particle_kind(data->definition_index) == _particle_kind_impact_sparks)
+	{
+		static unsigned long sparks;
+
+		if (++sparks & 1)
+			return;
+	}
+#endif
 
 	definition = particle_definition_get(data->definition_index);
 
@@ -1140,10 +1194,14 @@ void particle_new(
 			local_player_count() + PARTICLE_SHARED_LIFESPAN;
 	}
 #if defined(HALO_XBOX_TARGET)
-	if (particle->lifespan > CASING_BIG_GAME_SECONDS && particle_big_game() &&
-		particle_is_casing(data->definition_index))
+	if (!data->important && particle_big_game())
 	{
-		particle->lifespan = CASING_BIG_GAME_SECONDS;
+		long kind = particle_kind(data->definition_index);
+
+		if (kind == _particle_kind_casing && particle->lifespan > CASING_BIG_GAME_SECONDS)
+			particle->lifespan = CASING_BIG_GAME_SECONDS;
+		else if (kind == _particle_kind_impact_smoke)
+			particle->lifespan *= 1.0f / 3.0f;
 	}
 #endif
 

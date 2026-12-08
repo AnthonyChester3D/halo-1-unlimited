@@ -848,9 +848,69 @@ pixel32 real_a_rgb_color_to_pixel32(
 	return result;
 }
 
+#if defined(OXBOX_DECAL_COUNT)
+/* lab: what fills the decal pool, every 300 ticks: by definition, how many, their quads (what drawing them costs), the
+lifetime and decay a decal of it was given (0: until the pool recycles it) */
+#include "tag_files/tag_files.h"
+static void decal_families_log(
+	void)
+{
+	void platform_log(char const *format, ...);
+	static struct { long definition_index, count, quads, permanent; real lifetime, decay; } families[24];
+	long family_count = 0, total = 0, quads = 0, shown, k;
+	struct data_iterator iterator;
+	struct decal_datum *decal;
+
+	data_iterator_new(&iterator, global_decal_data);
+	while ((decal = (struct decal_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		total++;
+		quads += decal->quad_count;
+		for (k = 0; k < family_count && families[k].definition_index != decal->definition_index; k++)
+			;
+		if (k == family_count)
+		{
+			if (family_count == 24)
+				continue;
+			families[k].definition_index = decal->definition_index;
+			families[k].count = families[k].quads = families[k].permanent = 0;
+			families[k].lifetime = decal->lifetime;
+			families[k].decay = decal->decay_time;
+			family_count++;
+		}
+		families[k].count++;
+		families[k].quads += decal->quad_count;
+		families[k].permanent += TEST_FLAG(decal->flags, _decal_permanent_bit) != 0;
+	}
+	platform_log("decal families: %ld decals, %ld quads", total, quads);
+	for (shown = 0; shown < 10; shown++)
+	{
+		long best = NONE;
+
+		for (k = 0; k < family_count; k++)
+			if (families[k].count && (best == NONE || families[k].count > families[best].count))
+				best = k;
+		if (best == NONE)
+			break;
+		platform_log("decal family: %4ld (%ld permanent), %5ld quads, life %.1f s decay %.1f s: %s", families[best].count,
+			families[best].permanent, families[best].quads, families[best].lifetime, families[best].decay,
+			tag_get_name(families[best].definition_index));
+		families[best].count = 0;
+	}
+}
+#endif
+
 void decals_update(
 	void)
 {
+#if defined(OXBOX_DECAL_COUNT)
+	{
+		static long ticks;
+
+		if (global_decal_data->valid && ++ticks % 300 == 0)
+			decal_families_log();
+	}
+#endif
 	if (global_decal_data->valid)
 	{
 		struct data_iterator iterator;
@@ -1556,6 +1616,13 @@ void decals_reconnect_to_structure_bsp(
 	return;
 }
 
+#if defined(HALO_XBOX_TARGET)
+#define DECAL_BIG_GAME_SECONDS 30.0f
+#define DECAL_BIG_GAME_FADE 5.0f
+boolean decal_from_explosion;   /* (effects.c: the decal an explosion's effect makes) */
+boolean particle_big_game(void);   /* (particles.c: more than 16 players) */
+#endif
+
 void decal_new_from_collision(
 	long decal_definition_index,
 	struct collision_result const *collision,
@@ -2163,6 +2230,20 @@ void decal_new_from_collision(
 							decal->decay_time = real_local_random_range(
 								definition->decay_time_lower_bound,
 								definition->decay_time_upper_bound);
+#if defined(HALO_XBOX_TARGET)
+							/* oxbox (v1.284): in a game of more than 16 players bullet holes and blood last
+							DECAL_BIG_GAME_SECONDS (the last DECAL_BIG_GAME_FADE fading), not 180-300 s: a 24-player
+							Blood Gulch had ~1,700 after two minutes (1,040 bullet holes in dirt, 523 blood
+							splats), about 1 ms a frame to draw at 32 players. Explosions' scorch marks
+							(decal_from_explosion: effects.c) and the map's own (permanent) keep theirs */
+							if (!permanent && !decal_from_explosion && particle_big_game() &&
+								(decal->lifetime <= 0.0f || decal->lifetime > DECAL_BIG_GAME_SECONDS))
+							{
+								decal->lifetime = DECAL_BIG_GAME_SECONDS;
+								if (decal->decay_time > DECAL_BIG_GAME_FADE)
+									decal->decay_time = DECAL_BIG_GAME_FADE;
+							}
+#endif
 							decal->definition_index = decal_definition_index;
 							decal->quad_count = decal_quad_count;
 
