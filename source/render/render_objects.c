@@ -469,7 +469,8 @@ void render_object_shadows(
 /* oxbox (v1.277): the shadows a game of more than ITEM_SHADOWS_MOST_PLAYERS players goes without: weapons lying about
 (one a player holds is drawn in his own shadow), equipment (grenades, powerups) and grenades thrown. Llama's call after
 his 32-player tests: on Tryhard a frame spent ~2 ms on the weapons' shadows alone, 85% of it the level's triangles under
-them found and drawn again (lab 'draw types'), out of 19-22 ms drawing */
+them found and drawn again (lab 'draw types'), out of 19-22 ms drawing. (v1.279) Dead bodies too: ~1 ms a frame on
+v1.275's 32-player Tryhard */
 #define ITEM_SHADOWS_MOST_PLAYERS 16
 static boolean object_item_shadow_dropped(
 	struct object_datum const *object)
@@ -479,8 +480,11 @@ static boolean object_item_shadow_dropped(
 
 	if (!player_data || player_data->actual_count <= ITEM_SHADOWS_MOST_PLAYERS)
 		return FALSE;
-	if (object->object.type == _object_type_weapon || object->object.type == _object_type_equipment)
+	if (object->object.type == _object_type_weapon || object->object.type == _object_type_equipment ||
+		(object->object.type == _object_type_biped && TEST_FLAG(object->object.damage_flags, _object_dead_bit)))
+	{
 		return TRUE;
+	}
 	if (object->object.type != _object_type_projectile || !(globals = scenario_get_game_globals()))
 		return FALSE;
 	for (index = 0; index < globals->grenades.count; index++)

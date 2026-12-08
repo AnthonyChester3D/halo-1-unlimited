@@ -4433,15 +4433,14 @@ void object_delete_immediately(
 	return;
 }
 
-/* the active garbage limits are per 16 players: a session of up to 128
-keeps proportionally more garbage around, campaign and smaller games the
-Xbox's amount */
+/* the active garbage limits (bodies, dropped weapons): the Xbox's amount in every game. (They had grown with the
+player count, for sessions of up to 128: a 32-player game kept 100 before it collected down to 60. v1.279, Llama: on a
+tight map 32 players' bodies lie in heaps that a grenade sets falling and settling again; 50 as in a 16-player game.
+Only the host collects bodies: a client never deletes an object the host told it of) */
 static long active_garbage_limit(
-	long limit_per_16_players)
+	long limit)
 {
-	long player_count = player_data ? player_data->actual_count : 0;
-
-	return limit_per_16_players * MAX(16, player_count) / 16;
+	return limit;
 }
 
 /* port: whether a collection of active garbage may be tried

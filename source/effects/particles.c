@@ -879,6 +879,12 @@ void particle_new(
 		return;
 	}
 
+#if defined(HALO_XBOX_TARGET)
+	/* oxbox (v1.279): a game of more than 16 players keeps at most half the particles (Llama's call: 32-player fights
+	are full of them; the 1024 filled ~100,000 times a session on Tryhard and Hiatus, drawing 2-4 ms a frame) */
+	if (player_data && player_data->actual_count > 16 && particle_data->actual_count >= HALO_PORT_MAXIMUM_PARTICLES / 2)
+		return;
+#endif
 	particle_index = datum_new(particle_data);
 
 	if (particle_index == NONE)
