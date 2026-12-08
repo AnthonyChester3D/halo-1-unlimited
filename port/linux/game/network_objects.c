@@ -1357,7 +1357,7 @@ void network_objects_client_asked(
 	if (machine_index < 0 || machine_index >= HALO_PORT_MAXIMUM_NETWORK_MACHINES)
 		return;
 	if (again)
-		OBJECTS_DIAGNOSTIC(("netobj: machine #%ld failed to make an object and asks for them all again", machine_index));
+		OBJECTS_DIAGNOSTIC(("netobj: machine #%ld failed an object, asks again", machine_index));
 	/* (the epoch's boundary first: the client takes the snapshot's messages, and sends its own, only in it) */
 	distributed_checkpoint_to_machine(machine_index);
 	player_list = machine_get_player_list(machine_index);
@@ -2256,7 +2256,7 @@ void network_objects_host_tick(
 		char pool[64];
 
 		objects_diagnostic_pool(pool);
-		platform_log("netobj: host: %ld told, %ld deleted; highest index told %ld; %s", objects_statistics.creates,
+		platform_log("netobj: host: %ld told, %ld deleted; top %ld; %s", objects_statistics.creates,
 			objects_statistics.deletes, objects_host_told_count, pool);
 		{
 			char line[160];
@@ -2271,7 +2271,7 @@ void network_objects_host_tick(
 					machine >= 0 && machine < HALO_PORT_MAXIMUM_NETWORK_MACHINES ? objects_host_inventory_entries_sent[machine] : 0,
 					objects_host_viewers.machines[number].unit_count);
 			}
-			platform_log("netobj: host: inventory entries sent this game, by machine:%s", line[0] ? line : " (no client machines)");
+			platform_log("netobj: host: inventories sent, by machine:%s", line[0] ? line : " none");
 		}
 		{
 			/* the units, as the inventories see them: index, biped or vehicle, player, weapons carried, networked,
@@ -2286,7 +2286,7 @@ void network_objects_host_tick(
 				short slot, carried = 0;
 
 				for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++) carried += unit->unit.weapon_object_indices[slot] != NONE;
-				platform_log("netobj: host:   unit %08lx %s player %ld, %d weapons (first %08lx), %s%s, sent at %ld (now %ld)",
+				platform_log("netobj: host: unit %08lx %s p%ld, %d weapons (1st %08lx), %s%s, sent %ld (now %ld)",
 					units.index, TEST_FLAG(_object_mask_vehicle, unit->object.type) ? "vehicle" : "biped",
 					(long)unit->unit.player_index, carried, unit->unit.weapon_object_indices[0],
 					distributed_object_networked(units.index) ? "networked" : "NOT networked",
@@ -2415,7 +2415,7 @@ static void distributed_client_create_failed(
 	/* (not asked since the last: that asking covers this one) */
 	if (objects_client_failed_time != NONE && objects_client_ready_time <= objects_client_failed_time)
 		return;
-	OBJECTS_DIAGNOSTIC(("netobj: asking the host for all its objects again in %ld ticks", objects_client_retry_ticks));
+	OBJECTS_DIAGNOSTIC(("netobj: asking again in %ld ticks", objects_client_retry_ticks));
 	objects_client_ask_again = TRUE;
 	objects_client_failed_time = game_time_get();
 	objects_client_synchronized = FALSE;
@@ -2584,7 +2584,7 @@ static boolean distributed_client_make_room(
 	/* (gathering its room in one piece may be enough: what a body or a vehicle takes, and more) */
 	if (objects_port_compact_memory() >= MAKE_ROOM_ENOUGH)
 	{
-		OBJECTS_DIAGNOSTIC(("netobj: room made for the host's objects: the memory gathered"));
+		OBJECTS_DIAGNOSTIC(("netobj: room made: memory gathered"));
 		return TRUE;
 	}
 	for (index = 0; index < MAXIMUM_TRACKED_OBJECTS && index < object_header_data->maximum_count; index++)
@@ -2646,7 +2646,7 @@ static boolean distributed_client_make_room(
 	{
 		long room = objects_port_compact_memory();
 
-		OBJECTS_DIAGNOSTIC(("netobj: room made for the host's objects: %d bodies dropped, %ld bytes in one piece",
+		OBJECTS_DIAGNOSTIC(("netobj: room made: %d bodies dropped, %ld bytes",
 			(int)chosen_count, room));
 	}
 	return TRUE;
@@ -2696,7 +2696,7 @@ static void distributed_client_create(
 		!distributed_client_change_valid(change, &forward, &up))
 	{
 		objects_statistics.create_failures++;
-		OBJECTS_DIAGNOSTIC(("netobj: host object %08lx (definition %08lx) refused: not a valid create",
+		OBJECTS_DIAGNOSTIC(("netobj: host object %08lx (def %08lx) refused: bad create",
 			change->object_index, change->definition_index));
 		return;
 	}
@@ -2767,7 +2767,7 @@ static void distributed_client_create(
 			char pool[64];
 
 			objects_diagnostic_pool(pool);
-			OBJECTS_DIAGNOSTIC(("netobj: host object %08lx (definition %08lx) not made (object_new gave %08lx): %s",
+			OBJECTS_DIAGNOSTIC(("netobj: host object %08lx (def %08lx) not made (gave %08lx): %s",
 				change->object_index, change->definition_index, object_index, pool));
 		}
 #endif
@@ -2834,7 +2834,7 @@ void network_objects_handle_synchronized(
 		objects_client_retry_ticks = CLIENT_RETRY_TICKS;
 	}
 	if (!objects_client_synchronized)
-		OBJECTS_DIAGNOSTIC(("netobj: all the host's objects here (%ld made, %ld failed so far)",
+		OBJECTS_DIAGNOSTIC(("netobj: all here (%ld made, %ld failed)",
 			objects_statistics.creates, objects_statistics.create_failures));
 	objects_client_synchronized = TRUE;
 }
@@ -3290,7 +3290,7 @@ static void distributed_client_apply_inventory(
 		objects_client_inventory_counts.not_here++;
 		if (objects_client_inventory_counts.refusals_logged++ < 12)
 		{
-			platform_log("netobj: host inventory of %08lx not taken: here %08lx (type %d), host's %08lx; %s",
+			platform_log("netobj: inv of %08lx not taken: here %08lx (type %d), host %08lx; %s",
 				inventory->unit_index, header ? (((long)header->identifier << 16) | absolute) : NONE,
 				header ? header->type : NONE, in_range ? objects_client_has[absolute] : NONE,
 				objects_client_synchronized ? "synchronized" : "not synchronized");
@@ -3357,7 +3357,7 @@ static void distributed_client_apply_inventory(
 					char pool[64];
 
 					objects_diagnostic_pool(pool);
-					OBJECTS_DIAGNOSTIC(("netobj: own unit %08lx waits for weapon %08lx (here %08lx, host's %08lx; %s; %s)",
+					OBJECTS_DIAGNOSTIC(("netobj: unit %08lx waits weapon %08lx (here %08lx, host %08lx; %s; %s)",
 						inventory->unit_index, wanted_index,
 						absolute >= 0 && absolute < MAXIMUM_TRACKED_OBJECTS && object_try_and_get(wanted_index) ? wanted_index : NONE,
 						absolute >= 0 && absolute < MAXIMUM_TRACKED_OBJECTS ? objects_client_has[absolute] : NONE,
@@ -3792,7 +3792,7 @@ void network_objects_reverted(
 			distributed_client_delete(object_index);
 		}
 	}
-	OBJECTS_DIAGNOSTIC(("netobj: the host reverted: asking for all its objects again"));
+	OBJECTS_DIAGNOSTIC(("netobj: host reverted: asking again"));
 	objects_client_ask_again = TRUE;
 	objects_client_synchronized = FALSE;
 	objects_client_ready_time = NONE;
@@ -3859,16 +3859,16 @@ void network_objects_client_tick(
 				}
 				else if ((game_time_get() - empty_since[local_player_index]) % (30 * TICKS_PER_SECOND) == 3 * TICKS_PER_SECOND)
 				{
-					OBJECTS_DIAGNOSTIC(("netobj: own unit %08lx (player %d, tick %ld): no weapons; own inventories taken %ld",
+					OBJECTS_DIAGNOSTIC(("netobj: unit %08lx (p%d, t%ld): no weapons; inv taken %ld",
 						unit_index, local_player_index, game_time_get(), objects_client_own_inventories_received));
-					OBJECTS_DIAGNOSTIC(("netobj:   inventories: %ld messages, %ld entries, %ld taken, %ld absent, %ld dead; own unit %s, host's %08lx",
+					OBJECTS_DIAGNOSTIC(("netobj: inv: %ld msgs, %ld entries, %ld taken, %ld absent, %ld dead; unit %s, host %08lx",
 						objects_client_inventory_counts.messages, objects_client_inventory_counts.entries,
 						objects_client_inventory_counts.taken, objects_client_inventory_counts.not_here,
 						objects_client_inventory_counts.dead, network_objects_client_has(unit_index) ? "the host's" : "NOT the host's",
 						objects_client_has[DATUM_INDEX_TO_ABSOLUTE_INDEX(unit_index)]));
 					{
 						long *u = objects_client_inventory_counts.last_units;
-						OBJECTS_DIAGNOSTIC(("netobj:   last inventories: %08lx %08lx %08lx %08lx %08lx %08lx %08lx %08lx; player %ld (local %d)",
+						OBJECTS_DIAGNOSTIC(("netobj: last inv: %08lx %08lx %08lx %08lx %08lx %08lx %08lx %08lx; p%ld (local %d)",
 							u[0], u[1], u[2], u[3], u[4], u[5], u[6], u[7], (long)unit->unit.player_index,
 							unit->unit.player_index != NONE && distributed_player_is_local(unit->unit.player_index)));
 					}
