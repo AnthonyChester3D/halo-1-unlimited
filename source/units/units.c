@@ -5573,6 +5573,19 @@ boolean unit_update(
 	boolean allow_integrated_lights = game_engine_allow_integrated_lights(unit_index);
 
 	profile_enter(unit_update_section);
+#if defined(OXBOX_BIPED_PARTS)
+	if (unit->object.type == _object_type_biped)
+	{
+		oxbox_biped_part_kind = TEST_FLAG(unit->object.damage_flags, _object_dead_bit) ? 2 :
+			unit->unit.player_index == NONE ? 3 : unit_get_local_player_index(unit_index) != NONE ? 0 : 1;
+		oxbox_biped_part_count[oxbox_biped_part_kind]++;
+	}
+	else
+	{
+		oxbox_biped_part_kind = -1;
+	}
+	BIPED_PART_RESTART()
+#endif
 
 	unit_verify_vectors(unit_index, "unit-update-begin");
 
@@ -5918,6 +5931,7 @@ boolean unit_update(
 			}
 		}
 
+		BIPED_PART(0)
 		unit_verify_vectors(unit_index, "unit-update-prevectors");
 
 		if (unit->unit.aiming_speed==_unit_aiming_speed_casual)
@@ -6030,6 +6044,7 @@ boolean unit_update(
 		match_assert_valid_real_normal3d("c:\\halo\\SOURCE\\units\\units.c", 1076, &unit->unit.looking_vector);
 
 		unit_verify_vectors(unit_index, "unit-update-postvector");
+		BIPED_PART(1)
 
 		if (!jetpack_cheat_active)
 		{
@@ -6124,6 +6139,7 @@ boolean unit_update(
 	}
 
 
+	BIPED_PART(2)
 	match_assert_valid_real_vector3d_axes2("c:\\halo\\SOURCE\\units\\units.c", 1155, &unit->object.forward, &unit->object.up);
 	match_assert_valid_real_normal3d("c:\\halo\\SOURCE\\units\\units.c", 1156, &unit->unit.aiming_vector);
 	match_assert_valid_real_normal3d("c:\\halo\\SOURCE\\units\\units.c", 1157, &unit->unit.looking_vector);
@@ -6217,10 +6233,16 @@ boolean unit_update(
 		}
 	}
 
+	BIPED_PART(3)
 	unit_cause_continuous_melee_damage(unit_index);
 	unit_dialogue_update(unit_index);
+	BIPED_PART(4)
 
-	if (used_time || unit->unit.player_index!=NONE)
+	/* port (oxbox, v1.287): nothing reads a unit's ambient or self illumination (no AI, drawing or script code; only
+	debug_unit_illumination's line), yet every player sampled the level under them each tick (a ray down, its
+	lightmap's texels, its cluster's lights: ~15% of a player's update in a 24-player game in xemu): only for that
+	line now */
+	if (debug_unit_illumination && (used_time || unit->unit.player_index!=NONE))
 	{
 		unit_refresh_illumination(unit_index);
 
@@ -6244,6 +6266,7 @@ boolean unit_update(
 		}
 	}
 
+	BIPED_PART(5)
 	if (unit->unit.flaming_death_delay>0)
 	{
 		if (--unit->unit.flaming_death_delay==0)
@@ -6388,6 +6411,7 @@ boolean unit_update(
 	}
 
 	unit_verify_vectors(unit_index, "unit-update-end");
+	BIPED_PART(6)
 	
 	profile_exit(unit_update_section);
 	

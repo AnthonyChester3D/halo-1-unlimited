@@ -4018,7 +4018,9 @@ static void biped_update_moving(
 	}
 	physics.in_flags = in_flags;
 
+	BIPED_PART(9)
 	biped_update_physics(&physics);
+	BIPED_PART(10)
 
 	if (physics.elevator_object_index == NONE)
 	{
@@ -4051,7 +4053,9 @@ static void biped_update_moving(
 		{
 			new_biped_position.z -= physics.width;
 		}
+		BIPED_PART(9)
 		object_translate(biped_index, &new_biped_position, NULL);
+		BIPED_PART(11)
 
 		biped->biped.support_surface_index = physics.support_surface_index;
 		biped->biped.pathfinding_point = new_biped_position;
@@ -4259,6 +4263,7 @@ boolean biped_update(
 		return TRUE;
 
 	profile_enter(biped_update_section);
+	BIPED_PART_RESTART()
 	biped_verify_object_vectors(biped_index, "pre-update");
 
 	animation.state_desired = _unit_state_idle;
@@ -4349,6 +4354,7 @@ boolean biped_update(
 			biped->unit.control_flags,
 			_unit_control_crouch_modifier_bit);
 
+		BIPED_PART(7)
 		biped_verify_object_vectors(biped_index, "pre-turning");
 		if (!TEST_FLAG(biped->object.damage_flags, _object_dead_bit))
 		{
@@ -4356,7 +4362,9 @@ boolean biped_update(
 			biped_verify_object_vectors(biped_index, "post-turning");
 		}
 
+		BIPED_PART(8)
 		biped_update_moving(biped_index, &animation);
+		BIPED_PART(9)
 		biped_verify_object_vectors(biped_index, "post-moving");
 
 		if (TEST_FLAG(biped->object.damage_flags, _object_dead_bit))
@@ -4377,6 +4385,7 @@ boolean biped_update(
 		}
 
 		biped_verify_object_vectors(biped_index, "post-dead/air/land/slip");
+		BIPED_PART(12)
 
 		if (!biped->biped.player_melee_ticks)
 		{
@@ -4448,6 +4457,7 @@ boolean biped_update(
 		biped_check_discard(biped_index);
 	}
 
+	BIPED_PART(13)
 	if (unit_update_animation(biped_index, &animation)==1)
 		biped_jump(biped_index);
 
@@ -4462,6 +4472,7 @@ boolean biped_update(
 	}
 
 	biped_verify_object_vectors(biped_index, "post-update");
+	BIPED_PART(14)
 	profile_exit(biped_update_section);
 
 	return TRUE;
