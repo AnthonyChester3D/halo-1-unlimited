@@ -138,9 +138,31 @@ unsigned long config_changes(void) { return 0; }
 long halo_screen_width(void) { return 640; }
 long halo_screen_commit(void) { return 640; }
 float halo_screen_scale(void) { return 1.0f; }
-void halo_screen_ui_offset(unsigned char centered) { }
+/* oxbox (v1.288): widescreen 2D. With the picture shown 16:9 (oxbox_widescreen), the TV stretches the 640 columns a
+third wider, so 2D drawing is narrowed by 3/4: the menus' (halo_screen_ui_offset: the PC's centering) about the
+viewport's middle; the HUD's (interface.c interface_draw_screen lays it out on a viewport 4/3 wider, so its corners
+sit at the picture's edges) about the viewport's left edge. oxbox_flat_x changes a transform's x row (x_clip = scale *
+x + offset, offset = shift + constant: the pixel offset part scaled with it) for the screen-quad, text and motion
+sensor drawing (rasterizer_xbox_dynavobgeom.c, _text.c, _motion_sensor.c) */
+extern int oxbox_widescreen(void);
+int oxbox_flat_mode; /* 0 as drawn, 1 the menus, 2 the HUD */
+#define FLAT_SCALE 0.75f
+
+void halo_screen_ui_offset(unsigned char centered)
+{
+	oxbox_flat_mode = centered && oxbox_widescreen() ? 1 : 0;
+}
 void halo_screen_ui_offset_view(long view_width) { }
 long halo_screen_ui_offset_current(void) { return 0; }
+
+void oxbox_flat_x(float *scale, float *offset, float constant)
+{
+	if (oxbox_flat_mode)
+	{
+		*scale *= FLAT_SCALE;
+		*offset = FLAT_SCALE * (*offset - constant) + constant + (oxbox_flat_mode == 1 ? 1.0f - FLAT_SCALE : 0.0f);
+	}
+}
 void halo_screen_anti_alias(short x0, short y0, short x1, short y1) { }
 long halo_shadow_map_scale(void) { return 1; }
 int halo_interpolation_enabled(void) { return 0; }

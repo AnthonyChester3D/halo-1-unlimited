@@ -274,6 +274,14 @@ void rasterizer_text_begin(
 		vertex_constants[0][1] = 0.0f;
 		vertex_constants[0][2] = 0.0f;
 		vertex_constants[0][3] = scale.i - (1.0f + 1.0f / window_width);
+#if defined(HALO_XBOX_TARGET)
+		/* oxbox (v1.288): narrowed on a wide screen (oxbox_port.c) */
+		{
+			extern void oxbox_flat_x(float *scale, float *offset, float constant);
+
+			oxbox_flat_x(&vertex_constants[0][0], &vertex_constants[0][3], -(1.0f + 1.0f / window_width));
+		}
+#endif
 		vertex_constants[1][0] = 0.0f;
 		vertex_constants[1][1] = -2.0f / window_height;
 		vertex_constants[1][2] = 0.0f;
