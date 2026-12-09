@@ -708,8 +708,9 @@ void biped_stop_melee_attack(
 #if defined(OXBOX_CORPSE_COUNT)
 /* lab: limp bodies started [0]; stopped while lying limp, by why: other [1], pushed (acceleration) [2], the host said
 moving [3], moved to the host's place [4], nudged toward it [5]; start refused: not at rest [6], airborne [7]; stopped
-before its relaxation ended [8]; bodies' states from the host [9], of them not at rest [10], put right [11] */
-unsigned long limp_lab[12];
+before its relaxation ended [8]; bodies' states from the host [9], of them not at rest [10], put right [11]; start
+held back, the host saying it moves [12] */
+unsigned long limp_lab[13];
 int limp_stop_why;
 #endif
 
@@ -729,14 +730,27 @@ void biped_start_limp_body_physics(
 			limp_lab[6]++;
 		else if (TEST_FLAG(biped->biped.flags, _biped_airborne_bit))
 			limp_lab[7]++;
+		else if (TEST_FLAG(biped->biped.flags, _biped_port_host_body_moving_bit))
+			limp_lab[12]++;
 		else
 			limp_lab[0]++;
 	}
 #endif
+	/* port (v1.289): on a network client, a body come to rest here while its host says it still moves waits for the
+	host's word that it is at rest (network_objects.c distributed_body_set_at_rest; the host repeats it for a body
+	that comes to rest, and sends resting objects round again). Begun before, its limp body was stopped by the host's
+	next word and begun again at its next rest here, over and over while the host's body slid or flew: relaxations
+	(~0.7-1.2 M cycles a tick each on the console) thrown away. xemu, 24 players on Hiatus, two runs each: bodies
+	relaxing a tick 2.5/2.3 -> 1.0/0.9, their work 6.5/4.9 -> 2.3/1.9 M cycles a tick; on Tryhard (half the host's
+	"moving" words) no change. The host's "moving" spells end within 3 s (a few within 10). A body the host never told
+	of here is as before */
 	if (!debug_biped_limp_body_disable &&
 		uses_limp_body_physics &&
 		TEST_FLAG(biped->object.flags, _object_at_rest_bit) &&
 		!TEST_FLAG(biped->biped.flags, _biped_airborne_bit) &&
+#if !defined(OXBOX_LAB_DRAPE_ANYWAY)
+		!TEST_FLAG(biped->biped.flags, _biped_port_host_body_moving_bit) &&
+#endif
 		!TEST_FLAG(biped->biped.flags, _biped_limp_body_physics_active_bit))
 	{
 		biped->biped.limp_body_current_relaxation_iterations = 0;
