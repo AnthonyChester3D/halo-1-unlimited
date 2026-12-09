@@ -467,6 +467,7 @@ static struct
 	long searches, searches_failed, arrivals, give_ups, teleports, ticks;
 	long obstacle_searches;                 /* (v1.265: searches asked for a prop ahead: bots_obstacle_ahead) */
 	long failed_no_path, failed_ledge, failed_stall, teleport_hops;
+	long teleport_waits, teleport_wait_give_ups, teleport_rearms, teleport_step_offs;   /* (v1.291) */
 	long edge_stops;                        /* steps kept off a death cliff (bots_act) */
 	long gap_hops, gap_jumps, gap_links_found, vehicle_links_learned;
 	boolean learned_dirty;                  /* what the bots learned changed since it was last saved */
@@ -641,6 +642,12 @@ struct bots_brain
 	                                           into the match: bots_brain_reset) */
 #if defined(BOTS_LAB_FIRST_ATTACK)
 	boolean lab_attacked;
+#endif
+	long teleport_wait_since;               /* (v1.291) waiting for a teleporter's way out to clear, since then */
+	boolean teleport_rearming;              /* (v1.291) stepping off a pad the game won't send it from yet */
+	boolean teleport_clearing;              /* (v1.291) stepping off a way out someone is coming through */
+#if defined(BOTS_LAB_TELEPORT)
+	long lab_tele_since;
 #endif
 	long weapon_time;                       /* the next weapon choice */
 	short wanted_weapon;                    /* the slot to switch to, NONE */
@@ -949,6 +956,82 @@ static long bots_ground(
 	}
 	--global_current_collision_user_depth;
 	return surface_index;
+}
+
+/* (v1.291) whether there's floor a little out from a teleporter's flag, at the flag's height (a ray down from 1.2
+above it: a counter or a step there is no floor) */
+static boolean bots_teleport_floor_at(
+	real_point3d const *ground,
+	real di,
+	real dj,
+	real out)
+{
+	struct collision_bsp *bsp = global_collision_bsp_get();
+	struct collision_bsp_test_vector_result result;
+	real_point3d origin;
+	real_vector3d vector;
+	boolean floor = FALSE;
+
+	if (!bsp || global_current_collision_user_depth >= MAXIMUM_COLLISION_USER_STACK_DEPTH)
+		return FALSE;
+	global_current_collision_users[global_current_collision_user_depth++] = _collision_user_bipeds;
+	origin.x = ground->x + di * out;
+	origin.y = ground->y + dj * out;
+	origin.z = ground->z + 1.2f;
+	vector.i = 0.f;
+	vector.j = 0.f;
+	vector.k = -1.6f;
+	if (collision_bsp_test_vector(FLAG(_collision_test_front_facing_surfaces_bit), bsp, 0, NULL, &origin, &vector,
+		REAL_MAX, &result))
+	{
+		floor = (real)fabs(origin.z + vector.k * result.t - ground->z) < 0.25f;
+	}
+	--global_current_collision_user_depth;
+	return floor;
+}
+
+#define BOTS_TELEPORT_DIRECTIONS 16
+#define BOTS_TELEPORT_OPEN_SIDE 0.3f        /* (v1.291) a tucked teleporter's way in: this far out on its open side */
+
+/* (v1.291, Freshy's Pizzeria) a teleporter's flag tucked against the level (at the foot of a counter 0.65 high,
+reached from one side only): its way in moved out to its open side (the middle of the widest arc with floor at the
+flag's height 0.3 and 0.7 out), BOTS_TELEPORT_OPEN_SIDE from the flag (the game sends feet within 0.5 of it), so a
+route and Halo's path search lead round to it. Bots had aimed at the flag itself, stopped at the counter's far side
+(the search's nearest reach), and jumped up on the counter, out of the game's reach. A flag with floor all round (or
+none) keeps its way in */
+static void bots_teleport_open_side(
+	real_point3d *way_in)
+{
+	boolean open[BOTS_TELEPORT_DIRECTIONS];
+	short k, open_count = 0, best_run = 0;
+	real best_angle = 0.f;
+
+	for (k = 0; k < BOTS_TELEPORT_DIRECTIONS; k++)
+	{
+		real angle = (real)k * (2.f * (real)3.14159265358979) / BOTS_TELEPORT_DIRECTIONS;
+		real di = (real)cos(angle), dj = (real)sin(angle);
+
+		open[k] = bots_teleport_floor_at(way_in, di, dj, 0.3f) && bots_teleport_floor_at(way_in, di, dj, 0.7f);
+		open_count += open[k] ? 1 : 0;
+	}
+	if (open_count == 0 || open_count == BOTS_TELEPORT_DIRECTIONS)
+		return;
+	for (k = 0; k < BOTS_TELEPORT_DIRECTIONS; k++)
+	{
+		short run;
+
+		if (!open[k] || open[(k + BOTS_TELEPORT_DIRECTIONS - 1) % BOTS_TELEPORT_DIRECTIONS])
+			continue;
+		for (run = 0; run < BOTS_TELEPORT_DIRECTIONS && open[(k + run) % BOTS_TELEPORT_DIRECTIONS]; run++)
+			;
+		if (run > best_run)
+		{
+			best_run = run;
+			best_angle = ((real)k + 0.5f * (real)(run - 1)) * (2.f * (real)3.14159265358979) / BOTS_TELEPORT_DIRECTIONS;
+		}
+	}
+	way_in->x += BOTS_TELEPORT_OPEN_SIDE * (real)cos(best_angle);
+	way_in->y += BOTS_TELEPORT_OPEN_SIDE * (real)sin(best_angle);
 }
 
 /* ---------- moving like a player (milestone 5)
@@ -1634,10 +1717,12 @@ static void bots_route_build(
 		if (target == NONE || target == source || bots_route.waypoints[source].link_count >= BOTS_LINK_MAXIMUM)
 			continue;
 		bots_route.waypoints[target].teleport_target = TRUE;
+		if (!bots_route.waypoints[source].teleport_source)
+			bots_teleport_open_side(&bots_route.waypoints[source].point);
 		bots_route.waypoints[source].teleport_links |= (byte)FLAG(bots_route.waypoints[source].link_count);
 		bots_route.waypoints[source].links[bots_route.waypoints[source].link_count++] = target;
 		bots_route.waypoints[source].teleport_source = TRUE;
-#if defined(OXBOX_TEST_BOTS)
+#if defined(OXBOX_TEST_BOTS) || defined(BOTS_LAB_TELEPORT)
 		bots_log("bots: teleporter %d: way in (%.1f %.1f %.1f) on the ground at (%.1f %.1f %.1f), way out at (%.1f %.1f %.1f)",
 			(int)flag->team_index, flag->position.x, flag->position.y, flag->position.z,
 			bots_route.waypoints[source].point.x, bots_route.waypoints[source].point.y, bots_route.waypoints[source].point.z,
@@ -4041,16 +4126,18 @@ static void bots_report(
 		bots_route.gap_links_found = bots_route.gap_hops = bots_route.gap_jumps = bots_route.vehicle_links_learned = 0;
 	}
 	/* (the Xbox's processor: 733 MHz) */
-	bots_log("bots 10s:%d walking, %ld searches (%ld failed, %ld for props), %ld arrived (%ld teleported), %ld gave up; %d/%d waypoints seen; %.2f ms/tick (search %.2f), most %.2f",
+	bots_log("bots 10s:%d walking, %ld searches (%ld failed, %ld for props), %ld arrived (%ld teleported), %ld gave up; teleporters: %ld waits (%ld gave up), %ld stepped back, %ld stepped off; %d/%d waypoints seen; %.2f ms/tick (search %.2f), most %.2f",
 		bots_route.walking, bots_route.searches, bots_route.searches_failed, bots_route.obstacle_searches,
 		bots_route.arrivals, bots_route.teleports,
-		bots_route.give_ups,
+		bots_route.give_ups, bots_route.teleport_waits, bots_route.teleport_wait_give_ups, bots_route.teleport_rearms,
+		bots_route.teleport_step_offs,
 		visited, bots_route.waypoint_count,
 		(double)bots_route.cycles / 733000.0 / (double)bots_route.ticks,
 		(double)bots_route.search_cycles / 733000.0 / (double)bots_route.ticks,
 		(double)bots_route.cycles_tick_maximum / 733000.0);
 	bots_route.searches = bots_route.searches_failed = bots_route.obstacle_searches = bots_route.arrivals = bots_route.give_ups = 0;
 	bots_route.teleports = 0;
+	bots_route.teleport_waits = bots_route.teleport_wait_give_ups = bots_route.teleport_rearms = bots_route.teleport_step_offs = 0;
 	bots_route.ticks = 0;
 	bots_route.cycles = bots_route.search_cycles = bots_route.cycles_tick_maximum = 0;
 #endif
@@ -4256,6 +4343,85 @@ static boolean bots_obstacle_ahead(
 	return FALSE;
 }
 
+#define BOTS_TELEPORT_EXIT_CLEAR 0.5f                         /* (v1.291) someone this near a way out blocks it (the game:
+                                                                 a body where the one sent would stand) */
+#define BOTS_TELEPORT_QUEUE 1.3f                              /* ... and a bot waits this far from its way in */
+#define BOTS_TELEPORT_WAIT_TICKS (4 * BOTS_TICKS_PER_SECOND)  /* ... this long, then takes another route */
+
+/* (v1.291) whether someone alive stands at a teleporter's way out: the game sends nobody through it then */
+static boolean bots_teleport_exit_taken(
+	real_point3d const *exit,
+	long unit_index)
+{
+	long index;
+
+	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	{
+		struct player_datum *other = bots_player_at(index);
+		real_point3d at;
+
+		if (!other || other->unit_index == NONE || other->unit_index == unit_index || !object_try_and_get(other->unit_index) ||
+			TEST_FLAG(object_get(other->unit_index)->object.damage_flags, _object_dead_bit))
+		{
+			continue;
+		}
+		object_get_origin(other->unit_index, &at);
+		if (bots_distance2d(&at, exit) < BOTS_TELEPORT_EXIT_CLEAR && (real)fabs(at.z - exit->z) < 2.f)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* (v1.291) a teleporter's flag by its way in's waypoint (the flag dropped onto the ground): the game sends a player
+whose feet come within 0.5 of the flag itself */
+static boolean bots_teleport_flag(
+	real_point3d const *ground,
+	real_point3d *flag_position)
+{
+	struct scenario *scenario = global_scenario_get();
+	real best = 1.f;
+	boolean found = FALSE;
+	long index;
+
+	for (index = 0; index < scenario->netgame_flags.count; index++)
+	{
+		struct scenario_netgame_flag const *flag = TAG_BLOCK_GET_ELEMENT(&scenario->netgame_flags, index,
+			struct scenario_netgame_flag);
+
+		if (flag->type == _netgame_flag_teleporter_source && bots_distance2d(&flag->position, ground) < best)
+		{
+			best = bots_distance2d(&flag->position, ground);
+			*flag_position = flag->position;
+			found = TRUE;
+		}
+	}
+	return found;
+}
+
+/* (v1.291) a step straight away from a point (a teleporter's pad) */
+static void bots_step_away(
+	struct bots_brain *brain,
+	real_point3d const *position,
+	real_point3d const *point)
+{
+	real di = position->x - point->x, dj = position->y - point->y;
+	real length = (real)sqrt(di * di + dj * dj);
+
+	if (length < 0.05f)
+	{
+		di = (real)cos(brain->yaw);
+		dj = (real)sin(brain->yaw);
+		length = 1.f;
+	}
+	brain->move_i = di / length;
+	brain->move_j = dj / length;
+	/* (not stuck: the hop waits) */
+	brain->progress_point = *position;
+	brain->progress_time = game_time_get();
+	if (brain->hop_deadline)
+		brain->hop_deadline++;
+}
+
 static void bots_walk(
 	struct bots_brain *brain,
 	long absolute_player_index,
@@ -4267,7 +4433,8 @@ static void bots_walk(
 	real_point3d position;
 	real_point3d const *target;
 	real_point3d const *hop_point;
-	boolean teleported, teleport_hop;
+	boolean teleported, teleport_hop, teleport_near = FALSE;
+	real_point3d flag_position;
 	real move_i, move_j, length;
 	real desired_yaw;
 	long index;
@@ -4312,6 +4479,11 @@ static void bots_walk(
 			brain->arrival_time = now;
 	}
 	teleported = bots_distance3d(&brain->last_position, &position) > BOTS_TELEPORT_DISTANCE;
+#if defined(BOTS_LAB_TELEPORT)
+	if (teleported && brain->last_position.x != 0.f)
+		bots_log("bots lab: teleported from (%.2f %.2f %.2f) to (%.2f %.2f %.2f)", brain->last_position.x,
+			brain->last_position.y, brain->last_position.z, position.x, position.y, position.z);
+#endif
 	brain->last_position = position;
 	if (teleported)
 	{
@@ -4361,6 +4533,140 @@ static void bots_walk(
 	/* (a teleporter's hop: onto its way in, the waypoint the bot just reached) */
 	teleport_hop = bots_teleport_hop(brain);
 	hop_point = teleport_hop ? &bots_route.waypoints[brain->from_waypoint].point : &waypoint->point;
+#if defined(BOTS_LAB_TELEPORT)
+	if (teleport_hop && bots_distance2d(&position, hop_point) < 2.f)
+	{
+		if (!brain->lab_tele_since)
+			brain->lab_tele_since = now;
+		else if (now - brain->lab_tele_since == 3 * BOTS_TICKS_PER_SECOND)
+			bots_log("bots lab: teleporter wait 3 s: bot at (%.2f %.2f %.2f), way in (%.2f %.2f %.2f): across %.2f, up %.2f; stuck %d, path %d, straight %d, target %d",
+				position.x, position.y, position.z, hop_point->x, hop_point->y, hop_point->z,
+				bots_distance2d(&position, hop_point), position.z - hop_point->z, (int)brain->stuck_level,
+				(int)brain->path_valid, (int)brain->straight, (int)brain->target_visible);
+	}
+	else
+		brain->lab_tele_since = 0;
+#endif
+	/* (v1.291, Llama: bots side-stepped by Freshy's Pizzeria's teleporters instead of going through) the game sends
+	nobody through a teleporter while someone stands at its way out, telefrags whoever stands there 3 s (game_engine.c,
+	players.c), and doesn't send a player from the pad it came out on until it has been a world unit away
+	(teleporter_index). On a pad that works both ways the way out is the other's way in: bots came out on it and
+	stood there for a route back through it, or waited on both pads at once, each holding the other off */
+	if (!brain->driving)
+	{
+		struct player_datum const *player = bots_player_at(absolute_player_index);
+
+		/* (someone is trying to come through where this bot stands: off it) */
+		if (player && player->telefrag_timeout > 0 && !teleport_hop)
+		{
+			short nearest = NONE;
+			real best = 1.5f;
+
+			for (index = 0; index < bots_route.waypoint_count; index++)
+			{
+				struct bots_waypoint const *pad = &bots_route.waypoints[index];
+
+				if ((pad->teleport_source || pad->teleport_target) && bots_distance2d(&position, &pad->point) < best)
+				{
+					best = bots_distance2d(&position, &pad->point);
+					nearest = (short)index;
+				}
+			}
+			if (nearest != NONE)
+			{
+				if (!brain->teleport_clearing)
+					bots_route.teleport_step_offs++;
+				brain->teleport_clearing = TRUE;
+				bots_step_away(brain, &position, &bots_route.waypoints[nearest].point);
+				return;
+			}
+		}
+		brain->teleport_clearing = FALSE;
+		if (teleport_hop)
+		{
+			real near = bots_distance2d(&position, hop_point);
+
+			/* (out of the pad it came out on, first: a world unit away, then back on) */
+			if (player && player->teleporter_index != NONE && near < 1.3f)
+			{
+				if (!brain->teleport_rearming)
+					bots_route.teleport_rearms++;
+				brain->teleport_rearming = TRUE;
+				bots_step_away(brain, &position, hop_point);
+				return;
+			}
+			brain->teleport_rearming = FALSE;
+			/* (its way out taken: waiting off the pad, then another way) */
+			if (near < BOTS_TELEPORT_QUEUE + 1.f && bots_teleport_exit_taken(&waypoint->point, unit_index))
+			{
+				if (!brain->teleport_wait_since)
+				{
+					brain->teleport_wait_since = now;
+					bots_route.teleport_waits++;
+				}
+				if (now - brain->teleport_wait_since > BOTS_TELEPORT_WAIT_TICKS)
+				{
+					bots_route.teleport_wait_give_ups++;
+					brain->teleport_wait_since = 0;
+					bots_avoid(brain, brain->from_waypoint, now);
+					brain->route_count = 0;
+					brain->path_valid = FALSE;
+					brain->hop_deadline = 0;
+					brain->plan_retry_time = now;
+					return;
+				}
+				if (near < BOTS_TELEPORT_QUEUE)
+					bots_step_away(brain, &position, hop_point);
+				else
+				{
+					brain->progress_point = position;
+					brain->progress_time = now;
+					if (brain->hop_deadline)
+						brain->hop_deadline++;
+				}
+				return;
+			}
+			brain->teleport_wait_since = 0;
+			/* (onto the pad: only feet within 0.5 of the teleporter's flag are sent, and a flag can be tucked against
+			the level (Freshy's Pizzeria's, at the foot of a counter 0.65 high: reached from its open side only). Near
+			it a stuck bot searches again rather than jumping (its jump put bots up on the counter, out of the game's
+			reach); one up on something over the flag steps off it; close in, straight at the flag; under a flag in the
+			air, a jump for it) */
+			if (near < 1.5f && bots_teleport_flag(hop_point, &flag_position))
+			{
+				real across = bots_distance2d(&position, &flag_position);
+
+				teleport_near = TRUE;
+				if (position.z > flag_position.z + 0.4f && across < 1.2f)
+				{
+					bots_step_away(brain, &position, &flag_position);
+					return;
+				}
+				if (across >= 0.8f)
+					goto walk_on;
+				if (across < 0.35f && flag_position.z > position.z + 0.45f && !brain->jump)
+				{
+					brain->jump = TRUE;
+					brain->jump_crouch = TRUE;
+					brain->jump_time = now;
+					brain->jump_start_z = position.z;
+					brain->jump_goal = 0.f;
+				}
+				/* (at its way in: the open side's spot, or the flag's ground) */
+				across = bots_distance2d(&position, hop_point);
+				if (across > 0.05f)
+				{
+					brain->move_i = (hop_point->x - position.x) / across;
+					brain->move_j = (hop_point->y - position.y) / across;
+				}
+				brain->stuck_level = 0;
+				brain->progress_point = position;
+				brain->progress_time = now;
+				return;
+			}
+		}
+	}
+walk_on:
 
 	/* (v1.230) a driver: straight at the furthest of the next few waypoints on its route it sees (a vehicle's height
 	clear, within BOTS_DRIVE_LOOK), the hops before it skipped; none seen, Halo's search as before. A person's
@@ -4567,6 +4873,9 @@ static void bots_walk(
 		if (bots_distance3d(&position, &brain->progress_point) < BOTS_PROGRESS_DISTANCE ||
 			(same_target && target_distance > brain->progress_target_distance - 0.5f))
 		{
+			/* ((v1.291) by a teleporter: no jumps, a new search) */
+			if (teleport_near && brain->stuck_level < 2)
+				brain->stuck_level = 2;
 			switch (++brain->stuck_level)
 			{
 			case 1:
