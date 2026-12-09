@@ -1014,8 +1014,8 @@ static void showcase_playlist_write(
 		hmp_maps_scan();
 	count = hmp_maps_count();
 	length = halo_linux_snprintf(text, SHOWCASE_PLAYLIST_TEXT,
-		"# Halo 1 Unlimited: the maps the showcase and the bot trainer play, by folder (rewritten each boot, keeping\r\n"
-		"# your edits). \"off\" after a folder or a map leaves it out; new maps come in on. Edit it on a PC, copy it back.\r\n");
+		"# H1U: the maps the showcase and bot trainer play, by folder (rewritten each boot, keeping\r\n"
+		"# your edits). \"off\" after a folder or map leaves it out; new maps come in on.\r\n");
 	section[0] = 0;
 	/* (stock first, then the folder maps by folder, in the order the maps folder lists them) */
 	for (pass = 0; pass < 2; pass++)

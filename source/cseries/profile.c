@@ -442,7 +442,7 @@ static void profile_timesection_end(
 
 const char *header_strings[NUMBER_OF_PROFILE_DUMP_FORMAT_MODES] =
 {
-	"section\t                                     total calls / time           av. calls / time      peak calls / time\r\n",
+	"section\ttotal calls/time\tav. calls/time\tpeak calls/time\r\n",
 	"|t|rthis frame|taverage|tpeak|n"
 };
 

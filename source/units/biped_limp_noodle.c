@@ -31,6 +31,8 @@ symbols in this file:
 
 /* ---------- headers */
 
+#include <stdlib.h>
+
 #include "cseries.h"
 #include "cseries/errors.h"
 #include "math/real_math.h"
@@ -304,10 +306,18 @@ static struct
 	long objects[DRAPE_NEAR_OBJECTS];
 } drape_near = { NONE };
 
+/* (v1.293) a drape step's fall and push, in ticks' fractions (drape_step); 0: a tick's own */
+static struct
+{
+	real fall;
+	real push;
+} drape_step_override;
+
 #if defined(OXBOX_CORPSE_COUNT)
 unsigned long drape_lab[12];   /* lab: rays in full / level only / outside; mismatches; up/level/down rays and hits; gathers NONE */
 #endif
 
+#if defined(OXBOX_DRAPE_CLUSTERS)
 /* oxbox (v1.292): the clusters about a draping body, kept for its drape. Nearly all of drape_near_gather's time was the
 level's test for the leaves its sphere is in (xemu, 24 players on Hiatus: 215-295 kcycles a gather, the objects 20),
 every relaxation tick; the body barely moves while it drapes. The clusters of a sphere half a unit bigger are kept
@@ -315,7 +325,9 @@ while the gather's sphere stays inside it (the level is fixed; a new map's game 
 its own collision BSP, so either drops them), and the objects come from them by the gather's own distance test. Those
 clusters hold every cluster the gather's own leaves are in, so it finds the same objects, or one more where an
 object's sphere reaches the gather's from a cluster only the bigger sphere's leaves are in: then that ray is tested
-in full, as it would be with an object there. */
+in full, as it would be with an object there.
+(v1.293) Off unless OXBOX_DRAPE_CLUSTERS: with the drape in steps (drape_step) the gather runs one tick in five and this
+saved little, and 3 of 20 xemu lab runs with it froze the emulator (0 of 7 without; unexplained, maybe xemu). */
 enum
 {
 	DRAPE_CLUSTER_BODIES = 6,   /* (6: 1-3 drape at once; a 7th works its clusters out again; 8 spilled the resident image into a page) */
@@ -332,7 +344,7 @@ static struct drape_clusters
 	real radius;
 	short count;   /* NONE: too many: gathered as before */
 	short clusters[DRAPE_CLUSTERS];
-} drape_clusters[DRAPE_CLUSTER_BODIES];
+} *drape_clusters;   /* (DRAPE_CLUSTER_BODIES, from the game's heap at the first drape: no room in the resident image) */
 
 static struct drape_clusters *drape_clusters_for(
 	long biped_index,
@@ -341,9 +353,21 @@ static struct drape_clusters *drape_clusters_for(
 {
 	void const *bsp = global_collision_bsp_get();
 	long now = game_time_get();
-	struct drape_clusters *oldest = &drape_clusters[0];
+	struct drape_clusters *oldest;
 	short k;
 
+	if (!drape_clusters)
+	{
+		drape_clusters = malloc(sizeof(*drape_clusters) * DRAPE_CLUSTER_BODIES);
+		if (!drape_clusters)
+			return NULL;
+		for (k = 0; k < DRAPE_CLUSTER_BODIES; k++)
+		{
+			drape_clusters[k].biped_index = NONE;
+			drape_clusters[k].used_time = -1;
+		}
+	}
+	oldest = &drape_clusters[0];
 	for (k = 0; k < DRAPE_CLUSTER_BODIES; k++)
 	{
 		struct drape_clusters *kept = &drape_clusters[k];
@@ -368,20 +392,21 @@ static struct drape_clusters *drape_clusters_for(
 	return oldest;
 }
 
+#endif
+
 static void drape_near_gather(
 	long biped_index,
 	unsigned long flags)
 {
 	struct object_datum const *object = object_get(biped_index);
+#if defined(OXBOX_DRAPE_CLUSTERS)
 	struct drape_clusters *kept;
+#endif
 
 	drape_near.center = object->object.bounding_sphere_center;
 	drape_near.radius = object->object.bounding_sphere_radius + 0.5f;
-#if defined(OXBOX_LAB_DRAPE_NO_CLUSTERS)
-	kept = NULL;
-#else
+#if defined(OXBOX_DRAPE_CLUSTERS)
 	kept = LIMP_GATHER(drape_clusters_for(biped_index, &drape_near.center, drape_near.radius));
-#endif
 	if (kept && kept->count != NONE)
 	{
 		drape_near.count = LIMP_GATHER(collision_objects_in_clusters(
@@ -416,6 +441,7 @@ static void drape_near_gather(
 #endif
 	}
 	else
+#endif
 		drape_near.count = LIMP_GATHER(collision_objects_in_sphere(
 			flags,
 			&drape_near.center,
@@ -530,6 +556,8 @@ static void biped_limp_noodle_move_relax_and_constrain_positions(
 	byte total_iterations;
 	byte current_iteration;
 	real relaxation_fraction;
+	real fall_fraction;
+	real push_fraction;
 	unsigned long moved_node_flags[BIT_VECTOR_SIZE_IN_LONGS(MAXIMUM_NODES_PER_ANIMATION)];
 	short node_queue[MAXIMUM_NODES_PER_ANIMATION];
 	real_vector3d velocity;
@@ -566,6 +594,16 @@ static void biped_limp_noodle_move_relax_and_constrain_positions(
 		return;
 	if (current_iteration >= total_iterations)
 		goto collision_user_end;
+	fall_fraction = relaxation_fraction;
+	push_fraction = relaxation_fraction;
+#if defined(HALO_XBOX_TARGET)
+	/* (v1.293: a step of several ticks at once: drape_step) */
+	if (drape_step_override.fall > 0.f)
+	{
+		fall_fraction = drape_step_override.fall;
+		push_fraction = drape_step_override.push;
+	}
+#endif
 
 #if defined(HALO_XBOX_TARGET) && !defined(OXBOX_LAB_DRAPE_NO_NEIGHBOURS)
 	/* oxbox (v1.292): a draping body walked the objects of its clusters (every body, weapon and player there) at least
@@ -624,7 +662,7 @@ static void biped_limp_noodle_move_relax_and_constrain_positions(
 					&velocity,
 					0.f,
 					0.f,
-					relaxation_fraction * -0.032086615f);
+					fall_fraction * -0.032086615f);
 				position = &node_matrices[node_index].position;
 				parent_position = &node_matrices[node->parent_node_index].position;
 				vector_from_points3d(parent_position, position, &segment);
@@ -741,7 +779,7 @@ static void biped_limp_noodle_move_relax_and_constrain_positions(
 									point_from_line3d(
 										endpoint_index == 0 ? position : parent_position,
 										&collision.plane.n,
-										relaxation_fraction * push_distance[endpoint_index],
+										push_fraction * push_distance[endpoint_index],
 										endpoint_index == 0 ? position : parent_position);
 								}
 							}
@@ -991,6 +1029,167 @@ static void biped_limp_noodle_adjust_orientations(
 unsigned long relax_start_lab[2];
 #endif
 
+#if defined(HALO_XBOX_TARGET)
+/* oxbox (v1.293, Llama: "measure once how far the drape needs to go and then just lerp"): a drape's 20 ticks each
+lowered every node a little (the tick's fraction of 0.032) and tested it, and each bone, against the level: about
+0.9 ms a draping body a tick on a console, 2.0-2.8 ms a tick of dead bodies' work on Tryhard with 32 players. Now
+it works out DRAPE_STEP_TICKS ticks at once (its nodes lowered by those ticks' fractions together, a bone's push out
+of the level by them too, at most a whole push) and the nodes move to that pose in a straight line, a slice a tick,
+turning as they go (biped_limp_noodle_adjust_orientations, as each tick did): 4 tests of the level a drape, not 20.
+A body not drawn on the tick before, or pushed (its drape starting again), starts a new step. Bodies are cosmetic
+(nothing collides with their nodes); the lab build OXBOX_DRAPE_COMPARE measures how far its nodes end from the old
+drape's. DRAPE_STEP_TICKS 1: as before */
+#if !defined(DRAPE_STEP_TICKS)
+#define DRAPE_STEP_TICKS 5
+#endif
+enum
+{
+	DRAPE_STEP_BODIES = 6
+};
+
+struct drape_step_body
+{
+	long biped_index;
+	long last_tick;
+	short step_start;
+	short step_end;
+	real_point3d target[MAXIMUM_NODES_PER_ANIMATION];
+#if defined(OXBOX_DRAPE_COMPARE)
+	boolean compared;
+	real_point3d old_drape[MAXIMUM_NODES_PER_ANIMATION];
+#endif
+};
+
+static struct drape_step_body *drape_steps;   /* (DRAPE_STEP_BODIES, from the game's heap at the first drape) */
+
+#if defined(OXBOX_DRAPE_COMPARE)
+unsigned long drape_compare_lab[4];   /* lab: drapes compared, sum of their nodes' mean differences and the largest (1/1000 wu) */
+#endif
+
+static boolean drape_step(
+	long biped_index,
+	struct biped_datum *biped,
+	real_matrix4x3 *node_matrices,
+	long node_count)
+{
+	long now = game_time_get();
+	short tick = biped->biped.limp_body_current_relaxation_iterations;
+	short total = biped->biped.limp_body_max_relaxation_iterations;
+	struct drape_step_body *body = NULL;
+	struct drape_step_body *oldest;
+	long node_index;
+	short k;
+
+	if (DRAPE_STEP_TICKS <= 1 || total <= 0 || total >= 30 || tick >= total)
+		return FALSE;
+	if (!drape_steps)
+	{
+		drape_steps = malloc(sizeof(*drape_steps) * DRAPE_STEP_BODIES);
+		if (!drape_steps)
+			return FALSE;
+		for (k = 0; k < DRAPE_STEP_BODIES; k++)
+		{
+			drape_steps[k].biped_index = NONE;
+			drape_steps[k].last_tick = -1;
+		}
+	}
+	oldest = &drape_steps[0];
+	for (k = 0; k < DRAPE_STEP_BODIES; k++)
+	{
+		if (drape_steps[k].biped_index == biped_index)
+		{
+			body = &drape_steps[k];
+			break;
+		}
+		if (drape_steps[k].last_tick < oldest->last_tick || drape_steps[k].last_tick > now)
+			oldest = &drape_steps[k];
+	}
+	for (node_index = 0; node_index < node_count; node_index++)
+		last_positions[node_index] = node_matrices[node_index].position;
+	if (!body || body->last_tick != now - 1 || tick < body->step_start || tick >= body->step_end)
+	{
+		short ticks = (short)MIN(DRAPE_STEP_TICKS, total - tick);
+		real fall = 0.f;
+		short covered;
+
+		if (!body)
+			body = oldest;
+#if defined(OXBOX_DRAPE_COMPARE)
+		/* (lab: the old drape, its 20 ticks one by one, on a copy, from this drape's start) */
+		if (tick == 0)
+		{
+			real_matrix4x3 copy[MAXIMUM_NODES_PER_ANIMATION];
+			real_point3d before[MAXIMUM_NODES_PER_ANIMATION];
+
+			csmemcpy(copy, node_matrices, sizeof(real_matrix4x3) * node_count);
+			for (covered = 0; covered < total; covered++)
+			{
+				for (node_index = 0; node_index < node_count; node_index++)
+					before[node_index] = copy[node_index].position;
+				drape_step_override.fall = drape_step_override.push = (real)(covered + 1) / (real)total;
+				biped_limp_noodle_move_relax_and_constrain_positions(biped_index, copy);
+				biped_limp_noodle_adjust_orientations(biped_index, copy, node_count, before);
+			}
+			drape_step_override.fall = 0.f;
+			for (node_index = 0; node_index < node_count; node_index++)
+				body->old_drape[node_index] = copy[node_index].position;
+			body->compared = TRUE;
+		}
+		else if (body->biped_index != biped_index)
+			body->compared = FALSE;
+#endif
+		for (covered = tick; covered < tick + ticks; covered++)
+			fall += (real)(covered + 1) / (real)total;
+		drape_step_override.fall = fall;
+		drape_step_override.push = MIN(fall, 1.f);
+		biped_limp_noodle_move_relax_and_constrain_positions(biped_index, node_matrices);
+		drape_step_override.fall = 0.f;
+		body->biped_index = biped_index;
+		body->step_start = tick;
+		body->step_end = (short)(tick + ticks);
+		for (node_index = 0; node_index < node_count; node_index++)
+		{
+			body->target[node_index] = node_matrices[node_index].position;
+			node_matrices[node_index].position = last_positions[node_index];
+		}
+	}
+	body->last_tick = now;
+	{
+		real slice = 1.f / (real)(body->step_end - tick);
+
+		for (node_index = 0; node_index < node_count; node_index++)
+		{
+			real_point3d *position = &node_matrices[node_index].position;
+
+			position->x += (body->target[node_index].x - position->x) * slice;
+			position->y += (body->target[node_index].y - position->y) * slice;
+			position->z += (body->target[node_index].z - position->z) * slice;
+		}
+	}
+	biped_limp_noodle_adjust_orientations(biped_index, node_matrices, node_count, last_positions);
+#if defined(OXBOX_DRAPE_COMPARE)
+	if (tick == total - 1 && body->compared)
+	{
+		real sum = 0.f, most = 0.f;
+
+		for (node_index = 0; node_index < node_count; node_index++)
+		{
+			real d = distance3d(&node_matrices[node_index].position, &body->old_drape[node_index]);
+
+			sum += d;
+			most = MAX(most, d);
+		}
+		drape_compare_lab[0]++;
+		drape_compare_lab[1] += (unsigned long)(1000.f * sum / (real)node_count);
+		drape_compare_lab[2] = MAX(drape_compare_lab[2], (unsigned long)(1000.f * most));
+		drape_compare_lab[3] += (unsigned long)(1000.f * most);
+		body->compared = FALSE;
+	}
+#endif
+	return TRUE;
+}
+#endif
+
 boolean biped_limp_noodle_relax_nodes_onto_environment(
 	long biped_index)
 {
@@ -1038,6 +1237,16 @@ boolean biped_limp_noodle_relax_nodes_onto_environment(
 		}
 #endif
 
+#if defined(HALO_XBOX_TARGET)
+		if (drape_step(biped_index, biped, node_matrices, animation_graph->nodes.count))
+		{
+#if defined(OXBOX_CORPSE_COUNT)
+			turn_t0 = __builtin_ia32_rdtsc();
+#endif
+		}
+		else
+#endif
+		{
 		for (node_index = 0; node_index < animation_graph->nodes.count; node_index++)
 		{
 			last_positions[node_index] =
@@ -1056,6 +1265,7 @@ boolean biped_limp_noodle_relax_nodes_onto_environment(
 			node_matrices,
 			animation_graph->nodes.count,
 			last_positions);
+		}
 #if defined(OXBOX_CORPSE_COUNT)
 		limp_cycles[4] += __builtin_ia32_rdtsc() - turn_t0;
 		limp_calls[4]++;

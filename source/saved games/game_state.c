@@ -589,7 +589,7 @@ static boolean game_state_header_valid(
 	/* port: why a saved game is not loaded, for the log */
 	if (!valid)
 	{
-		error(_error_silent, "saved game refused: map '%s' (here '%s'), allocations %08lx (%08lx), players %d (%d), checksum %08lx (%08lx)",
+		error(_error_silent, "saved game refused: map '%s' (here '%s'), alloc %08lx (%08lx), players %d (%d), sum %08lx (%08lx)",
 			header->map_name, tag_get_name(global_scenario_index),
 			(unsigned long)header->allocation_size_checksum, (unsigned long)game_state_globals.allocation_size_checksum,
 			header->player_count, player_spawn_count,

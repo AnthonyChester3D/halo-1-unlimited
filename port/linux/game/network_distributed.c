@@ -4363,13 +4363,11 @@ static void distributed_note_client_clock(
 		}
 		else if (++clock->fast_windows == 1)
 		{
-			error(_error_log, "machine #%ld's game runs %.2f times as fast as this host's (%ld ticks ahead): "
-				"its players' predictions refused", machine_index, rate, ahead);
+			error(_error_log, "machine #%ld runs %.2fx this host's speed (%ld ticks ahead): its predictions refused", machine_index, rate, ahead);
 		}
 		else if (clock->fast_windows >= CLIENT_CLOCK_FAST_WINDOWS && clock->ahead_on_stream)
 		{
-			error(_error_log, "machine #%ld's game ran %.2f times as fast as this host's for %d seconds "
-				"(%ld ticks ahead): dropped", machine_index, rate,
+			error(_error_log, "machine #%ld ran %.2fx this host's speed for %d s (%ld ticks ahead): dropped", machine_index, rate,
 				CLIENT_CLOCK_FAST_WINDOWS * CLIENT_CLOCK_WINDOW_MILLISECONDS / 1000, ahead);
 			{
 				char names[64];
@@ -4410,8 +4408,7 @@ static void distributed_note_client_clock(
 				char reason[96];
 				char address[32];
 
-				error(_error_log, "machine #%ld's datagrams: its game %.2fx as fast for %d s (%ld ticks ahead), "
-					"its stream not: kept (unverified)", machine_index, rate,
+				error(_error_log, "machine #%ld's datagrams %.2fx fast for %d s (%ld ahead), its stream not: kept", machine_index, rate,
 					CLIENT_CLOCK_FAST_WINDOWS * CLIENT_CLOCK_WINDOW_MILLISECONDS / 1000, ahead);
 				distributed_machine_player_names(machine_index, names, sizeof(names));
 				snprintf(reason, sizeof(reason), "unverified speed hack (its datagrams only, not dropped: "
