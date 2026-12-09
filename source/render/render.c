@@ -227,16 +227,7 @@ static void render_nonplayer_frame(
 	case 0:
 		/* letterbox bars and split screen dividers: laid out from the
 		viewport, so not centered like the menus on a wide screen */
-#if defined(HALO_XBOX_TARGET)
-		/* oxbox (v1.288): the Xbox's wide screen is the same 640 columns stretched: the overlays' text (titles, the
-		lobby's labels, prompts) narrowed about the middle like the menus; the bars and dividers across the screen keep
-		their width (rasterizer_xbox_dynavobgeom.c) */
-		halo_screen_ui_offset(TRUE);
-#endif
 		interface_draw_fullscreen_overlays();
-#if defined(HALO_XBOX_TARGET)
-		halo_screen_ui_offset(FALSE);
-#endif
 		rasterizer_debug_draw();
 		break;
 

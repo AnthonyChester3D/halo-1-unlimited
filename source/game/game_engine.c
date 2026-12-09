@@ -1455,22 +1455,6 @@ static void rasterize_in_game_score_draw_line(
 	narrow_tab_stops[3] = 260;
 	wide_tab_stops[3] = 410;
 
-#if defined(HALO_XBOX_TARGET)
-	/* oxbox (v1.288): laid out from the window's left for 640 columns: centred on the HUD's wider viewport (interface.c) */
-	/* (its columns are tab stops from the viewport's left: moved as far) */
-	{
-		void interface_hud_wide_center(rectangle2d *bounds);
-		short left = bounds.x0;
-		short k;
-
-		interface_hud_wide_center(&bounds);
-		for (k = 0; k < 4; k++)
-		{
-			narrow_tab_stops[k] += bounds.x0 - left;
-			wide_tab_stops[k] += bounds.x0 - left;
-		}
-	}
-#endif
 	if (bounds.x1 - bounds.x0 > 320)
 		tab_stops = wide_tab_stops;
 	else
@@ -4671,16 +4655,6 @@ void game_engine_post_rasterize(
 			break;
 		case game_engine_mode_postgame_rasterize_delay:
 		case game_engine_mode_postgame_rasterize:
-#if defined(HALO_XBOX_TARGET)
-			/* oxbox (v1.288): laid out for 640 columns: on a wide screen narrowed about the middle as the menus, not
-			on the HUD's wider viewport (interface.c) */
-			{
-				void interface_hud_wide_end(void);
-
-				interface_hud_wide_end();
-				halo_screen_ui_offset(TRUE);
-			}
-#endif
 			game_engine_post_rasterize_post_game();
 			break;
 		default:
