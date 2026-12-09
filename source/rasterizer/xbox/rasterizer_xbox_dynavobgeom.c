@@ -342,6 +342,36 @@ void _rasterizer_psuedo_dynamic_screen_quad_draw(
 		vertex_constants[18] = 0.0f;
 		vertex_constants[19] = 1.0f;
 
+#if defined(HALO_XBOX_TARGET)
+		/* oxbox (v1.288): narrowed on a wide screen (oxbox_port.c); in the menus a quad across the whole screen (a
+		background, a fade, the letterbox bars) keeps its width */
+		{
+			extern int oxbox_flat_mode;
+			extern void oxbox_flat_x(float *scale, float *offset, float constant);
+			boolean across = FALSE;
+
+			if (oxbox_flat_mode == 1)
+			{
+				real shift = parameters->offset ? parameters->offset->i : 0.0f;
+				real lowest = vertices[0].position.x + shift;
+				real highest = lowest;
+
+				for (vertex_index = 1; vertex_index < NUMBER_OF_VERTICES_PER_QUADRILATERAL; vertex_index++)
+				{
+					real x = vertices[vertex_index].position.x + shift;
+
+					if (x < lowest)
+						lowest = x;
+					if (x > highest)
+						highest = x;
+				}
+				across = lowest <= 1.0f && highest >= width - 1.0f;
+			}
+			if (!across)
+				oxbox_flat_x(&vertex_constants[0], &vertex_constants[3], -(1.0f / width + 1.0f));
+		}
+#endif
+
 		map_constants[0] = parameters->map_texture_scale[1].i;
 		map_constants[1] = parameters->map_texture_scale[1].j;
 		map_constants[2] = parameters->map_texture_scale[2].i;

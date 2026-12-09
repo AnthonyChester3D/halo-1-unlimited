@@ -656,6 +656,67 @@ void interface_draw_bitmap_modulated(
 	return;
 }
 
+#if defined(HALO_XBOX_TARGET)
+/* oxbox (v1.288): on a wide screen the TV stretches the 640-wide picture to 16:9: the HUD is laid out on a viewport 4/3
+wider (its corners at the picture's edges; the scoreboard centred in it; nav points projected into it) and drawn
+narrowed by 3/4 (oxbox_port.c oxbox_flat_x), so each piece keeps its shape and its corner. The post-game screens are
+laid out for 640 columns: interface_hud_wide_end, then narrowed about the middle as the menus (game_engine.c) */
+static struct
+{
+	boolean on;
+	rectangle2d window_bounds;
+	rectangle2d viewport_bounds;
+} hud_wide;
+
+static void interface_hud_wide_begin(
+	void)
+{
+	extern int oxbox_widescreen(void);
+	extern int oxbox_flat_mode;
+
+	if (oxbox_widescreen())
+	{
+		short x0 = render.camera.viewport_bounds.x0;
+
+		hud_wide.on = TRUE;
+		hud_wide.window_bounds = render.camera.window_bounds;
+		hud_wide.viewport_bounds = render.camera.viewport_bounds;
+		render.camera.window_bounds.x0 = (short)(x0 + (hud_wide.window_bounds.x0 - x0) * 4 / 3);
+		render.camera.window_bounds.x1 = (short)(x0 + (hud_wide.window_bounds.x1 - x0) * 4 / 3);
+		render.camera.viewport_bounds.x1 = (short)(x0 + (hud_wide.viewport_bounds.x1 - x0) * 4 / 3);
+		oxbox_flat_mode = 2;
+	}
+}
+
+/* (a piece laid out at fixed places from the window's left, for 640 columns: its bounds centred in the wider viewport) */
+void interface_hud_wide_center(
+	rectangle2d *bounds)
+{
+	if (hud_wide.on)
+	{
+		short extra = (short)((render.camera.window_bounds.x1 - render.camera.window_bounds.x0) -
+			(hud_wide.window_bounds.x1 - hud_wide.window_bounds.x0));
+
+		bounds->x0 += extra / 2;
+		bounds->x1 -= extra - extra / 2;
+	}
+}
+
+void interface_hud_wide_end(
+	void)
+{
+	extern int oxbox_flat_mode;
+
+	if (hud_wide.on)
+	{
+		hud_wide.on = FALSE;
+		render.camera.window_bounds = hud_wide.window_bounds;
+		render.camera.viewport_bounds = hud_wide.viewport_bounds;
+	}
+	oxbox_flat_mode = 0;
+}
+#endif
+
 void interface_draw_screen(
 	void)
 {
@@ -810,8 +871,14 @@ void interface_draw_screen(
 	}
 	OXBOX_PERF_MARK(_oxbox_perf_hud_screen_effect)
 
+#if defined(HALO_XBOX_TARGET)
+	interface_hud_wide_begin();
+#endif
 	hud_draw_screen();
 	game_engine_post_rasterize();
+#if defined(HALO_XBOX_TARGET)
+	interface_hud_wide_end();
+#endif
 	OXBOX_PERF_MARK(_oxbox_perf_hud_game_engine)
 
 	return;
