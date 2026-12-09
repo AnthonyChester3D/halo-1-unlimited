@@ -77,6 +77,11 @@ boolean hmp_coop_online(short how, boolean locked);
 
 /* ---------- constants */
 
+/* the players of a game with bots: one this machine hosts (bots_update does nothing elsewhere; their actions are
+built by the host's update, player_queues_new.c). An Xbox hosts at most HALO_PORT_MAXIMUM_HOSTED_PLAYERS, its players
+at their slots in its game, under it: the brains for the 32 players it joins were 13 KB more (v1.294) */
+#define BOTS_PLAYERS HALO_PORT_MAXIMUM_HOSTED_PLAYERS
+
 enum
 {
 	/* between two changes to the bots (milliseconds): one at a time, and
@@ -276,7 +281,7 @@ static void bots_test_update(
 	void)
 {
 	static long next_kill_time = 0;
-	static long last_units[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+	static long last_units[BOTS_PLAYERS];
 	static long kill_turn = 0;
 	long index;
 
@@ -285,7 +290,7 @@ static void bots_test_update(
 		next_kill_time = 0;
 		return;
 	}
-	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	for (index = 0; index < BOTS_PLAYERS; index++)
 	{
 		struct player_datum *player = bots_player_at(index);
 		long unit_index = player && player->network_player_data.controller_index >= NETWORK_BOT_CONTROLLER_FIRST ?
@@ -302,9 +307,9 @@ static void bots_test_update(
 		long killer_index = local_player_get_player_index(0);
 
 		next_kill_time = game_time_get() + 20 * 30;
-		for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+		for (index = 0; index < BOTS_PLAYERS; index++)
 		{
-			long slot = (kill_turn + index) % HALO_PORT_MAXIMUM_NETWORK_PLAYERS;
+			long slot = (kill_turn + index) % BOTS_PLAYERS;
 			struct player_datum *player = bots_player_at(slot);
 
 			if (player && player->network_player_data.controller_index >= NETWORK_BOT_CONTROLLER_FIRST &&
@@ -512,7 +517,7 @@ static struct
 	/* (a server's: players' deaths are fights too (an Xbox host's bots go by their own firing alone: its memory), and
 	the report's spread: bot-ticks and deaths by tenths of the way from flag base 0 to flag base 1, Slayer bots holding
 	a hot spot (and those not there yet), hot spots chosen by kind) */
-	struct { real_point3d point; boolean alive; } lives[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+	struct { real_point3d point; boolean alive; } lives[BOTS_PLAYERS];
 	long spread_bots[10], spread_deaths[10], hold_ticks, hold_outside, hot_trips[3];
 #endif
 	unsigned long long search_cycles_maximum, fight_cycles_maximum, walk_cycles_maximum;
@@ -776,7 +781,7 @@ struct bots_brain
 #endif
 };
 
-static struct bots_brain bots_brains[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+static struct bots_brain bots_brains[BOTS_PLAYERS];
 
 /* the objectives section's (milestone 6), and the vehicles' (milestone 8) */
 enum
@@ -2459,7 +2464,7 @@ static void bots_fights_forget(
 		bots_route.fights[index].time = -2 * BOTS_FIGHT_TICKS;
 	bots_route.team_spawn_count[0] = bots_route.team_spawn_count[1] = 0;
 #if !defined(HALO_XBOX_TARGET)
-	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	for (index = 0; index < BOTS_PLAYERS; index++)
 		bots_route.lives[index].alive = FALSE;
 #endif
 }
@@ -2487,7 +2492,7 @@ static void bots_fights_tick(
 {
 	long index;
 
-	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	for (index = 0; index < BOTS_PLAYERS; index++)
 	{
 		struct player_datum *player = bots_player_at(index);
 		struct object_datum *object = player && player->unit_index != NONE ?
@@ -2546,7 +2551,7 @@ static void bots_route_update(
 		if (bots_route.stuck_log_dirty)
 			bots_stuck_log_write();
 		bots_learned_save();
-		for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+		for (index = 0; index < BOTS_PLAYERS; index++)
 			bots_brains[index].gap_hop = FALSE;
 		bots_route_build(map);
 		bots_learned_load();
@@ -2556,7 +2561,7 @@ static void bots_route_update(
 			bots_log("bots: %s: %d ladders found, %d climbed", bots_route.map,
 				(int)bots_route.found_ladder_count, (int)bots_route.ladder_count);
 		bots_route.game_time = now;
-		for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+		for (index = 0; index < BOTS_PLAYERS; index++)
 			bots_brain_reset(&bots_brains[index], NONE);
 		bots_fights_forget();
 	}
@@ -2565,7 +2570,7 @@ static void bots_route_update(
 		bots_fights_forget();
 		bots_learned_save();
 		bots_route.trained_games++;
-		for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+		for (index = 0; index < BOTS_PLAYERS; index++)
 			bots_brains[index].gap_hop = FALSE;
 		for (index = 0; index < bots_route.waypoint_count; index++)
 		{
@@ -2573,7 +2578,7 @@ static void bots_route_update(
 			bots_route.waypoints[index].visited = FALSE;
 			bots_route.waypoints[index].explore_failures = 0;
 		}
-		for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+		for (index = 0; index < BOTS_PLAYERS; index++)
 			bots_brain_reset(&bots_brains[index], NONE);
 	}
 	bots_route.game_time = now;
@@ -3020,7 +3025,7 @@ static short bots_drive_toward_fight(
 
 	if (team == NONE)
 		return NONE;
-	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	for (index = 0; index < BOTS_PLAYERS; index++)
 	{
 		struct player_datum *other = bots_player_at(index);
 		real_point3d origin;
@@ -3100,14 +3105,14 @@ static boolean bots_pick_destination(
 		struct player_datum *self = NULL, *mate = NULL;
 		long index;
 
-		for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+		for (index = 0; index < BOTS_PLAYERS; index++)
 		{
 			struct player_datum *other = bots_player_at(index);
 
 			if (other && other->unit_index == brain->unit_index)
 				self = other;
 		}
-		for (index = 0; self && index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+		for (index = 0; self && index < BOTS_PLAYERS; index++)
 		{
 			struct player_datum *other = bots_player_at(index);
 			real_point3d other_position;
@@ -3773,7 +3778,7 @@ static void bots_move_count(
 		long index;
 
 		object_get_origin(unit_index, &position);
-		for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+		for (index = 0; index < BOTS_PLAYERS; index++)
 		{
 			struct player_datum *other = bots_player_at(index);
 
@@ -3891,7 +3896,7 @@ static void bots_move_report(
 		short seated[4] = { 0, 0, 0, 0 };
 		short index;
 
-		for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+		for (index = 0; index < BOTS_PLAYERS; index++)
 		{
 			struct bots_brain const *brain = &bots_brains[index];
 
@@ -3901,7 +3906,7 @@ static void bots_move_report(
 				seated[brain->driving ? 1 : brain->seat_kind]++;
 			}
 		}
-		for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+		for (index = 0; index < BOTS_PLAYERS; index++)
 		{
 			/* (each driver: where, its goal, its route) */
 			struct bots_brain const *brain = &bots_brains[index];
@@ -3996,7 +4001,7 @@ static void bots_report(
 		short planless = 0, waiting = 0, straight = 0, stuck = 0;
 		long slowest = 0;
 
-		for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+		for (index = 0; index < BOTS_PLAYERS; index++)
 		{
 			struct bots_brain const *brain = &bots_brains[index];
 
@@ -4031,7 +4036,7 @@ static void bots_report(
 #endif
 		}
 #if defined(OXBOX_TEST_BOTS)
-		for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+		for (index = 0; index < BOTS_PLAYERS; index++)
 		{
 			struct bots_brain const *brain = &bots_brains[index];
 
@@ -4152,7 +4157,7 @@ static boolean bots_search_turn(
 
 	if (bots_route.search_round == bots_route.rounds)
 		return FALSE;
-	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	for (index = 0; index < BOTS_PLAYERS; index++)
 	{
 		struct bots_brain const *other = &bots_brains[index];
 
@@ -4355,7 +4360,7 @@ static boolean bots_teleport_exit_taken(
 {
 	long index;
 
-	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	for (index = 0; index < BOTS_PLAYERS; index++)
 	{
 		struct player_datum *other = bots_player_at(index);
 		real_point3d at;
@@ -4930,7 +4935,7 @@ walk_on:
 	desired_yaw = (real)atan2(move_j, move_i);
 
 	/* another player close ahead: around them, to the right */
-	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	for (index = 0; index < BOTS_PLAYERS; index++)
 	{
 		struct player_datum *other = index != absolute_player_index ? bots_player_at(index) : NULL;
 		real_point3d other_position;
@@ -5359,7 +5364,7 @@ static short bots_look(
 	facing_i = (real)(cos(brain->pitch) * cos(brain->yaw));
 	facing_j = (real)(cos(brain->pitch) * sin(brain->yaw));
 	facing_k = (real)sin(brain->pitch);
-	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	for (index = 0; index < BOTS_PLAYERS; index++)
 	{
 		struct player_datum *other = index != absolute_player_index ? bots_player_at(index) : NULL;
 		real_point3d center;
@@ -6467,7 +6472,7 @@ static short bots_team_bots(
 	short count = 0;
 	long index;
 
-	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	for (index = 0; index < BOTS_PLAYERS; index++)
 	{
 		struct player_datum *other = bots_player_at(index);
 
@@ -6623,13 +6628,13 @@ static __attribute__((noinline)) void bots_goal_carrier_safety(
 	}
 	else
 	{
-		real_point3d enemies[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+		real_point3d enemies[BOTS_PLAYERS];
 		short enemy_count = 0;
 		long now = game_time_get();
 		real current;
 		long index;
 
-		for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+		for (index = 0; index < BOTS_PLAYERS; index++)
 		{
 			struct player_datum *other = index != absolute_player_index ? bots_player_at(index) : NULL;
 			struct object_datum *object;
@@ -6871,14 +6876,14 @@ static long bots_find_item(
 			/* (one bot an item: this one's looking, so it has none) */
 			long index;
 
-			for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+			for (index = 0; index < BOTS_PLAYERS; index++)
 			{
 				if (bots_brains[index].item_object == iterator.index && bots_brains[index].unit_index != NONE)
 				{
 					break;
 				}
 			}
-			if (index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS)
+			if (index < BOTS_PLAYERS)
 				continue;
 		}
 		value = bots_item_worth(unit, iterator.index, best_carried);
@@ -7186,7 +7191,7 @@ static short bots_seat_takers(
 	short count = 0;
 	long index;
 
-	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	for (index = 0; index < BOTS_PLAYERS; index++)
 	{
 		struct bots_brain const *other = &bots_brains[index];
 
@@ -7210,7 +7215,7 @@ static short bots_team_seat_takers(
 	short count = 0;
 	long index;
 
-	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	for (index = 0; index < BOTS_PLAYERS; index++)
 	{
 		struct bots_brain const *other = &bots_brains[index];
 
@@ -7277,7 +7282,7 @@ static long bots_teammate_near(
 	long best = NONE;
 	long index;
 
-	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	for (index = 0; index < BOTS_PLAYERS; index++)
 	{
 		struct player_datum *other = index != absolute_player_index ? bots_player_at(index) : NULL;
 		struct bots_brain const *mate = &bots_brains[index];
@@ -7393,7 +7398,7 @@ static long bots_find_vehicle(
 		short riding = 0, others = 0;
 		long index;
 
-		for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+		for (index = 0; index < BOTS_PLAYERS; index++)
 		{
 			struct bots_brain const *other = &bots_brains[index];
 
@@ -9153,7 +9158,7 @@ void bots_update(
 		{
 			long index;
 
-			for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+			for (index = 0; index < BOTS_PLAYERS; index++)
 			{
 				struct player_datum *player = bots_player_at(index);
 
@@ -9163,7 +9168,7 @@ void bots_update(
 					break;
 				}
 			}
-			if (index >= HALO_PORT_MAXIMUM_NETWORK_PLAYERS)
+			if (index >= BOTS_PLAYERS)
 				return;
 		}
 #endif
@@ -9273,7 +9278,7 @@ boolean bots_player_action(
 	}
 	/* (milestone 3: walking the map, on foot) */
 	if (unit && biped_try_and_get(player->unit_index) &&
-		absolute_player_index >= 0 && absolute_player_index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS)
+		absolute_player_index >= 0 && absolute_player_index < BOTS_PLAYERS)
 	{
 		long now = game_time_get();
 		unsigned long long cycles = bots_cycles();
@@ -9498,7 +9503,7 @@ void bots_render(
 		difficulty = _bots_difficulty_normal;
 	if (mode < 0 || mode >= NUMBER_OF_BOTS_MODES || (!host && mode == _bots_mode_off))
 		return;
-	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	for (index = 0; index < BOTS_PLAYERS; index++)
 	{
 		struct network_player *player = &game->players[index];
 
