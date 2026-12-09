@@ -318,7 +318,7 @@ object's sphere reaches the gather's from a cluster only the bigger sphere's lea
 in full, as it would be with an object there. */
 enum
 {
-	DRAPE_CLUSTER_BODIES = 8,
+	DRAPE_CLUSTER_BODIES = 6,   /* (6: 1-3 drape at once; a 7th works its clusters out again; 8 spilled the resident image into a page) */
 	DRAPE_CLUSTERS = 16
 };
 #define DRAPE_CLUSTER_MARGIN 0.5f
