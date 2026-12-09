@@ -365,6 +365,25 @@ void network_game_assign_players_to_team(
 	return;
 }
 
+/* oxbox: the slots a game's host gives its players (network_game_add_player). An Xbox's settings record holds the 32
+players it joins, but it hosts HALO_PORT_MAXIMUM_HOSTED_PLAYERS, whose slots, and so their datums (the indices of the
+host's update rings, bot brains and hit checks: v1.294), stay under it, as before release 11: a player joining while
+the slot of one who left is held waits for a slot, rather than taking one past them */
+#if HALO_PORT_MAXIMUM_HOSTED_PLAYERS < HALO_PORT_MAXIMUM_NETWORK_PLAYERS
+struct network_game *network_game_server_get_game(struct network_game_server *server);
+
+static long network_game_player_slots(
+	struct network_game const *game)
+{
+	struct network_game_server *server = global_network_game_server_get();
+
+	return server && network_game_server_get_game(server) == game ? HALO_PORT_MAXIMUM_HOSTED_PLAYERS :
+		NETWORK_GAME_PLAYER_SLOTS;
+}
+#else
+#define network_game_player_slots(game) NETWORK_GAME_PLAYER_SLOTS
+#endif
+
 boolean network_game_add_player(
 	struct network_game *game,
 	struct network_player *player)
@@ -398,14 +417,14 @@ boolean network_game_add_player(
 				/* (the host's slot, as it chose it) */
 				if (player->player_list_index != NONE)
 				{
-					if (VALID_INDEX(player->player_list_index, NETWORK_GAME_PLAYER_SLOTS) &&
+					if (VALID_INDEX(player->player_list_index, network_game_player_slots(game)) &&
 						game->players[player->player_list_index].player_list_index == NONE)
 					{
 						new_player_index = player->player_list_index;
 					}
 				}
 				else
-				for (player_index = 0; player_index < NETWORK_GAME_PLAYER_SLOTS; player_index++)
+				for (player_index = 0; player_index < network_game_player_slots(game); player_index++)
 				{
 					if (game->players[player_index].player_list_index == NONE
 						/* (not the slot of a player who left the game in progress) */
@@ -462,7 +481,7 @@ boolean network_game_has_open_player_slot(
 
 	if (game->player_count >= game->maximum_players)
 		return FALSE;
-	for (player_index = 0; player_index < NETWORK_GAME_PLAYER_SLOTS; player_index++)
+	for (player_index = 0; player_index < network_game_player_slots(game); player_index++)
 	{
 		if (game->players[player_index].player_list_index == NONE &&
 			!network_game_player_slot_held(player_index))

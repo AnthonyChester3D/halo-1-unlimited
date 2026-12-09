@@ -3735,8 +3735,14 @@ static void network_game_server_refuse_late_joiner(
 
 /* the players in the settings each machine joining the game in progress
 was started with (by machine index): those added and gone while it loaded
-it, whose messages it did not hear, it is told of once it has */
-static struct network_player late_joiner_players[MAXIMUM_NETWORK_MACHINE_COUNT][NUMBEROF(((struct network_game *)0)->players)];
+it, whose messages it did not hear, it is told of once it has. (oxbox: the
+settings' first HALO_PORT_MAXIMUM_HOSTED_PLAYERS: a host gives no slot past
+them, network_game_manager.c; an Xbox's record holds the 32 it joins: 16 KB
+less, v1.294) */
+#define LATE_JOINER_PLAYERS HALO_PORT_MAXIMUM_HOSTED_PLAYERS
+static struct network_player late_joiner_players[MAXIMUM_NETWORK_MACHINE_COUNT][LATE_JOINER_PLAYERS];
+typedef char late_joiner_players_assert[
+	LATE_JOINER_PLAYERS <= NUMBEROF(((struct network_game *)0)->players) ? 1 : -1];
 
 static boolean network_game_server_same_player(
 	struct network_player const *player0,
@@ -4023,7 +4029,7 @@ void network_game_server_late_joiner_loaded(
 		machine->machine_index >= 0 && machine->machine_index < MAXIMUM_NETWORK_MACHINE_COUNT)
 	{
 		struct network_player *started = late_joiner_players[machine->machine_index];
-		long count = (long)NUMBEROF(server->game.players);
+		long count = LATE_JOINER_PLAYERS;
 		long index;
 
 		/* the players gone while it loaded (first: a player's machine index

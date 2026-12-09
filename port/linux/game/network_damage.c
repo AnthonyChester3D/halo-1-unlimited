@@ -92,6 +92,10 @@ extern real global_gravity;
 
 enum
 {
+	/* the players whose hits are checked and remembered: the host's (a joined console only reports its own players'
+	hits). An Xbox hosts at most HALO_PORT_MAXIMUM_HOSTED_PLAYERS, its players at their slots in its game, under it:
+	20 KB less than tables for the 32 players it joins (v1.294); each use checks the index against it */
+	DAMAGE_PLAYERS = HALO_PORT_MAXIMUM_HOSTED_PLAYERS,
 	MAXIMUM_DAMAGE_EVENTS_PER_TICK = 256,
 #if defined(OXBOX_STRIP)
 	/* oxbox: a client's own players' hits in a tick (at most 4 players) */
@@ -108,7 +112,7 @@ enum
 	/* the grenades a player has thrown lately, as the host's own game threw
 	them, whose damage the host takes from them: each goes off once, within
 	RECENT_WEAPON_TICKS of its throw. Each player has their own (all of
-	MAXIMUM_TRACKED_PLAYERS); one that hits nothing is kept the whole time,
+	DAMAGE_PLAYERS); one that hits nothing is kept the whole time,
 	so this is more than a player throws in it, infinite grenades and all
 	(a throw takes most of a second); past it the oldest gives way */
 	MAXIMUM_GRENADE_THROWS = 32,
@@ -459,7 +463,7 @@ static struct
 	long unarmed_time;
 	real hit_seconds;
 	long hit_seconds_time;
-} damage_players[MAXIMUM_TRACKED_PLAYERS];
+} damage_players[DAMAGE_PLAYERS];
 /* ... the explosions whose hits came this tick, each paid for once, and
 the objects each hit (each once), each player's */
 static struct
@@ -472,7 +476,7 @@ static struct
 		real_point3d epicenter;
 		long object_index;
 	} explosions[MAXIMUM_EXPLOSIONS_PER_TICK];
-} damage_explosions[MAXIMUM_TRACKED_PLAYERS];
+} damage_explosions[DAMAGE_PLAYERS];
 /* ... where each player's unit and vehicle were at each of the last ticks
 (and whether they drove it) */
 static struct damage_history_tick
@@ -484,7 +488,7 @@ static struct damage_history_tick
 		real_point3d position;
 		real speed;
 		boolean driving;
-	} objects[MAXIMUM_TRACKED_PLAYERS][2];
+	} objects[DAMAGE_PLAYERS][2];
 } damage_history[TARGET_HISTORY_TICKS];
 /* ... and where each player's living unit was every few ticks, longer (NONE
 for no time: none), how fast it or its vehicle went, and the size of the
@@ -500,14 +504,14 @@ static struct damage_trail_point
 	/* (the muzzle the player's machine said: a hand, not a vehicle's gun) */
 	boolean hand;
 	real_point3d muzzle;
-} damage_trails[MAXIMUM_TRACKED_PLAYERS][PLAYER_TRAIL_POINTS];
+} damage_trails[DAMAGE_PLAYERS][PLAYER_TRAIL_POINTS];
 /* ... and where each player's shots leave from when their machine says it
 is not their unit's camera (NONE for no time: from the camera) */
 static struct damage_fire_origin
 {
 	long time;
 	real_vector3d offset;
-} damage_fire_origins[MAXIMUM_TRACKED_PLAYERS];
+} damage_fire_origins[DAMAGE_PLAYERS];
 /* a client: where its players' shots leave from (NULL: their cameras), and
 what it last sent of each local player's, when */
 static network_damage_fire_origin_source damage_fire_origin_source;
@@ -1555,7 +1559,7 @@ static void distributed_note_targets(
 	short player_index;
 
 	tick->time = game_time_get();
-	for (player_index = 0; player_index < MAXIMUM_TRACKED_PLAYERS; player_index++)
+	for (player_index = 0; player_index < DAMAGE_PLAYERS; player_index++)
 	{
 		long unit_index = distributed_living_unit(distributed_player(player_index));
 		short slot;
@@ -1666,7 +1670,7 @@ static void distributed_note_stuck_projectiles(
 		}
 		player_index = (short)DATUM_INDEX_TO_ABSOLUTE_INDEX(projectile->object.owner_player_index);
 		damage_index = projectile_definition_get(projectile->definition_index)->projectile.attached_detonation_damage.index;
-		if (player_index >= MAXIMUM_TRACKED_PLAYERS || damage_index == NONE)
+		if (player_index >= DAMAGE_PLAYERS || damage_index == NONE)
 			continue;
 		for (index = 0; index < MAXIMUM_STUCK_PROJECTILES; index++)
 		{
@@ -1767,7 +1771,7 @@ static short distributed_target_seen(
 			short player_index;
 
 			column_player_index = NONE;
-			for (player_index = 0; player_index < MAXIMUM_TRACKED_PLAYERS && column_player_index == NONE;
+			for (player_index = 0; player_index < DAMAGE_PLAYERS && column_player_index == NONE;
 				player_index++)
 			{
 				short slot;
@@ -1923,7 +1927,7 @@ static void distributed_note_weapons(
 		long units[2];
 		short unit_number;
 
-		if (player_index >= MAXIMUM_TRACKED_PLAYERS || unit_index == NONE)
+		if (player_index >= DAMAGE_PLAYERS || unit_index == NONE)
 			continue;
 		damage_players[player_index].unarmed_melee_damage_index = unit_unarmed_melee_damage(unit_index);
 		damage_players[player_index].unarmed_time = game_time_get();
@@ -2271,7 +2275,7 @@ static boolean distributed_report_valid(
 	short throw_index = NONE;
 
 	/* that machine's player */
-	if (player_index == NO_PLAYER || player_index >= MAXIMUM_TRACKED_PLAYERS ||
+	if (player_index == NO_PLAYER || player_index >= DAMAGE_PLAYERS ||
 		!(player = distributed_player(player_index)) || !distributed_machine_has_player(machine_index, player_index))
 	{
 		return FALSE;
@@ -2590,7 +2594,7 @@ static void distributed_note_event_destinations(
 		}
 		if (tick->time != game_time_get())
 			continue;
-		for (player_index = 0; player_index < MAXIMUM_TRACKED_PLAYERS; player_index++)
+		for (player_index = 0; player_index < DAMAGE_PLAYERS; player_index++)
 		{
 			if ((tick->objects[player_index][0].object_index == event->object_index ||
 				tick->objects[player_index][1].object_index == event->object_index) &&
@@ -2856,7 +2860,7 @@ void network_damage_handle_fire_origins(
 		real_vector3d offset;
 
 		csmemcpy(&origin, (byte const *)entries + index * sizeof(origin), sizeof(origin));
-		if (origin.player_index >= MAXIMUM_TRACKED_PLAYERS || !distributed_player(origin.player_index) ||
+		if (origin.player_index >= DAMAGE_PLAYERS || !distributed_player(origin.player_index) ||
 			!distributed_machine_has_player(machine_index, origin.player_index))
 		{
 			continue;
@@ -2982,7 +2986,7 @@ void network_damage_note_grenade(
 		return;
 	}
 	player_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit->unit.player_index);
-	if (player_index >= MAXIMUM_TRACKED_PLAYERS)
+	if (player_index >= DAMAGE_PLAYERS)
 		return;
 	/* (in a free place, else the oldest's) */
 	for (index = 0; index < MAXIMUM_GRENADE_THROWS; index++)
@@ -3011,7 +3015,7 @@ void network_damage_new_game(
 	csmemset(damage_players, 0, sizeof(damage_players));
 	for (player_index = 0; player_index < TARGET_HISTORY_TICKS; player_index++)
 		damage_history[player_index].time = NONE;
-	for (player_index = 0; player_index < MAXIMUM_TRACKED_PLAYERS; player_index++)
+	for (player_index = 0; player_index < DAMAGE_PLAYERS; player_index++)
 	{
 		short index;
 

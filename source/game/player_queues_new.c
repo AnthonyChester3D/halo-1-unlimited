@@ -123,6 +123,12 @@ enum
 	/* the native builds' session limits (port/linux/include/halo_port_limits.h) */
 	MAXIMUM_NUMBER_OF_PLAYERS = HALO_PORT_MAXIMUM_NETWORK_PLAYERS,
 	MAXIMUM_NETWORK_MACHINE_COUNT = HALO_PORT_MAXIMUM_NETWORK_MACHINES,
+	/* oxbox: the actions an update holds. Only a host (update_server_next_update, from network_server_manager.c)
+	and a local game (update_client_local_ticks) build updates and fill the two rings: a joined console takes its
+	players' actions from the distributed netcode (update_client_dequeue_distributed). An Xbox hosts at most
+	HALO_PORT_MAXIMUM_HOSTED_PLAYERS, whose actions are at their slots in its game, under it: 24 KB less than rings of
+	the 32 players it joins (v1.294) */
+	MAXIMUM_UPDATE_ACTIONS = HALO_PORT_MAXIMUM_HOSTED_PLAYERS,
 
 #ifdef OXBOX_STRIP
 	/* oxbox: the distributed netcode's clients never use the client ring (update_client_dequeue_distributed); the
@@ -163,7 +169,7 @@ struct server_update
 {
 	word action_count;
 	short pad;
-	struct player_action actions[MAXIMUM_NUMBER_OF_PLAYERS];
+	struct player_action actions[MAXIMUM_UPDATE_ACTIONS];
 };
 
 struct update
@@ -219,7 +225,7 @@ typedef char player_action_collection_size_assert[
 /* the update arrays follow the session limit (the networking units' copies
 of struct server_update must have the same size) */
 typedef char server_update_size_assert[
-	sizeof(struct server_update) == 4 + MAXIMUM_NUMBER_OF_PLAYERS * 0x20 ? 1 : -1];
+	sizeof(struct server_update) == 4 + MAXIMUM_UPDATE_ACTIONS * 0x20 ? 1 : -1];
 typedef char update_size_assert[
 	sizeof(struct update) == 4 + sizeof(struct server_update) ? 1 : -1];
 typedef char update_server_queue_datum_size_assert[
@@ -428,7 +434,9 @@ void update_server_next_update(
 	update->update_number = update_number;
 	update->update.action_count = 0;
 	queue = (struct update_server_queue_datum *)update_server_globals.queues->data;
-	for (queue_index = 0; queue_index<update_server_globals.queues->count; ++queue_index, ++queue)
+	/* (oxbox: no further than an update holds) */
+	for (queue_index = 0; queue_index<update_server_globals.queues->count && queue_index<MAXIMUM_UPDATE_ACTIONS;
+		++queue_index, ++queue)
 	{
 		/* port: a slot no player holds (the distributed netcode's players keep
 		their slots in the host's player list, which may leave gaps:
@@ -772,7 +780,7 @@ boolean update_client_dequeue(
 	if (!update ||
 		update_client_globals.next_update_number_to_dequeue>update_client_globals.latest_update_number_received ||
 		(update->update.action_count<=0 && !(halo_server_mode() && update->update.action_count == 0)) ||
-		update->update.action_count>MAXIMUM_NUMBER_OF_PLAYERS)
+		update->update.action_count>MAXIMUM_UPDATE_ACTIONS)
 	{
 		return FALSE;
 	}
@@ -847,7 +855,7 @@ long update_client_get_maximum_possible_server_time(
 		/* port: as update_client_dequeue, a dedicated server's empty game */
 		if (!update ||
 			(update->update.action_count<=0 && !(halo_server_mode() && update->update.action_count == 0)) ||
-			update->update.action_count>MAXIMUM_NUMBER_OF_PLAYERS)
+			update->update.action_count>MAXIMUM_UPDATE_ACTIONS)
 		{
 			break;
 		}
