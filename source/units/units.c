@@ -12713,8 +12713,7 @@ void unit_oxbox_weapon_diagnostic(
 	long length;
 	short slot;
 
-	length = snprintf(text, size, "current %d desired %d (weapon %08lx, can use %d), state %d busy %d, seat '%s', "
-		"cannot hold %d, flags %08lx;",
+	length = snprintf(text, size, "cur %d want %d (weapon %08lx, usable %d), state %d busy %d, seat '%s', no hold %d, flags %08lx;",
 		unit->unit.current_weapon_index, unit->unit.desired_weapon_index, desired_weapon,
 		desired_weapon != NONE ? unit_can_use_weapon(unit_index, desired_weapon) : -1,
 		unit->unit.animation.state, unit_animation_busy(&unit->unit.animation), seat_label ? seat_label : "-",

@@ -1340,6 +1340,7 @@ vector only against objects whose bounding sphere it reaches: object_test_vector
 it). NONE when they don't fit, or the sphere touches more leaves than a test result holds: test every vector in full.
 Lets a caller with many short vectors in one place (a limp body relaxing: biped_limp_noodle.c) skip the cluster's
 whole object list for each when nothing near could be hit. */
+#if defined(OXBOX_DRAPE_CLUSTERS)
 short collision_clusters_in_sphere(
 	real_point3d const *center,
 	real radius,
@@ -1433,6 +1434,8 @@ short collision_objects_in_clusters(
 	object_marker_end();
 	return count;
 }
+
+#endif
 
 #if defined(OXBOX_CORPSE_COUNT)
 unsigned long long ois_lab[4];   /* lab: level part cycles, objects part cycles, calls, calls with neighbours' lists */

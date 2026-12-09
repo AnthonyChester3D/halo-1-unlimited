@@ -5875,7 +5875,7 @@ static boolean network_game_server_add_new_client(
 						client_address.address.ipv4_address != IPV4_LOOPBACK_ADDRESS)
 					{
 						network_event(
-							"remote system tried to join our server but we are not accepting remote connections: address= '%s'",
+							"remote join refused (not accepting remote connections): '%s'",
 							transport_address_to_string(&client_address));
 					}
 					else if (waiting_count >= MAXIMUM_WAITING_CONNECTIONS_PER_ADDRESS)

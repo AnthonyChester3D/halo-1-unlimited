@@ -1109,7 +1109,7 @@ void objects_dump_memory(
 		{
 			fprintf(
 				file,
-				"WARNING: overflowed MAXIMUM_DUMPS (%d), this dump does not include %d objects that would not fit!\n",
+				"overflowed MAXIMUM_DUMPS (%d): %d objects left out\n",
 				MAXIMUM_DUMPS,
 				overflowed_count);
 		}
@@ -4514,8 +4514,7 @@ void objects_report_bodies(
 		active += TEST_FLAG(header->flags, _object_header_active_bit) != 0;
 		oldest = MAX(oldest, now - ((struct unit_datum *)object)->unit.time_of_death);
 	}
-	platform_log("co-op bodies (%s): %d (%d garbage, %d active), oldest %ld s; %d objects, %d active garbage; %ld "
-		"collected", machine, bodies, garbage, active, oldest / TICKS_PER_SECOND, object_header_data->actual_count,
+	platform_log("co-op bodies (%s): %d (%d garbage, %d active), oldest %ld s; objects %d, garbage active %d, gone %ld", machine, bodies, garbage, active, oldest / TICKS_PER_SECOND, object_header_data->actual_count,
 		object_globals->active_garbage_object_count, objects_garbage_collected_total - collected_before);
 	collected_before = objects_garbage_collected_total;
 }
@@ -5473,6 +5472,19 @@ void objects_update(
 											drape_lab[8], drape_lab[6], drape_lab[9], drape_lab[11], drape_lab[10]);
 										csmemset(drape_lab, 0, sizeof(drape_lab));
 									}
+#if defined(OXBOX_DRAPE_COMPARE)
+									{
+										extern unsigned long drape_compare_lab[4];
+
+										if (drape_compare_lab[0])
+											platform_log("corpses: drape in steps vs tick by tick: %lu drapes, nodes end %lu mm apart on average, "
+												"a drape's farthest node %lu mm on average, %lu mm at most (1 wu = 3048 mm)",
+												drape_compare_lab[0], (unsigned long)(3048UL * drape_compare_lab[1] / 1000UL / drape_compare_lab[0]),
+												(unsigned long)(3048UL * drape_compare_lab[3] / 1000UL / drape_compare_lab[0]),
+												(unsigned long)(3048UL * drape_compare_lab[2] / 1000UL));
+										csmemset(drape_compare_lab, 0, sizeof(drape_compare_lab));
+									}
+#endif
 									{
 										extern unsigned long long ois_lab[4];
 
