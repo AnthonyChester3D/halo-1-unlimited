@@ -2736,6 +2736,7 @@ void object_compute_node_matrices(
 		{
 			model_get_node_orientations(model, node_orientations);
 		}
+		BIPED_PART(16)
 
 		if (object_definition->object.animation_graph.index!=NONE)
 		{
@@ -2811,12 +2812,14 @@ void object_compute_node_matrices(
 			node_orientations[0].translation.y*= object->object.scale;
 			node_orientations[0].translation.z*= object->object.scale;
 		}
+		BIPED_PART(17)
 
 
 		if (object_definition->object.animation_graph.index!=NONE)
 		{
 			object_type_preprocess_node_orientations(object_index, node_orientations);
 		}
+		BIPED_PART(21)
 
 #if defined(OXBOX_TPOSE_CHECK)
 		/* lab: a live biped whose nodes came out mostly as the model's own (a T-pose) or identity, before the blend:
@@ -2874,6 +2877,7 @@ void object_compute_node_matrices(
 				object->object.animation.interpolation_frame_index,
 				object->object.animation.interpolation_frame_count);
 		}
+		BIPED_PART(22)
 
 		if (!world_relative)
 		{
@@ -3174,6 +3178,7 @@ void object_compute_node_matrices(
 		cross_product3d(&object_nodes[0].up, &object_nodes[0].forward, &object_nodes[0].left);
 		object_nodes[0].position = object->object.position;
 	}
+	BIPED_PART(23)
 
 	matrix4x3_transform_point(object_nodes, &object_definition->object.bounding_offset, &object->object.bounding_sphere_center);
 	object->object.bounding_sphere_radius = object_definition->object.bounding_radius;
@@ -4078,7 +4083,7 @@ boolean object_force_inside_bsp(
 }
 
 #if defined(OXBOX_BIPED_PARTS)
-unsigned long long oxbox_biped_part_cycles[4][16];
+unsigned long long oxbox_biped_part_cycles[4][26];
 unsigned long oxbox_biped_part_count[4];
 unsigned long long oxbox_biped_part_last;
 int oxbox_biped_part_kind = -1;
@@ -4118,6 +4123,9 @@ static boolean object_update(
 	struct object_definition *object_definition = object_definition_get(object->definition_index);
 
 	boolean result = TRUE;
+#if defined(OXBOX_BIPED_PARTS)
+	int lab_part_kind = -1; /* (lab: the biped kind of the node step, for its postprocess) */
+#endif
 	if (!TEST_FLAG(header->flags, _object_header_do_not_update_bit))
 	{
 #if defined(OXBOX_TYPE_STEPS)
@@ -4188,6 +4196,7 @@ static boolean object_update(
 		OXBOX_PERF_OBJECT_MARK(_oxbox_perf_object_node_matrices)
 #if defined(OXBOX_BIPED_PARTS)
 		BIPED_PART(15)
+		lab_part_kind = oxbox_biped_part_kind;
 		oxbox_biped_part_kind = -1;
 #endif
 		TYPE_STEP(3)
@@ -4234,7 +4243,15 @@ static boolean object_update(
 			}
 		}
 
+#if defined(OXBOX_BIPED_PARTS)
+		oxbox_biped_part_kind = lab_part_kind;
+		BIPED_PART_RESTART()
+#endif
 		object_postprocess_node_matrices(object_index);
+#if defined(OXBOX_BIPED_PARTS)
+		BIPED_PART(24)
+		oxbox_biped_part_kind = -1;
+#endif
 		OXBOX_PERF_OBJECT_MARK(_oxbox_perf_object_postprocess)
 		TYPE_STEP(6)
 	}
@@ -5596,12 +5613,12 @@ void objects_update(
 				for (k = 0; k < 4; k++)
 				{
 					unsigned long n = oxbox_biped_part_count[k];
-					unsigned long e[16];
+					unsigned long e[26];
 					unsigned long long all = 0;
 
 					if (!n)
 						continue;
-					for (p = 0; p < 16; p++)
+					for (p = 0; p < 26; p++)
 					{
 						all += oxbox_biped_part_cycles[k][p];
 						e[p] = (unsigned long)(oxbox_biped_part_cycles[k][p] / n);
@@ -5610,7 +5627,12 @@ void objects_update(
 						"weapon %lu, seats %lu, melee and dialogue %lu, illumination %lu, unit end %lu; biped start %lu, "
 						"turning %lu, moving %lu, physics %lu, translate %lu, air/land %lu, melee and steps %lu, "
 						"animation %lu; nodes %lu", kinds[k], n / type_ticks, (unsigned long)(all / n), e[0], e[1], e[2],
-						e[3], e[4], e[5], e[6], e[7], e[8], e[9], e[10], e[11], e[12], e[13], e[14], e[15]);
+						e[3], e[4], e[5], e[6], e[7], e[8], e[9], e[10], e[11], e[12], e[13], e[14],
+						e[15] + e[16] + e[17] + e[18] + e[19] + e[20] + e[21] + e[22] + e[23] + e[24]);
+					platform_log("skeleton parts: %s: base pose %lu, object overlays %lu, action overlays %lu, emotion and "
+						"acceleration %lu, aiming %lu, looking %lu, transition %lu, bone tree %lu, bounds %lu, "
+						"postprocess %lu", kinds[k], e[16], e[17], e[18], e[19], e[20], e[21], e[22], e[23], e[15],
+						e[24]);
 				}
 				csmemset(oxbox_biped_part_cycles, 0, sizeof(oxbox_biped_part_cycles));
 				csmemset(oxbox_biped_part_count, 0, sizeof(oxbox_biped_part_count));

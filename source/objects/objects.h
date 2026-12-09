@@ -555,8 +555,10 @@ __inline void object_get_render_bounding_sphere(
 
 #if defined(OXBOX_BIPED_PARTS)
 /* lab: where a biped's update goes, by part (units.c unit_update, bipeds.c biped_update, objects.c its node
-matrices) and kind (0 the local player, 1 other players, 2 dead, 3 AI or nobody); logged with the types lines */
-extern unsigned long long oxbox_biped_part_cycles[4][16];
+matrices) and kind (0 the local player, 1 other players, 2 dead, 3 AI or nobody); logged with the types lines. Parts
+16-24 split the skeleton (the node matrices, 15 their step's rest): base pose, object overlays, action overlays (units.c),
+emotion and acceleration, aiming, looking (+ the rest of the type preprocess), transition, bone tree, postprocess */
+extern unsigned long long oxbox_biped_part_cycles[4][26];
 extern unsigned long oxbox_biped_part_count[4];
 extern unsigned long long oxbox_biped_part_last;
 extern int oxbox_biped_part_kind;

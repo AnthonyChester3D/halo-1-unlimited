@@ -11512,6 +11512,7 @@ void unit_preprocess_node_orientations(
 			unit->unit.animation.soft_ping_animation.frame_index,
 			node_orientations);
 	}
+	BIPED_PART(18)
 
 	unit_verify_vectors(unit_index, "unit-preprocess-nodes");
 	unit->unit.animation.aiming_with_euler_screen = FALSE;
@@ -11615,6 +11616,7 @@ void unit_preprocess_node_orientations(
 			}
 		}
 
+		BIPED_PART(19)
 		if (!TEST_FLAG(unit_definition->unit.flags, _unit_has_no_aiming_bit) &&
 			unit_animation_aiming_screen(&unit->unit.animation))
 		{
@@ -11693,6 +11695,7 @@ void unit_preprocess_node_orientations(
 					relative_aiming_angles.pitch,
 					node_orientations);
 			}
+			BIPED_PART(20)
 
 			if (unit->unit.current_weapon_index != NONE ||
 				unit->unit.player_index != NONE)
