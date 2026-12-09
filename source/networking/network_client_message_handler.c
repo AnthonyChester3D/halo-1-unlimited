@@ -794,7 +794,7 @@ static void oxbox_advertised_linked_map(
 
 #if defined(OXBOX_CROSSPLAY)
 	/* (a PC game on a Custom Edition or MCC map this Xbox has a port of, linked: by the port, hmp_links.c) */
-	if (!(reserved[HALO_PORT_ADVERTISED_FLAGS_OFFSET] & OXBOX_ADVERTISED_XBOX_FLAG))
+	if (!(reserved[HALO_PORT_ADVERTISED_FLAGS_OFFSET] & OXBOX_ADVERTISED_XBOX_FLAGS))
 	{
 		extern boolean hmp_links_shown_name(char const *map, char *name, long size);
 		extern unsigned long hmp_share_map_version(char const *level_name);
@@ -809,7 +809,7 @@ static void oxbox_advertised_linked_map(
 		return;
 	}
 #endif
-	if (!(reserved[HALO_PORT_ADVERTISED_FLAGS_OFFSET] & OXBOX_ADVERTISED_XBOX_FLAG) ||
+	if (!(reserved[HALO_PORT_ADVERTISED_FLAGS_OFFSET] & OXBOX_ADVERTISED_XBOX_FLAGS) ||
 		reserved[HALO_PORT_ADVERTISED_LINKED_KEY_OFFSET] != '+')
 	{
 		return;

@@ -685,10 +685,13 @@ int p2p_lobby_master_heard(const unsigned char *payload, int size)
 #endif
 
 #if defined(OXBOX_CROSSPLAY)
-/* oxbox: whether an Xbox's crossplay game's listing (its stamp's STAMP_XBOX) */
+/* oxbox: whether an Xbox's crossplay game's listing (its stamp's STAMP_XBOX), or a dedicated server's one for Xboxes:
+"OX", or "OB" for one of more players than releases 3-10 join (OXBOX_ADVERTISED_BIG_XBOX_FLAG), which they take for a
+PC game's */
 static int listing_from_xbox(const struct listing *listing)
 {
-	return listing->stamp[STAMP_XBOX_OFFSET] == 'O' && listing->stamp[STAMP_XBOX_OFFSET + 1] == 'X';
+	return listing->stamp[STAMP_XBOX_OFFSET] == 'O' &&
+		(listing->stamp[STAMP_XBOX_OFFSET + 1] == 'X' || listing->stamp[STAMP_XBOX_OFFSET + 1] == 'B');
 }
 #endif
 

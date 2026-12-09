@@ -19,13 +19,18 @@ a finishing place in 7 bits.
 /* ---------- session limits */
 
 /* oxbox: the most players of a game an Xbox joins, on every build: the Xbox's own record's size, and what a dedicated
-server's game may have for the Xboxes to list it as theirs (network_server_manager.c oxbox_server_xbox_joinable). 16:
-v1.193 tried 32, and an Xbox client of a 32-player game spent over 33 ms a tick on the other players' bodies (Anxiety
-~38 ms, the catch-up spiral: 1 fps); 24 waits for cheaper far players (Llama, 2026-11-25). A lab build may set
-another with -DHALO_PORT_XBOX_JOINED_PLAYERS=N (its Xboxes play only with each other) */
+server's game may have for the Xboxes to list it as theirs (network_server_manager.c oxbox_server_xbox_joinable). 32
+since release 11 (v1.290; Llama, 2026-12-09: 24 plays well, and a server decides its size): v1.193 had tried 32 when
+a client of a 32-player game spent over 33 ms a tick on the other players' bodies (1 fps); far players, resting bodies
+and weapons, the lighting sample and the bodies' drapes since (v1.195-v1.289) brought Tryhard's 32 to ~20-24 fps.
+Releases 3-10 joined 16: a server marks its games of more than HALO_PORT_XBOX_SMALL_JOINED_PLAYERS with a mark of
+their own (OXBOX_ADVERTISED_BIG_XBOX_FLAG, the listing's "OB"), which those don't know. A lab build may set another
+with -DHALO_PORT_XBOX_JOINED_PLAYERS=N (its Xboxes play only with each other) */
 #if !defined(HALO_PORT_XBOX_JOINED_PLAYERS)
-#define HALO_PORT_XBOX_JOINED_PLAYERS 16
+#define HALO_PORT_XBOX_JOINED_PLAYERS 32
 #endif
+/* ... what releases 3-10 join (and every Xbox's own games hold) */
+#define HALO_PORT_XBOX_SMALL_JOINED_PLAYERS 16
 
 #if defined(HALO_XBOX_TARGET)
 /* oxbox: an Xbox JOINS games of up to HALO_PORT_XBOX_JOINED_PLAYERS players on as many machines (v1.193 tried 32 for
@@ -94,11 +99,12 @@ in its game's advertisement's reserved bytes (network_server_message_handler.c),
 which hosts built before there was a version send as zeros: version 0.
 Raise it with any change to what the machines send each other. */
 #if defined(OXBOX_CROSSPLAY)
-/* oxbox: the Xboxes' own games' version: 34 since the game record is back to 16 players on 16 machines (v1.194); 33
+/* oxbox: the Xboxes' own games' version: 35 since the game record holds 32 players on 32 machines again (v1.290,
+release 11); 34 since it was back to 16 players on 16 machines (v1.194); 33
 since it held 32 (v1.193); 32 since the distributed messages carry OpenCE's checkpoint epoch (their
 header 12 bytes: its version 42) and the join request its version; 31 since the game settings record carries OpenCE's
 gametypes (its options 0x2C bytes, not 0x1C); 30 since the join request took OpenCE's version 40's pass (29 before) */
-#define HALO_PORT_NETWORK_VERSION 34
+#define HALO_PORT_NETWORK_VERSION 35
 #else
 #define HALO_PORT_NETWORK_VERSION 29
 #endif
@@ -111,6 +117,11 @@ PC builds' version it joins (44: the distributed header's epoch, the join reques
 three, and look at no other): an Xbox's game of the PC builds' version is still an Xbox's (its folder maps are shared
 with other Xboxes; the games list shows an Xbox beside it) */
 #define OXBOX_ADVERTISED_XBOX_FLAG 0x80
+/* ... and a dedicated server's game of more players than releases 3-10 join (HALO_PORT_XBOX_SMALL_JOINED_PLAYERS), up
+to HALO_PORT_XBOX_JOINED_PLAYERS: the Xbox flag's meaning for the Xboxes that know it (release 11 on), and not set with
+it, so older ones take the game for a PC's (which they list only up to their 16 players) */
+#define OXBOX_ADVERTISED_BIG_XBOX_FLAG 0x40
+#define OXBOX_ADVERTISED_XBOX_FLAGS (OXBOX_ADVERTISED_XBOX_FLAG | OXBOX_ADVERTISED_BIG_XBOX_FLAG)
 /* ... and the PC builds' flag of a dedicated server's game (network version 39 on) */
 #define OXBOX_ADVERTISED_DEDICATED_FLAG 0x04
 #endif
