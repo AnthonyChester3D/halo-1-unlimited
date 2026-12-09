@@ -249,21 +249,14 @@ static void check_game_data(void)
 	}
 }
 
-/* a test server for Xboxes' 24/32-player test builds (configure.py --xbox-players): its games of up to that many
-players carry the Xbox mark (network_server_manager.c oxbox_server_xbox_joinable), which released Xboxes (16 players)
-would take as theirs and fail to play: it plays on a LAN only */
+/* a server built for Xboxes of another size than the release's 32 (configure.py --xbox-players 16 or 24): its games
+of more players than that aren't listed for Xboxes; those of 17 to 24 carry the mark only release 11 on knows
+(network_server_manager.c oxbox_server_xbox_joinable), which the release's Xboxes play too */
 static void check_xbox_players(void)
 {
-#if HALO_PORT_XBOX_JOINED_PLAYERS != 16
-	if (config_boolean("network.online"))
-	{
-		server_log(_server_log_error, "server", "built for %d-player Xbox tests (configure.py --xbox-players %d): it "
-			"plays on a LAN only, released Xboxes can't play its bigger games; set network.online = false "
-			"(HALO_NET_ONLINE=false); exiting", HALO_PORT_XBOX_JOINED_PLAYERS, HALO_PORT_XBOX_JOINED_PLAYERS);
-		server_mode_exit(SERVER_EXIT_CONFIGURATION);
-	}
-	server_log(_server_log_warning, "server", "built for %d-player Xbox tests: a game over 16 players is for Xboxes "
-		"with a %d-player test build only", HALO_PORT_XBOX_JOINED_PLAYERS, HALO_PORT_XBOX_JOINED_PLAYERS);
+#if HALO_PORT_XBOX_JOINED_PLAYERS != 32
+	server_log(_server_log_warning, "server", "built for games of up to %d players on Xboxes (configure.py "
+		"--xbox-players %d; the release's is 32)", HALO_PORT_XBOX_JOINED_PLAYERS, HALO_PORT_XBOX_JOINED_PLAYERS);
 #endif
 }
 

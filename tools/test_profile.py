@@ -29,7 +29,9 @@ def test_configuration_defines():
     assert linux_build.configuration_defines(SimpleNamespace(port_release=True)) == ["-DHALO_RELEASE"]
     assert linux_build.configuration_defines(SimpleNamespace(port_release=True, port_profile=True)) == [
         "-DHALO_RELEASE", "-DHALO_PROFILE"]
-    assert linux_build.configuration_defines(SimpleNamespace(port_xbox_players=16)) == []
+    assert linux_build.configuration_defines(SimpleNamespace(port_xbox_players=32)) == []
+    assert linux_build.configuration_defines(SimpleNamespace(port_xbox_players=16)) == [
+        "-DHALO_PORT_XBOX_JOINED_PLAYERS=16"]
     assert linux_build.configuration_defines(SimpleNamespace(port_xbox_players=24)) == [
         "-DHALO_PORT_XBOX_JOINED_PLAYERS=24"]
 

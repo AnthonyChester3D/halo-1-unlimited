@@ -2001,9 +2001,12 @@ static boolean network_game_server_handle_message_client_broadcast_game_search(
 			with the Xbox beside it (network_server_manager.c's oxbox_server_xbox_joinable) */
 			{
 				extern boolean oxbox_server_xbox_joinable(void);
+				extern boolean oxbox_server_xbox_big;
 
+				/* (a game of more players than releases 3-10 join: the mark only release 11 on knows) */
 				if (oxbox_server_xbox_joinable())
-					advertisement.reserved[HALO_PORT_ADVERTISED_FLAGS_OFFSET] |= OXBOX_ADVERTISED_XBOX_FLAG;
+					advertisement.reserved[HALO_PORT_ADVERTISED_FLAGS_OFFSET] |= oxbox_server_xbox_big ?
+						OXBOX_ADVERTISED_BIG_XBOX_FLAG : OXBOX_ADVERTISED_XBOX_FLAG;
 			}
 			/* oxbox: a linked game: the Xbox map's key and version, which the Xboxes list it by (linked_maps.c) */
 			{

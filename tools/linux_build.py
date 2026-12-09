@@ -177,15 +177,15 @@ def updater_defines(release: bool) -> str:
 def configuration_defines(sln: Any) -> List[str]:
     """what configure.py's options define for every unit of a native build:
     --release (no assertions), --profile (the profiling build's recording,
-    port/linux/src/profile_trace.c), --xbox-players (a test server for
-    Xboxes' 24/32-player test builds, halo_port_limits.h)"""
+    port/linux/src/profile_trace.c), --xbox-players (the most players of a
+    game the Xboxes list as theirs, other than the release's 32: halo_port_limits.h)"""
     defines = []
     if getattr(sln, "port_release", False):
         defines.append("-DHALO_RELEASE")
     if getattr(sln, "port_profile", False):
         defines.append("-DHALO_PROFILE")
-    xbox_players = getattr(sln, "port_xbox_players", 16) or 16
-    if xbox_players != 16:
+    xbox_players = getattr(sln, "port_xbox_players", 32) or 32
+    if xbox_players != 32:
         defines.append(f"-DHALO_PORT_XBOX_JOINED_PLAYERS={int(xbox_players)}")
     return defines
 

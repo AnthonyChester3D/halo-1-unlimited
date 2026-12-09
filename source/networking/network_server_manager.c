@@ -1723,14 +1723,18 @@ boolean oxbox_crossplay_lobby_has_pc(
 
 #if !defined(HALO_XBOX_TARGET)
 /* oxbox: whether this dedicated server's game is one Halo 1 Unlimited's Xboxes join, as last worked out, for the
-server browser's listing (p2p_lobby.c, on its own thread: its "OX" stamp) */
+server browser's listing (p2p_lobby.c, on its own thread: its "OX" stamp); 2 for one of more players than releases
+3-10 join (its "OB" stamp, which they take for a PC game's) */
 int oxbox_server_xbox_hosted = 0;
 
 /* oxbox: whether this dedicated server's game is one Halo 1 Unlimited's Xboxes join: a dedicated server (which plays
 their bots, folder maps and map sharing: a full featured server) on a stock map or a folder map (not a Custom Edition
 map, which no Xbox loads), for at most 32 players (HALO_PORT_XBOX_JOINED_PLAYERS; 16 before v1.193), playing a
 gametype the Xbox has. Its game is then told for an Xbox's (OXBOX_ADVERTISED_XBOX_FLAG, the listing's "OX"): the Xboxes
-list it, with the Xbox beside it */
+list it, with the Xbox beside it; one of more players than releases 3-10 join (HALO_PORT_XBOX_SMALL_JOINED_PLAYERS)
+is told by a mark of its own (OXBOX_ADVERTISED_BIG_XBOX_FLAG, "OB": oxbox_server_xbox_big), which those don't know */
+boolean oxbox_server_xbox_big = FALSE;
+
 boolean oxbox_server_xbox_joinable(
 	void)
 {
@@ -1749,7 +1753,8 @@ boolean oxbox_server_xbox_joinable(
 			game->maximum_players <= HALO_PORT_XBOX_JOINED_PLAYERS &&
 			(game_modes_kind(&game->variant, &game->variant_options) & 0x7F) < 4;
 	}
-	oxbox_server_xbox_hosted = joinable;
+	oxbox_server_xbox_big = joinable && server->game.maximum_players > HALO_PORT_XBOX_SMALL_JOINED_PLAYERS;
+	oxbox_server_xbox_hosted = joinable ? (oxbox_server_xbox_big ? 2 : 1) : 0;
 	return joinable;
 }
 #endif

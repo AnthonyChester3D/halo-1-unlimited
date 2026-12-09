@@ -417,10 +417,11 @@ static int listing_make_token(unsigned char *bytes, int flags, const unsigned ch
 	{
 		extern int oxbox_server_xbox_hosted;
 
+		/* ("OB": a game of more players than releases 3-10 join, network_server_manager.c) */
 		if (oxbox_server_xbox_hosted)
 		{
 			bytes[size + STAMP_XBOX_OFFSET] = 'O';
-			bytes[size + STAMP_XBOX_OFFSET + 1] = 'X';
+			bytes[size + STAMP_XBOX_OFFSET + 1] = oxbox_server_xbox_hosted == 2 ? 'B' : 'X';
 		}
 	}
 #endif

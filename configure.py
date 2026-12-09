@@ -83,11 +83,9 @@ parser.add_argument(
     "--xbox-players",
     type=int,
     choices=[16, 24, 32],
-    default=16,
-    help="a test server for Xboxes with a 24- or 32-player test build (default 16, every release's): its games of "
-    "up to that many players are listed as the Xboxes' and it may have one bot fewer. Released Xboxes take such a "
-    "game as theirs and can't play it, so the server refuses to start unless it plays on a LAN only "
-    "(network.online = false)",
+    default=32,
+    help="the most players of a game the Xboxes list as theirs (default 32, release 11 on; it may have one bot fewer "
+    "than that). Games of 17 or more carry a mark releases 3-10 (16 players) don't know, so they don't list them",
 )
 parser.add_argument(
     "--android-ndk",

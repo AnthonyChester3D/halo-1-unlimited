@@ -133,6 +133,8 @@ it, so older ones take the game for a PC's (which they list only up to their 16 
 /* (the PC builds' dedicated server sets it too, on a game Halo 1 Unlimited's Xboxes join: network_server_manager.c's
 oxbox_server_xbox_joinable) */
 #define OXBOX_ADVERTISED_XBOX_FLAG 0x80
+/* ... and on a game of more players than releases 3-10 join, the mark only release 11 on knows (above) */
+#define OXBOX_ADVERTISED_BIG_XBOX_FLAG 0x40
 #endif
 /* ... the advertisement's reserved bytes: the version (a little-endian word),
 then flags, then the game's kind (an OpenCE gametype's mode, and Hardcore:
