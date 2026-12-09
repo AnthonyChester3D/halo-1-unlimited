@@ -37,6 +37,8 @@ symbols in this file:
 #include "models/model_animation_definitions.h"
 #include "models/model_definitions.h"
 #include "objects/objects.h"
+#include "game/game.h"
+#include "scenario/scenario.h"
 #include "physics/collision_features.h"
 #include "physics/collision_usage.h"
 #include "physics/collisions.h"
@@ -306,21 +308,121 @@ static struct
 unsigned long drape_lab[12];   /* lab: rays in full / level only / outside; mismatches; up/level/down rays and hits; gathers NONE */
 #endif
 
+/* oxbox (v1.292): the clusters about a draping body, kept for its drape. Nearly all of drape_near_gather's time was the
+level's test for the leaves its sphere is in (xemu, 24 players on Hiatus: 215-295 kcycles a gather, the objects 20),
+every relaxation tick; the body barely moves while it drapes. The clusters of a sphere half a unit bigger are kept
+while the gather's sphere stays inside it (the level is fixed; a new map's game time starts again and a new BSP has
+its own collision BSP, so either drops them), and the objects come from them by the gather's own distance test. Those
+clusters hold every cluster the gather's own leaves are in, so it finds the same objects, or one more where an
+object's sphere reaches the gather's from a cluster only the bigger sphere's leaves are in: then that ray is tested
+in full, as it would be with an object there. */
+enum
+{
+	DRAPE_CLUSTER_BODIES = 8,
+	DRAPE_CLUSTERS = 16
+};
+#define DRAPE_CLUSTER_MARGIN 0.5f
+
+static struct drape_clusters
+{
+	long biped_index;
+	void const *bsp;
+	long used_time;
+	real_point3d center;
+	real radius;
+	short count;   /* NONE: too many: gathered as before */
+	short clusters[DRAPE_CLUSTERS];
+} drape_clusters[DRAPE_CLUSTER_BODIES];
+
+static struct drape_clusters *drape_clusters_for(
+	long biped_index,
+	real_point3d const *center,
+	real radius)
+{
+	void const *bsp = global_collision_bsp_get();
+	long now = game_time_get();
+	struct drape_clusters *oldest = &drape_clusters[0];
+	short k;
+
+	for (k = 0; k < DRAPE_CLUSTER_BODIES; k++)
+	{
+		struct drape_clusters *kept = &drape_clusters[k];
+		real room = kept->radius - radius;
+
+		if (kept->biped_index == biped_index && kept->bsp == bsp && kept->used_time <= now &&
+			now - kept->used_time < 30 * 30 && room >= 0.f &&
+			distance_squared3d(center, &kept->center) <= room * room)
+		{
+			kept->used_time = now;
+			return kept;
+		}
+		if (kept->used_time < oldest->used_time || kept->used_time > now)
+			oldest = kept;
+	}
+	oldest->biped_index = biped_index;
+	oldest->bsp = bsp;
+	oldest->used_time = now;
+	oldest->center = *center;
+	oldest->radius = radius + DRAPE_CLUSTER_MARGIN;
+	oldest->count = collision_clusters_in_sphere(center, oldest->radius, oldest->clusters, DRAPE_CLUSTERS);
+	return oldest;
+}
+
 static void drape_near_gather(
 	long biped_index,
 	unsigned long flags)
 {
 	struct object_datum const *object = object_get(biped_index);
+	struct drape_clusters *kept;
 
 	drape_near.center = object->object.bounding_sphere_center;
 	drape_near.radius = object->object.bounding_sphere_radius + 0.5f;
-	drape_near.count = LIMP_GATHER(collision_objects_in_sphere(
-		flags,
-		&drape_near.center,
-		drape_near.radius,
-		biped_index,
-		drape_near.objects,
-		DRAPE_NEAR_OBJECTS));
+#if defined(OXBOX_LAB_DRAPE_NO_CLUSTERS)
+	kept = NULL;
+#else
+	kept = LIMP_GATHER(drape_clusters_for(biped_index, &drape_near.center, drape_near.radius));
+#endif
+	if (kept && kept->count != NONE)
+	{
+		drape_near.count = LIMP_GATHER(collision_objects_in_clusters(
+			flags,
+			&drape_near.center,
+			drape_near.radius,
+			biped_index,
+			kept->clusters,
+			kept->count,
+			drape_near.objects,
+			DRAPE_NEAR_OBJECTS));
+#if defined(OXBOX_DRAPE_CHECK)
+		/* (lab: the gather as before: a different set is counted; drape_lab[10] one more found, [3] other) */
+		{
+			long before[DRAPE_NEAR_OBJECTS];
+			short before_count = (collision_objects_in_sphere)(flags, &drape_near.center, drape_near.radius, biped_index,
+				before, DRAPE_NEAR_OBJECTS);
+			short i, j, missing = 0;
+
+			for (i = 0; i < before_count; i++)
+			{
+				for (j = 0; j < drape_near.count && drape_near.objects[j] != before[i]; j++)
+					;
+				if (drape_near.count == NONE || j == drape_near.count)
+					missing++;
+			}
+			if (missing || before_count == NONE || drape_near.count == NONE)
+				drape_lab[3] += (missing || (before_count == NONE) != (drape_near.count == NONE)) ? 1 : 0;
+			else if (drape_near.count != before_count)
+				drape_lab[10]++;
+		}
+#endif
+	}
+	else
+		drape_near.count = LIMP_GATHER(collision_objects_in_sphere(
+			flags,
+			&drape_near.center,
+			drape_near.radius,
+			biped_index,
+			drape_near.objects,
+			DRAPE_NEAR_OBJECTS));
 #if defined(OXBOX_CORPSE_COUNT)
 	if (drape_near.count == NONE)
 		drape_lab[11]++;
@@ -433,6 +535,10 @@ static void biped_limp_noodle_move_relax_and_constrain_positions(
 	real_vector3d velocity;
 	struct collision_plane collision_planes[10];
 	long iteration;
+#if defined(HALO_XBOX_TARGET)
+	struct collision_neighbours neighbours;
+	boolean neighbours_begun = FALSE;
+#endif
 
 	match_assert(
 		"c:\\halo\\SOURCE\\units\\biped_limp_noodle.c",
@@ -461,6 +567,22 @@ static void biped_limp_noodle_move_relax_and_constrain_positions(
 	if (current_iteration >= total_iterations)
 		goto collision_user_end;
 
+#if defined(HALO_XBOX_TARGET) && !defined(OXBOX_LAB_DRAPE_NO_NEIGHBOURS)
+	/* oxbox (v1.292): a draping body walked the objects of its clusters (every body, weapon and player there) at least
+	twice a tick, once for its features and once for drape_near_gather, and again for each ray tested in full: now
+	once, into lists of the objects within reach of a sphere holding all of its gathers and rays (collisions.c's
+	neighbours, as vehicles' mass points use since v1.225: the same objects in the same order, so the same answers).
+	The sphere: the features' (its position, its bounding radius and two 1/16ths) and drape_near's (its bounding
+	sphere and 0.5, plus the 1/16 collision_objects_in_sphere allows) */
+	{
+		real around = distance3d(&biped->object.bounding_sphere_center, &biped->object.position) +
+			biped->object.bounding_sphere_radius + 0.125f;
+		real near = biped->object.bounding_sphere_radius + 0.5f + 0.0625f;
+
+		collision_neighbours_begin(&neighbours, &biped->object.bounding_sphere_center, MAX(around, near));
+		neighbours_begun = TRUE;
+	}
+#endif
 	collision_get_features_in_sphere(
 		_collision_test_for_bipeds_dead_flags |
 			FLAG(_collision_test_ignore_invisible_surfaces_bit),
@@ -720,6 +842,8 @@ next_node:
 collision_user_end:
 #if defined(HALO_XBOX_TARGET)
 	drape_near.count = NONE;
+	if (neighbours_begun)
+		collision_neighbours_end(&neighbours);
 #endif
 	match_assert(
 		"c:\\halo\\SOURCE\\units\\biped_limp_noodle.c",

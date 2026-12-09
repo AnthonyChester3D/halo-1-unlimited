@@ -5336,10 +5336,19 @@ void objects_update(
 										extern unsigned long drape_lab[12];
 
 										platform_log("corpses: draping rays: %lu in full, %lu level only, %lu outside the gather, "
-											"%lu DIFFERENT; up %lu (%lu hit), level %lu (%lu hit), down %lu (%lu hit); gathers too big %lu",
+											"%lu DIFFERENT; up %lu (%lu hit), level %lu (%lu hit), down %lu (%lu hit); gathers too big %lu, one more object %lu",
 											drape_lab[0], drape_lab[1], drape_lab[2], drape_lab[3], drape_lab[4], drape_lab[7], drape_lab[5],
-											drape_lab[8], drape_lab[6], drape_lab[9], drape_lab[11]);
+											drape_lab[8], drape_lab[6], drape_lab[9], drape_lab[11], drape_lab[10]);
 										csmemset(drape_lab, 0, sizeof(drape_lab));
+									}
+									{
+										extern unsigned long long ois_lab[4];
+
+										if (ois_lab[2])
+											platform_log("corpses: draping object gathers: %lu (%lu with neighbours' lists): level part %lu, objects part %lu cycles each",
+												(unsigned long)ois_lab[2], (unsigned long)ois_lab[3], (unsigned long)(ois_lab[0] / ois_lab[2]),
+												(unsigned long)(ois_lab[1] / ois_lab[2]));
+										csmemset(ois_lab, 0, sizeof(ois_lab));
 									}
 									csmemset(limp_cycles, 0, sizeof(limp_cycles));
 									csmemset(limp_calls, 0, sizeof(limp_calls));
