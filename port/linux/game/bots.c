@@ -637,6 +637,11 @@ struct bots_brain
 	                                           an assault rifle sprayed across the map is part of the fun) */
 	long grenade_time;                      /* none before this tick */
 	long melee_time;
+	long attack_time;                       /* (v1.291) no shot, grenade or melee before this game time (3 to 5 s
+	                                           into the match: bots_brain_reset) */
+#if defined(BOTS_LAB_FIRST_ATTACK)
+	boolean lab_attacked;
+#endif
 	long weapon_time;                       /* the next weapon choice */
 	short wanted_weapon;                    /* the slot to switch to, NONE */
 	real strafe_sign;
@@ -2250,6 +2255,9 @@ static void bots_learned_save(
 #endif
 }
 
+#define BOTS_START_HOLD_TICKS (3 * BOTS_TICKS_PER_SECOND)            /* (v1.291) no attack in a match's first 3 s */
+#define BOTS_START_HOLD_SPREAD_TICKS (2 * BOTS_TICKS_PER_SECOND)     /* ... and up to 2 s more, each bot its own */
+
 static void bots_brain_reset(
 	struct bots_brain *brain,
 	long unit_index)
@@ -2278,6 +2286,10 @@ static void bots_brain_reset(
 	the game's first 10 seconds, the time a game's bots stand by their base's vehicles) */
 	brain->spawn_time = game_time_get();
 	brain->vehicle_left_time = brain->spawn_time - 60 * BOTS_TICKS_PER_SECOND;
+	/* (v1.291, Llama) its first attack (a shot, a grenade, a melee) no sooner than 3 to 5 seconds into the match, each
+	bot its own moment: bots spawn before people have finished loading and gunned them down, all opening fire at once
+	(the intro's stutter). Game time counts from the map's load; a bot spawning later is already past it */
+	brain->attack_time = BOTS_START_HOLD_TICKS + (long)(bots_random() % (BOTS_START_HOLD_SPREAD_TICKS + 1));
 	brain->target = NONE;
 	brain->target_unit = NONE;
 	brain->wanted_weapon = NONE;
@@ -4699,6 +4711,8 @@ enum
 #define BOTS_SIGHT_ANGLE 0.87f              /* radians (50 degrees) */
 #define BOTS_SIDE_SIGHT_RANGE 8.f
 #define BOTS_CLOSE_SIGHT_RANGE 2.5f
+#define BOTS_CAMO_HIDDEN 0.5f            /* (v1.291) an enemy's camouflage over this hides it (Halo's AI's line) */
+#define BOTS_CAMO_SIGHT_RANGE 4.f        /* ... but within this, in front, it's noticed */
 #define BOTS_AIM_TURN_PER_TICK 0.3f         /* radians */
 #define BOTS_PITCH_TURN_PER_TICK 0.2f
 #define BOTS_AIM_ERROR 0.12f                /* radians, at the start of a sighting */
@@ -5041,7 +5055,7 @@ static short bots_look(
 		struct player_datum *other = index != absolute_player_index ? bots_player_at(index) : NULL;
 		real_point3d center;
 		real di, dj, dk, distance, angle, score;
-		boolean noticed;
+		boolean noticed, hidden;
 		short attacker;
 		short slot;
 
@@ -5052,17 +5066,38 @@ static short bots_look(
 		}
 		if (TEST_FLAG(object_get(other->unit_index)->object.damage_flags, _object_dead_bit))
 			continue;
+		/* (v1.291, Llama: camouflage had no effect on bots) an enemy on foot whose camouflage is up (over half, where
+		Halo's own AI stops seeing it: actor_perception.c) is noticed only close and in front, and neither its shots at
+		the bot nor the bot's memory of it give it away. Its own firing and its wounds drop the camouflage
+		(game_engine.c, units.c): then it's seen as anyone is. In a vehicle the vehicle shows */
+		hidden = object_get(other->unit_index)->object.parent_object_index == NONE &&
+			unit_get(other->unit_index)->unit.active_camouflage > BOTS_CAMO_HIDDEN;
+#if defined(BOTS_LAB_CAMO_OFF)
+		hidden = FALSE;
+#endif
 		bots_object_center(other->unit_index, &center);
 		di = center.x - eye.x;
 		dj = center.y - eye.y;
 		dk = center.z - eye.z;
 		distance = (real)sqrt(di * di + dj * dj + dk * dk);
-		if (distance > bots_skill()->sight_range * (brain->zoom != NONE ? 1.8f : 1.f) || distance < 0.01f)
+		if (distance > bots_skill()->sight_range * (brain->zoom != NONE ? 1.8f : 1.f) || distance < 0.01f ||
+			(hidden && distance > BOTS_CAMO_SIGHT_RANGE))
+		{
 			continue;
+		}
 		angle = (real)acos(PIN((di * facing_i + dj * facing_j + dk * facing_k) / distance, -1.f, 1.f));
-		noticed = angle < bots_skill()->sight_angle || (distance < BOTS_SIDE_SIGHT_RANGE && angle < 2.f * bots_skill()->sight_angle) ||
-			distance < BOTS_CLOSE_SIGHT_RANGE ||
-			(index == brain->target && now - brain->target_seen_time < BOTS_TICKS_PER_SECOND);
+		if (hidden)
+		{
+			if (angle >= 2.f * bots_skill()->sight_angle)
+				continue;
+			noticed = TRUE;
+		}
+		else
+		{
+			noticed = angle < bots_skill()->sight_angle || (distance < BOTS_SIDE_SIGHT_RANGE && angle < 2.f * bots_skill()->sight_angle) ||
+				distance < BOTS_CLOSE_SIGHT_RANGE ||
+				(index == brain->target && now - brain->target_seen_time < BOTS_TICKS_PER_SECOND);
+		}
 		for (attacker = 0; !noticed && attacker < MAXIMUM_ATTACKERS_PER_UNIT; attacker++)
 		{
 			struct unit_attacker const *record = &unit->unit.attackers[attacker];
@@ -5498,6 +5533,9 @@ static void bots_fight(
 {
 	long now = game_time_get();
 	real_point3d position, eye, center;
+#if defined(BOTS_LAB_ALL_CAMO)
+	SET_FLAG(unit->unit.flags, _unit_active_camouflaged_bit, TRUE);
+#endif
 	short seen = brain->target_visible ? brain->target : NONE;
 	long weapon_index;
 	real distance = 10.f;
@@ -5744,14 +5782,16 @@ static void bots_fight(
 
 		/* (no melee or grenades from a seat: the vehicle's gun alone. No grenades with a flag or a ball in hand, which
 		the throw drops: checked on the unit itself, as goal_urgent can lag a pickup by the goal's next look) */
-		if (brain->seat_kind == _bots_seat_none && distance < BOTS_MELEE_RANGE + 0.6f && now >= brain->melee_time)
+		if (brain->seat_kind == _bots_seat_none && distance < BOTS_MELEE_RANGE + 0.6f && now >= brain->melee_time &&
+			now >= brain->attack_time)
 		{
 			/* (within arm's reach) */
 			action->control_flags |= FLAG(_unit_control_use_equipment_bit);
 			brain->melee_time = now + BOTS_MELEE_TICKS;
 			bots_route.melees++;
 		}
-		else if (brain->seat_kind == _bots_seat_none && now >= brain->target_sighted_time && brain->aimed && weapon_index != NONE &&
+		else if (brain->seat_kind == _bots_seat_none && now >= brain->target_sighted_time && now >= brain->attack_time &&
+			brain->aimed && weapon_index != NONE &&
 			distance > BOTS_GRENADE_RANGE_MINIMUM && distance < BOTS_GRENADE_RANGE_MAXIMUM && now >= brain->grenade_time &&
 			!brain->goal_urgent && !bots_carries_objective(unit) &&
 			(unit->unit.grenade_counts[0] > 0 || unit->unit.grenade_counts[1] > 0))
@@ -5766,7 +5806,8 @@ static void bots_fight(
 			brain->grenade_time = now + bots_skill()->grenade_ticks + (long)(bots_random() % (6 * BOTS_TICKS_PER_SECOND));
 			bots_route.grenades++;
 		}
-		else if (!carrying && now >= brain->target_sighted_time && weapon_index != NONE && object_try_and_get(weapon_index))
+		else if (!carrying && now >= brain->target_sighted_time && now >= brain->attack_time && weapon_index != NONE &&
+			object_try_and_get(weapon_index))
 		{
 			if (brain->seat_kind != _bots_seat_none)
 				bots_route.vehicle_firing_ticks++;
@@ -5803,6 +5844,17 @@ static void bots_fight(
 				bots_fire_burst(brain, weapon_index, target_object, distance, now);
 			}
 		}
+#if defined(BOTS_LAB_FIRST_ATTACK)
+		if (!brain->lab_attacked && (action->control_flags & (FLAG(_unit_control_use_equipment_bit) |
+			FLAG(_unit_control_throw_grenade_bit) | FLAG(_unit_control_weapon_primary_trigger_bit) |
+			FLAG(_unit_control_weapon_secondary_trigger_bit))))
+		{
+			brain->lab_attacked = TRUE;
+			if (brain->spawn_time < 2 * BOTS_TICKS_PER_SECOND)
+				bots_log("bots lab: first attack %.2f s into the match (allowed from %.2f)",
+					(double)now / BOTS_TICKS_PER_SECOND, (double)brain->attack_time / BOTS_TICKS_PER_SECOND);
+		}
+#endif
 
 		/* moving while fighting: strafing, and the distance for the weapon */
 		{
