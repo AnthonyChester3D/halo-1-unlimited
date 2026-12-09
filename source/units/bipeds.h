@@ -22,6 +22,9 @@ enum
 	_biped_no_collision_bit,
 	_biped_movement_passes_through_bipeds_bit,
 	_biped_limp_body_physics_active_bit,
+	/* port (v1.289): a body on a network client whose host's latest word is that it moves (network_objects.c):
+	its limp body waits for the host's word that it has come to rest (biped_start_limp_body_physics) */
+	_biped_port_host_body_moving_bit,
 };
 
 /* ---------- macros */

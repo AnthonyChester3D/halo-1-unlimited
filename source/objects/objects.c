@@ -5360,7 +5360,7 @@ void objects_update(
 									"%lu limp body not started (%lu)", counts[1] / ticks_seen, each[1], counts[5] / ticks_seen, each[5],
 									counts[6] / ticks_seen, each[6]);
 								{
-									extern unsigned long limp_lab[12];
+									extern unsigned long limp_lab[13];
 
 									{
 										extern unsigned long relax_start_lab[2];
@@ -5371,9 +5371,10 @@ void objects_update(
 									}
 									platform_log("corpses: limp bodies in %ld ticks: %lu started; stopped: other %lu, pushed %lu, host "
 										"says moving %lu, moved to the host's place %lu, nudged %lu (%lu before relaxed); start refused: "
-										"not at rest %lu, airborne %lu; host body states %lu, not at rest %lu, put right %lu", ticks_seen,
+										"not at rest %lu, airborne %lu, the host says moving %lu; host body states %lu, not at rest %lu, "
+										"put right %lu", ticks_seen,
 										limp_lab[0], limp_lab[1], limp_lab[2], limp_lab[3], limp_lab[4], limp_lab[5], limp_lab[8],
-										limp_lab[6], limp_lab[7], limp_lab[9], limp_lab[10], limp_lab[11]);
+										limp_lab[6], limp_lab[7], limp_lab[12], limp_lab[9], limp_lab[10], limp_lab[11]);
 									csmemset(limp_lab, 0, sizeof(limp_lab));
 								}
 								{

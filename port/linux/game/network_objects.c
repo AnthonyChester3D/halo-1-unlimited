@@ -790,7 +790,7 @@ moved the host's body would have unfixed it here (that push reaches only the
 machines that see the body's player, network_damage.c); it lies limp again
 where it comes to rest (units.c). */
 #if defined(OXBOX_CORPSE_COUNT)
-extern unsigned long limp_lab[12];
+extern unsigned long limp_lab[13];
 extern int limp_stop_why;
 #define LIMP_WHY(why) (limp_stop_why = (why))
 #else
@@ -822,6 +822,44 @@ static void distributed_body_set_at_rest(
 	if (!at_rest)
 		limp_lab[10]++;
 #endif
+#if defined(OXBOX_CORPSE_COUNT)
+	/* lab: how long the host's word stays "moving" for a body, from its first such word to its first "at rest" (ticks:
+	< 30, < 90, < 300, more), and the spells still going after 300 ticks at each window's end (a body deleted while
+	moving stays counted) */
+	{
+		static long moving_since[2048];
+		static unsigned long streaks[4];
+		static long window = -1;
+		long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index) & 2047;
+		long now = game_time_get() + 1;
+		boolean was_moving = TEST_FLAG(biped->biped.flags, _biped_port_host_body_moving_bit);
+		void platform_log(char const *format, ...);
+
+		if (!at_rest && !was_moving)
+			moving_since[absolute] = now;
+		else if (at_rest && was_moving && moving_since[absolute])
+		{
+			long ticks = now - moving_since[absolute];
+
+			streaks[ticks < 30 ? 0 : ticks < 90 ? 1 : ticks < 300 ? 2 : 3]++;
+			moving_since[absolute] = 0;
+		}
+		if (now / 300 != window)
+		{
+			short long_moving = 0;
+			short index;
+
+			for (index = 0; index < 2048; index++)
+				long_moving += moving_since[index] && now - moving_since[index] > 300;
+			window = now / 300;
+			platform_log("corpses lab: host 'moving' spells ended: under 1 s %lu, 1-3 s %lu, 3-10 s %lu, over 10 s %lu; "
+				"over 10 s and still going %d", streaks[0], streaks[1], streaks[2], streaks[3], long_moving);
+			csmemset(streaks, 0, sizeof(streaks));
+		}
+	}
+#endif
+	/* (and its limp body waits for the host's word that it rests: bipeds.c biped_start_limp_body_physics) */
+	SET_FLAG(biped->biped.flags, _biped_port_host_body_moving_bit, !at_rest);
 	if (!at_rest)
 	{
 		LIMP_WHY(3);
