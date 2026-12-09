@@ -152,6 +152,23 @@ short collision_objects_in_sphere(
 	long ignore_object_index,
 	long *object_indices,
 	short maximum_count);
+/* oxbox (v1.292): the same gather in two halves, so a draping body keeps its clusters for its drape
+(biped_limp_noodle.c): the clusters a sphere's leaves are in (each once, in the leaves' order; NONE when they don't
+fit), then the objects in given clusters */
+short collision_clusters_in_sphere(
+	real_point3d const *center,
+	real radius,
+	short *clusters,
+	short maximum_count);
+short collision_objects_in_clusters(
+	unsigned long flags,
+	real_point3d const *center,
+	real radius,
+	long ignore_object_index,
+	short const *clusters,
+	short cluster_count,
+	long *object_indices,
+	short maximum_count);
 
 /* oxbox (v1.225): a physics object's neighbours, kept for the tests of its mass points in one physics step
 (physics.c): each cluster's collideable objects in their order, less the ones out of a sphere's reach around them

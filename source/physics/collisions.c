@@ -1340,22 +1340,15 @@ vector only against objects whose bounding sphere it reaches: object_test_vector
 it). NONE when they don't fit, or the sphere touches more leaves than a test result holds: test every vector in full.
 Lets a caller with many short vectors in one place (a limp body relaxing: biped_limp_noodle.c) skip the cluster's
 whole object list for each when nothing near could be hit. */
-short collision_objects_in_sphere(
-	unsigned long flags,
+short collision_clusters_in_sphere(
 	real_point3d const *center,
 	real radius,
-	long ignore_object_index,
-	long *object_indices,
+	short *clusters,
 	short maximum_count)
 {
 	struct collision_bsp_test_sphere_result result;
 	short count = 0;
 	long leaf_reference_index;
-
-	if (!TEST_FLAG(flags, _collision_test_objects_bit) || debug_collision_skip_objects)
-		return 0;
-	if (!(flags & _collision_test_objects_all_types_flags))
-		flags |= _collision_test_objects_all_types_flags;
 
 	collision_bsp_test_sphere(
 		global_collision_bsp_get(),
@@ -1366,7 +1359,128 @@ short collision_objects_in_sphere(
 		&result);
 	if (result.leaf_count >= (long)NUMBEROF(result.leaf_indices))
 		return NONE;
+	for (leaf_reference_index = 0; leaf_reference_index < result.leaf_count; leaf_reference_index++)
+	{
+		short cluster_index = (short)collision_cluster_index_from_leaf(result.leaf_indices[leaf_reference_index]);
+		short k;
 
+		for (k = 0; k < count && clusters[k] != cluster_index; k++)
+			;
+		if (k == count)
+		{
+			if (count == maximum_count)
+				return NONE;
+			clusters[count++] = cluster_index;
+		}
+	}
+	return count;
+}
+
+short collision_objects_in_clusters(
+	unsigned long flags,
+	real_point3d const *center,
+	real radius,
+	long ignore_object_index,
+	short const *clusters,
+	short cluster_count,
+	long *object_indices,
+	short maximum_count)
+{
+	struct collision_neighbours *neighbours;
+	short count = 0;
+	short cluster_reference_index;
+
+	if (!TEST_FLAG(flags, _collision_test_objects_bit) || debug_collision_skip_objects)
+		return 0;
+	if (!(flags & _collision_test_objects_all_types_flags))
+		flags |= _collision_test_objects_all_types_flags;
+	neighbours = collision_neighbours_for_sphere(center, radius + 0.0625f);
+	object_marker_begin();
+	for (cluster_reference_index = 0; cluster_reference_index < cluster_count && count != NONE; cluster_reference_index++)
+	{
+		long cluster_index = clusters[cluster_reference_index];
+		long reference_index;
+		long object_index;
+		short listed_count = 0;
+		short listed_index = 0;
+		long const *listed = neighbours ?
+			collision_neighbours_in_cluster(neighbours, cluster_index, &listed_count) : NULL;
+
+		for (object_index = COLLISION_CLUSTER_FIRST(listed, listed_count, listed_index, reference_index, cluster_index);
+			object_index != NONE;
+			object_index = COLLISION_CLUSTER_NEXT(listed, listed_count, listed_index, reference_index))
+		{
+			if (object_mark_function(object_index))
+			{
+				struct object_datum const *object = object_get(object_index);
+				real reach = radius + object->object.bounding_sphere_radius + 0.0625f;
+
+				if (object_index != ignore_object_index &&
+					!TEST_FLAG(object->object.flags, _object_invisible_bit) &&
+					TEST_FLAG(flags, object->object.type + _collision_test_objects_first_type_bit) &&
+					distance_squared3d(center, &object->object.bounding_sphere_center) < reach * reach)
+				{
+					if (count >= maximum_count)
+					{
+						count = NONE;
+						break;
+					}
+					object_indices[count++] = object_index;
+				}
+			}
+		}
+	}
+	object_marker_end();
+	return count;
+}
+
+#if defined(OXBOX_CORPSE_COUNT)
+unsigned long long ois_lab[4];   /* lab: level part cycles, objects part cycles, calls, calls with neighbours' lists */
+#endif
+
+short collision_objects_in_sphere(
+	unsigned long flags,
+	real_point3d const *center,
+	real radius,
+	long ignore_object_index,
+	long *object_indices,
+	short maximum_count)
+{
+	struct collision_bsp_test_sphere_result result;
+	struct collision_neighbours *neighbours;
+	short count = 0;
+	long leaf_reference_index;
+
+	if (!TEST_FLAG(flags, _collision_test_objects_bit) || debug_collision_skip_objects)
+		return 0;
+	if (!(flags & _collision_test_objects_all_types_flags))
+		flags |= _collision_test_objects_all_types_flags;
+
+#if defined(OXBOX_CORPSE_COUNT)
+	unsigned long long ois_t0 = __builtin_ia32_rdtsc(), ois_t1;
+#endif
+	collision_bsp_test_sphere(
+		global_collision_bsp_get(),
+		MAXIMUM_BREAKABLE_SURFACES_PER_MAP,
+		breakable_surface_flags_get(),
+		center,
+		radius,
+		&result);
+#if defined(OXBOX_CORPSE_COUNT)
+	ois_t1 = __builtin_ia32_rdtsc();
+	ois_lab[0] += ois_t1 - ois_t0;
+	ois_lab[2]++;
+#endif
+	if (result.leaf_count >= (long)NUMBEROF(result.leaf_indices))
+		return NONE;
+
+	/* (v1.292) inside the neighbours' sphere (a draping body's tick: biped_limp_noodle.c), their lists; the sphere
+	grown by the 1/16 the test below allows (more than their margin), so whatever it would take is listed */
+	neighbours = collision_neighbours_for_sphere(center, radius + 0.0625f);
+#if defined(OXBOX_CORPSE_COUNT)
+	if (neighbours)
+		ois_lab[3]++;
+#endif
 	structure_cluster_marker_begin();
 	object_marker_begin();
 	for (leaf_reference_index = 0; leaf_reference_index < result.leaf_count && count != NONE; leaf_reference_index++)
@@ -1377,10 +1491,18 @@ short collision_objects_in_sphere(
 		{
 			long reference_index;
 			long object_index;
+			short listed_count = 0;
+			short listed_index = 0;
+			long const *listed = neighbours ?
+				collision_neighbours_in_cluster(neighbours, cluster_index, &listed_count) : NULL;
 
-			for (object_index = cluster_get_first_collideable_object(&reference_index, cluster_index);
+#if defined(OXBOX_NEIGHBOUR_CHECK)
+			if (listed)
+				collision_neighbours_check(listed, listed_count, cluster_index, center, NULL, radius + 0.0625f);
+#endif
+			for (object_index = COLLISION_CLUSTER_FIRST(listed, listed_count, listed_index, reference_index, cluster_index);
 				object_index != NONE;
-				object_index = cluster_get_next_collideable_object(&reference_index))
+				object_index = COLLISION_CLUSTER_NEXT(listed, listed_count, listed_index, reference_index))
 			{
 				if (object_mark_function(object_index))
 				{
@@ -1405,6 +1527,9 @@ short collision_objects_in_sphere(
 	}
 	object_marker_end();
 	structure_cluster_marker_end();
+#if defined(OXBOX_CORPSE_COUNT)
+	ois_lab[1] += __builtin_ia32_rdtsc() - ois_t1;
+#endif
 
 	return count;
 }
