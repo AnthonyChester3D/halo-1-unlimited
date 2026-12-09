@@ -1430,7 +1430,7 @@ boolean network_game_client_game_settings_updated(
 #if defined(OXBOX_NET_P2P)
 /* oxbox: whether the games list shows an advertised game: only one this Xbox can join (a game it can't is in the way:
 "we can't use it, don't show it"). One of this machine's network version, or with crossplay on (OXBOX_CROSSPLAY) one of
-the PC builds' 40 or 41 that an Xbox hosts (OXBOX_ADVERTISED_XBOX_FLAG), or a PC hosts on a stock map, for at most 16
+the PC builds' 40 or 41 that an Xbox hosts (OXBOX_ADVERTISED_XBOX_FLAGS), or a PC hosts on a stock map, for at most 32
 players, playing no OpenCE gametype (port/linux/game/hmp_online.c) */
 static boolean oxbox_advertised_game_listed(
 	struct message_server_game_advertise const *advertisement)
@@ -1451,7 +1451,7 @@ static boolean oxbox_advertised_game_listed(
 		if (oxbox_crossplay && version >= OXBOX_CROSSPLAY_VERSION_FIRST && version <= OXBOX_CROSSPLAY_VERSION)
 		{
 			/* (the kind: the advertisement's byte after the flags, from version 37) */
-			return (flags & OXBOX_ADVERTISED_XBOX_FLAG) ||
+			return (flags & OXBOX_ADVERTISED_XBOX_FLAGS) ||
 				oxbox_online_pc_game_listed(advertisement->map.name, advertisement->maximum_player_count,
 					advertisement->__unknown5A[HALO_PORT_ADVERTISED_FLAGS_OFFSET + 1]);
 		}
@@ -1468,7 +1468,7 @@ boolean network_game_client_advertised_index_on_xbox(
 	if (game_index < 0 || game_index >= MAXIMUM_NETWORK_ADVERTISED_GAMES)
 		return FALSE;
 #if defined(OXBOX_CROSSPLAY)
-	if (network_game_client_advertised_versions[game_index].flags & OXBOX_ADVERTISED_XBOX_FLAG)
+	if (network_game_client_advertised_versions[game_index].flags & OXBOX_ADVERTISED_XBOX_FLAGS)
 		return TRUE;
 #endif
 	return network_game_client_advertised_versions[game_index].version == HALO_PORT_NETWORK_VERSION;
