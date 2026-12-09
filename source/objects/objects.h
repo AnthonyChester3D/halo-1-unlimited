@@ -545,4 +545,20 @@ __inline void object_get_render_bounding_sphere(
 }
 
 
+#if defined(OXBOX_BIPED_PARTS)
+/* lab: where a biped's update goes, by part (units.c unit_update, bipeds.c biped_update, objects.c its node
+matrices) and kind (0 the local player, 1 other players, 2 dead, 3 AI or nobody); logged with the types lines */
+extern unsigned long long oxbox_biped_part_cycles[4][16];
+extern unsigned long oxbox_biped_part_count[4];
+extern unsigned long long oxbox_biped_part_last;
+extern int oxbox_biped_part_kind;
+#define BIPED_PART(part) if (oxbox_biped_part_kind >= 0) { unsigned long long biped_part_now = __builtin_ia32_rdtsc(); \
+	oxbox_biped_part_cycles[oxbox_biped_part_kind][part] += biped_part_now - oxbox_biped_part_last; \
+	oxbox_biped_part_last = biped_part_now; }
+#define BIPED_PART_RESTART() { oxbox_biped_part_last = __builtin_ia32_rdtsc(); }
+#else
+#define BIPED_PART(part)
+#define BIPED_PART_RESTART()
+#endif
+
 #endif // __OBJECTS_H

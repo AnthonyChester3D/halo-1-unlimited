@@ -3941,6 +3941,13 @@ boolean object_force_inside_bsp(
 	return result;
 }
 
+#if defined(OXBOX_BIPED_PARTS)
+unsigned long long oxbox_biped_part_cycles[4][16];
+unsigned long oxbox_biped_part_count[4];
+unsigned long long oxbox_biped_part_last;
+int oxbox_biped_part_kind = -1;
+#endif
+
 #if defined(OXBOX_TYPE_STEPS)
 /* lab: each object type's update by step (object_update's), its own time (children's in theirs), logged every 300 ticks
 by objects_update; and how many had their lights connected, were at rest, animated or kept their node matrices */
@@ -4035,6 +4042,11 @@ static boolean object_update(
 		lab_before3 = type_step_cycles[object->object.type][3];
 #endif
 
+#if defined(OXBOX_BIPED_PARTS)
+		if (object->object.type != _object_type_biped)
+			oxbox_biped_part_kind = -1;
+		BIPED_PART_RESTART()
+#endif
 		if (!TEST_FLAG(object->object.flags, _object_do_not_recompute_node_matrices_bit))
 		{
 			object_compute_node_matrices(object_index);
@@ -4045,6 +4057,10 @@ static boolean object_update(
 #endif
 		}
 		OXBOX_PERF_OBJECT_MARK(_oxbox_perf_object_node_matrices)
+#if defined(OXBOX_BIPED_PARTS)
+		BIPED_PART(15)
+		oxbox_biped_part_kind = -1;
+#endif
 		TYPE_STEP(3)
 #if defined(OXBOX_TYPE_STEPS)
 		LAB_BIPED_STEP(3, lab_before3)
@@ -5440,6 +5456,34 @@ void objects_update(
 				csmemset(lab_biped_cycles, 0, sizeof(lab_biped_cycles));
 				csmemset(lab_biped_count, 0, sizeof(lab_biped_count));
 			}
+#if defined(OXBOX_BIPED_PARTS)
+			{
+				static char const *const kinds[4] = { "local player", "other players", "dead", "AI or nobody" };
+				int k, p;
+
+				for (k = 0; k < 4; k++)
+				{
+					unsigned long n = oxbox_biped_part_count[k];
+					unsigned long e[16];
+					unsigned long long all = 0;
+
+					if (!n)
+						continue;
+					for (p = 0; p < 16; p++)
+					{
+						all += oxbox_biped_part_cycles[k][p];
+						e[p] = (unsigned long)(oxbox_biped_part_cycles[k][p] / n);
+					}
+					platform_log("biped parts: %s: %lu a tick, %lu cycles each: unit start %lu, aiming %lu, grenades and "
+						"weapon %lu, seats %lu, melee and dialogue %lu, illumination %lu, unit end %lu; biped start %lu, "
+						"turning %lu, moving %lu, physics %lu, translate %lu, air/land %lu, melee and steps %lu, "
+						"animation %lu; nodes %lu", kinds[k], n / type_ticks, (unsigned long)(all / n), e[0], e[1], e[2],
+						e[3], e[4], e[5], e[6], e[7], e[8], e[9], e[10], e[11], e[12], e[13], e[14], e[15]);
+				}
+				csmemset(oxbox_biped_part_cycles, 0, sizeof(oxbox_biped_part_cycles));
+				csmemset(oxbox_biped_part_count, 0, sizeof(oxbox_biped_part_count));
+			}
+#endif
 			csmemset(type_step_cycles, 0, sizeof(type_step_cycles));
 			csmemset(type_step_counts, 0, sizeof(type_step_counts));
 			type_ticks = 0;
