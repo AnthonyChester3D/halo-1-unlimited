@@ -1464,8 +1464,18 @@ static void cache_files_open_cache_files(
 			NULL);
 		if (file != INVALID_HANDLE_VALUE)
 		{
+#if defined(HALO_XBOX_TARGET)
 			if (GetLastError() == ERROR_ALREADY_EXISTS &&
 				GetFileSize(file, NULL) == (unsigned long)size)
+#else
+			/* port: the desktop builds' cache files grow to the map copied in (cache_files_decompress_windows.c writes
+			the map's own length, its header last): a slot's whole size made up front took 753 MB of disk for a server's
+			six slots, two of which it fills (15 servers training bots: 12 GB). A file no bigger than its slot is kept */
+			unsigned long existing_size = GetLastError() == ERROR_ALREADY_EXISTS ? GetFileSize(file, NULL) : 0;
+
+			if (existing_size != INVALID_FILE_SIZE &&
+				existing_size >= sizeof(struct cache_file_header) && existing_size <= (unsigned long)size)
+#endif
 			{
 				valid = TRUE;
 			}
@@ -1487,9 +1497,16 @@ static void cache_files_open_cache_files(
 					&completion_flag,
 					cache_file_blocking_io_completion_routine);
 				cached_map_block_on_async_request(&completion_flag);
+#if defined(HALO_XBOX_TARGET)
 				if (completion_flag &&
 					SetFilePointer(file, size, NULL, FILE_BEGIN) != INVALID_SET_FILE_POINTER &&
 					SetEndOfFile(file))
+#else
+				/* (the header alone: a file bigger than its slot, kept from before, ends there too) */
+				if (completion_flag &&
+					SetFilePointer(file, sizeof(struct cache_file_header), NULL, FILE_BEGIN) != INVALID_SET_FILE_POINTER &&
+					SetEndOfFile(file))
+#endif
 				{
 					valid = TRUE;
 				}
