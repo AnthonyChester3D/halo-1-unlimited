@@ -2946,6 +2946,25 @@ void hmp_maps_mark_good(char const *key)
 	hmp_log("map check: %s loads: map sharing may send it", key);
 }
 
+/* v1.296: a folder map measured again on purpose (the perf sweep's sweep_again.txt: it's been mended, though its own
+file, so its identity, may be the same): its "failed to load" mark goes, and its card's problem is worked out again */
+void hmp_maps_forget_failed(char const *key)
+{
+	unsigned long h;
+	long k, n = 0, i;
+	if (!key || key[0] != '+') return;
+	bad_load();
+	h = key_hash(key);
+	for (k = 0; k < check.bad_count; k++) if (check.bad[k].key_hash != h) check.bad[n++] = check.bad[k];
+	if (n != check.bad_count)
+	{
+		check.bad_count = n;
+		records_write(bad_path, (struct map_record const *)check.bad, n);
+		hmp_log("map check: %s may load now: its failed-to-load mark is gone", key);
+	}
+	if ((i = hmp_maps_find(key)) != NONE) hmp_maps_globals.maps[i].problem = 0;
+}
+
 /* a folder map failed to load (cache_files.c): not known to load any more */
 void hmp_maps_forget_good(char const *key)
 {

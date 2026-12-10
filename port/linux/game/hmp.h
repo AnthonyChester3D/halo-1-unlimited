@@ -117,6 +117,8 @@ char const *hmp_maps_problem(long map_index);
 boolean hmp_maps_is_good(char const *key);
 void hmp_maps_mark_good(char const *key);
 void hmp_maps_forget_good(char const *key);
+/* (v1.296) a folder map measured again on purpose (the perf sweep's sweep_again.txt): its "failed to load" mark goes */
+void hmp_maps_forget_failed(char const *key);
 void hmp_maps_check_tick(void);
 char const *hmp_browse_problem(char const *entry);
 wchar_t const *hmp_browse_prompt_text(char const *entry);

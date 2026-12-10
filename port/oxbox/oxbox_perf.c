@@ -2413,6 +2413,12 @@ older version. The first boot brings the pass tables (sweep_p<1-99>.csv) in once
 without a crash's or the watchdog's mark (the console switched off) isn't counted but measured again; cut short twice,
 it's written crashed.
 
+v1.296, measured again by hand: perf\sweep_again.txt names maps (a key a line, as sweep_priority.txt) or whole packs (a
+line "+<pack>", every map in maps\<pack>\). At the sweep's first run each map named that's here gets an "again" row in
+sweep.csv (status again, run "-"): its rows at that sweep version before it no longer count, so it's measured again,
+before everything else; the lines done leave the file (it's deleted when none are left). For a run that crashed or hung
+on a map since mended, or a pack whose shared file was put right (the map's own file, so its version, unchanged).
+
 v1.132: a folder map the map browser says has a problem (hmp_maps_problem: its header's quick check, or it failed to
 load on this Xbox before) isn't loaded: its row is "bad_map", the reason in its limits column. And a watchdog: the
 perf log's writer thread (sweep_watch) restarts H1U (a quick reboot into this XBE, as the updater is started) when a
@@ -2530,6 +2536,7 @@ char const *hmp_browse_stock_title(char const *level_name);
 short hmp_browse_suggested_players(char const *level_name);
 boolean custom_edition_maps_level_campaign(char const *level_name);
 unsigned long hmp_share_map_version(char const *level_name);
+void hmp_maps_forget_failed(char const *key);
 
 enum
 {
@@ -2587,6 +2594,8 @@ off lights; v1.203: 3, resting doors, lifts and switches, teleporters): the maps
 perfect are measured again, the slowest first (sweep_next) */
 #define SWEEP_VERSION 12   /* (v1.225 9: vehicles' mass points tested among their neighbours; v1.227 10: 15 bots first; v1.236 11: campaign bodies and dropped weapons at rest skipped; v1.237 12: the level's passes cut into chunks once a frame, light searches' bounds) */
 #define SWEEP_PRIORITY "sweep_priority.txt"     /* (perf\: maps measured first, a key a line) */
+#define SWEEP_AGAIN "sweep_again.txt"           /* (v1.296, perf\: maps or packs measured again, a line each) */
+#define SWEEP_AGAIN_MAXIMUM 512                 /* (maps it can put first in one boot: more are still measured again) */
 
 /* (v1.201-282 had level-of-detail rounds (perf_sweep_lod) and scaled passes (opence.ini res_scale): both gone in v1.283,
 widescreen models' detail is fixed at half their size (render_objects.c); a table's header still says res_scale 100,
@@ -2672,6 +2681,7 @@ static struct
 
 enum
 {
+	SWEEP_PHASE_AGAIN,                          /* v1.296: perf\sweep_again.txt's maps (sweep_again_read) */
 	SWEEP_PHASE_PRIORITY,                       /* perf\sweep_priority.txt's maps, not measured at this sweep version */
 	SWEEP_PHASE_NEW,                            /* maps never measured (or a run missing), new versions too */
 	SWEEP_PHASE_SLOW,                           /* measured at an older sweep version, not perfect: slowest first */
@@ -2682,6 +2692,9 @@ enum
 /* (the stale slow maps' indices, slowest first, and their frame rates in quarters while sorting) */
 static short sweep_order[SWEEP_MAXIMUM_MAPS];
 static unsigned char sweep_order_fps4[SWEEP_MAXIMUM_MAPS];
+/* (v1.296: perf\sweep_again.txt's maps this boot, in its order: SWEEP_PHASE_AGAIN's) */
+static short sweep_again_maps[SWEEP_AGAIN_MAXIMUM];
+static long sweep_again_count;
 
 /* the watchdog (sweep_watch, on the writer thread): on while a run is under way or coming back from one */
 static volatile long sweep_watching;
@@ -2903,6 +2916,7 @@ static void sweep_read_line(
 	long at = 0, k, gpu = 0;
 	double fps = 0.0, under25 = 0.0;
 	struct sweep_done *done;
+	boolean again;
 
 	if (!strncmp(line, "# imported", 10))
 		sweep.imported = TRUE;
@@ -2912,7 +2926,9 @@ static void sweep_read_line(
 	sweep_field(line, &at, key, sizeof(key));
 	sweep_field(line, &at, identity, sizeof(identity));
 	sweep_field(line, &at, run, sizeof(run));
-	if (!status[0] || !key[0] || run[0] < '0' || run[0] >= '0' + SWEEP_RUNS)
+	/* (v1.296: "again", perf\sweep_again.txt's, has no run: run "-", which builds before skip) */
+	again = !strcmp(status, "again");
+	if (!status[0] || !key[0] || (!again && (run[0] < '0' || run[0] >= '0' + SWEEP_RUNS)))
 		return;
 	/* (v1.132-v1.135 skipped campaign levels as bad maps, the multiplayer list's reason: not counted) */
 	if (!strcmp(status, "bad_map") && strstr(line, "isn't a multiplayer map"))
@@ -2959,9 +2975,21 @@ static void sweep_read_line(
 			else if (k == version_column)
 				version = strtol(field, NULL, 10);
 		}
-		sweep_take(done, run[0] - '0', status, fps, gpu, under25,
-			(unsigned char)(version < 0 ? 0 : version > 255 ? 255 : version),
-			(unsigned char)(build < 0 ? 0 : build > 255 ? 255 : build));
+		version = version < 0 ? 0 : version > 255 ? 255 : version;
+		if (!again)
+		{
+			sweep_take(done, run[0] - '0', status, fps, gpu, under25, (unsigned char)version,
+				(unsigned char)(build < 0 ? 0 : build > 255 ? 255 : build));
+		}
+		else if (version >= done->version)
+		{
+			/* (v1.296: its rows at that sweep version so far no longer count: it has no measurement there, so it's
+			measured again; the rows after this one are its new measurement (sweep_take: none latest, the next counts)) */
+			done->version = (unsigned char)version;
+			done->latest = done->failed = 0;
+			done->slow_run = 0xff;
+			done->slow_fps4 = done->slow_gpu = 0;
+		}
 	}
 }
 
@@ -3371,6 +3399,21 @@ static void sweep_clear_measures(
 }
 
 /* the run's row in perf\sweep.csv */
+/* a row's build and time columns (v1.NNN, UTC), each with its comma */
+static void sweep_put_build_utc(
+	struct perf_line *line)
+{
+	SYSTEMTIME time;
+	char text[24];
+
+	put_text(line, "v1."); put_unsigned(line, OXBOX_BUILD_NUMBER); put_comma(line);
+	GetSystemTime(&time);
+	_snprintf(text, sizeof(text), "%04d-%02d-%02d %02d:%02d:%02d", time.wYear, time.wMonth, time.wDay, time.wHour,
+		time.wMinute, time.wSecond);
+	text[sizeof(text) - 1] = 0;
+	put_text(line, text); put_comma(line);
+}
+
 static void sweep_row(
 	char const *status)
 {
@@ -3378,7 +3421,6 @@ static void sweep_row(
 	double seconds = ticks_to_ms(sweep.time) / 1000.0;
 	double frames = sweep.frames ? (double)sweep.frames : 1.0;
 	double window_frames = sweep.window_frames ? (double)sweep.window_frames : 1.0;
-	SYSTEMTIME time;
 	char text[96];
 	long column, top[3] = { NONE, NONE, NONE }, rank;
 
@@ -3388,12 +3430,7 @@ static void sweep_row(
 	sweep_put_hex(&line, sweep.identity); put_comma(&line);
 	put_signed(&line, sweep.run); put_comma(&line);
 	put_signed(&line, sweep.bots); put_comma(&line);
-	put_text(&line, "v1."); put_unsigned(&line, OXBOX_BUILD_NUMBER); put_comma(&line);
-	GetSystemTime(&time);
-	_snprintf(text, sizeof(text), "%04d-%02d-%02d %02d:%02d:%02d", time.wYear, time.wMonth, time.wDay, time.wHour,
-		time.wMinute, time.wSecond);
-	text[sizeof(text) - 1] = 0;
-	put_text(&line, text); put_comma(&line);
+	sweep_put_build_utc(&line);
 	sweep_put_text(&line, sweep.name); put_comma(&line);
 	sweep_put_text(&line, sweep.path); put_comma(&line);
 	put_text(&line, sweep.origin); put_comma(&line);
@@ -3919,7 +3956,8 @@ static unsigned char sweep_have(
 	/* (one being measured again at this version finishes it: its old rows don't count then) */
 	if (done->version == SWEEP_VERSION)
 		return done->latest & SWEEP_RUNS_MASK;
-	return sweep.phase == SWEEP_PHASE_NEW ? done->runs & SWEEP_RUNS_MASK : 0;
+	/* (v1.296: an older one an "again" row voided, latest none: not measured) */
+	return sweep.phase == SWEEP_PHASE_NEW && done->latest ? done->runs & SWEEP_RUNS_MASK : 0;
 }
 
 /* v1.199: a key's map index (sweep_map_key's): a folder map's (+Pack/Map, the map browser's; +Library/X is +X), a
@@ -3941,12 +3979,24 @@ static long sweep_map_index(
 	for (index = 0; index < SWEEP_STOCK_SOLO; index++)
 		if (!csstrcasecmp(sweep_solo_levels[index], key))
 			return folder_maps + SWEEP_STOCK_MULTIPLAYER + index;
+	/* (v1.296: or by its short name: bloodgulch, a10) */
+	for (index = 0; index < SWEEP_STOCK_MULTIPLAYER + SWEEP_STOCK_SOLO; index++)
+	{
+		char const *name = index < SWEEP_STOCK_MULTIPLAYER ? hmp_maps_stock_level(index) :
+			sweep_solo_levels[index - SWEEP_STOCK_MULTIPLAYER];
+		char const *leaf = name ? strrchr(name, '\\') : NULL;
+
+		if (leaf && !csstrcasecmp(leaf + 1, key))
+			return folder_maps + index;
+	}
 	return NONE;
 }
 
-/* v1.199: perf\sweep_priority.txt's want'th map (from 0: a key a line, as sweep.csv's key column; blank lines and
-"#" ones skipped): FALSE past its last, or without the file. Read for each (no memory kept) */
-static boolean sweep_priority_line(
+/* v1.199: perf\sweep_priority.txt's (v1.296: or another list's, perf\sweep_again.txt) want'th map (from 0: a key a
+line, as sweep.csv's key column; blank lines and "#" ones skipped): FALSE past its last, or without the file. Read for
+each (no memory kept) */
+static boolean sweep_file_line(
+	char const *name,
 	long want,
 	char *key,
 	long size)
@@ -3957,7 +4007,7 @@ static boolean sweep_priority_line(
 	boolean more = TRUE, found = FALSE;
 	HANDLE file;
 
-	sweep_path(path, sizeof(path), SWEEP_PRIORITY);
+	sweep_path(path, sizeof(path), name);
 	file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
 	if (file == INVALID_HANDLE_VALUE)
 		return FALSE;
@@ -4162,6 +4212,230 @@ static void sweep_why_missing(
 	why[size - 1] = 0;
 }
 
+/* v1.296: a map of perf\sweep_again.txt's (sweep_again_read): an "again" row, in perf\sweep.csv and taken in now as
+when the table is read (sweep_read_line), so its rows at this sweep version so far don't count; it goes first
+(SWEEP_PHASE_AGAIN), and the map list's "failed to load" mark goes (it's been mended). 1 done; 0 not here; -1 a folder
+map whose shared files aren't all here: it couldn't load, and its version can't be told (sweep_identity's stand-in
+isn't the one its rows have), so it waits, its line kept, till they are */
+static long sweep_again_map(
+	long index)
+{
+	struct perf_line line;
+	char key[SWEEP_KEY_LENGTH];
+	char const *column;
+	boolean solo;
+	long k;
+
+	if (!sweep_map_key(index, key, &solo))
+		return 0;
+	for (k = 0; k < sweep_again_count; k++)
+		if (sweep_again_maps[k] == (short)index)
+			return 1;
+	if (key[0] == '+' && !hmp_share_map_version(key))
+	{
+		platform_log("perf sweep: %s (perf\\%s) waits: its shared files aren't all here (copy its pack's folder whole)",
+			key, SWEEP_AGAIN);
+		return -1;
+	}
+	line.length = 0;
+	put_text(&line, "again"); put_comma(&line);
+	sweep_put_text(&line, key); put_comma(&line);
+	sweep_put_hex(&line, key[0] == '+' ? sweep_identity(key) : 1ul); put_comma(&line);
+	put_char(&line, '-'); put_comma(&line);
+	put_comma(&line);
+	sweep_put_build_utc(&line);
+	/* (the columns from name on empty, then the sweep version, the last) */
+	column = strstr(sweep_fields, ",name,");
+	for (column = column ? column + 1 : ""; *column; column++)
+		if (*column == ',')
+			put_comma(&line);
+	put_unsigned(&line, SWEEP_VERSION);
+	line.text[line.length] = 0;
+	sweep_read_line(line.text);
+	line.text[line.length++] = '\r';
+	line.text[line.length++] = '\n';
+	sweep_append(line.text, line.length);
+	if (key[0] == '+')
+		hmp_maps_forget_failed(key);
+	if (sweep_again_count < SWEEP_AGAIN_MAXIMUM)
+		sweep_again_maps[sweep_again_count++] = (short)index;
+	platform_log("perf sweep: %s is measured again (perf\\%s)", key, SWEEP_AGAIN);
+	return 1;
+}
+
+static void sweep_again_put(
+	HANDLE file,
+	char const *text,
+	long length)
+{
+	unsigned long put;
+
+	WriteFile(file, text, (unsigned long)length, &put, NULL);
+	WriteFile(file, "\r\n", 2, &put, NULL);
+}
+
+/* v1.296: one line of perf\sweep_again.txt (raw, as written): its maps measured again (sweep_again_map), and what goes
+back in the file put in out (the line as it was, the keys of a pack's maps still waiting, or nothing: done). TRUE when
+the line changed */
+static boolean sweep_again_line(
+	char const *raw,
+	HANDLE out,
+	long *keys_left)
+{
+	char line[SWEEP_KEY_LENGTH + 8];
+	char *key = line + 1;
+	long length, index, done = 0, waiting = 0, result;
+
+	while (*raw == ' ' || *raw == '\t')
+		raw++;
+	_snprintf(key, sizeof(line) - 1, "%s", raw);
+	line[sizeof(line) - 1] = 0;
+	length = (long)strlen(key);
+	while (length && (key[length - 1] == ' ' || key[length - 1] == '\t'))
+		key[--length] = 0;
+	if (!length || key[0] == '#')
+	{
+		sweep_again_put(out, raw, (long)strlen(raw));
+		return FALSE;
+	}
+	if (length > 1 && key[length - 1] == '/')
+		key[--length] = 0;
+	/* (no "+" and not one of Halo's own maps: a folder map's or a pack's, the "+" left off) */
+	if (key[0] != '+' && sweep_map_index(key) == NONE)
+	{
+		*--key = '+';
+		length++;
+	}
+	/* (a map first: a loose map's key, "+<folder>", has no "/" either; else a pack: its folder's maps) */
+	if ((index = sweep_map_index(key)) != NONE)
+	{
+		result = sweep_again_map(index);
+		done = result > 0;
+		waiting = result < 0;
+	}
+	else if (key[0] == '+' && !strchr(key, '/'))
+	{
+		long folder_maps = hmp_maps_count(), pass;
+
+		/* (twice: the maps measured again, then, when some wait, their keys in place of the pack's line) */
+		for (pass = 0; pass < 2; pass++)
+		{
+			if (pass && (!waiting || !done))
+				break;
+			for (index = 0; index < folder_maps; index++)
+			{
+				char const *name = hmp_maps_key(index);
+
+				if (!name || _strnicmp(name, key, length) || name[length] != '/')
+					continue;
+				if (!pass)
+				{
+					result = sweep_again_map(index);
+					done += result > 0;
+					waiting += result < 0;
+				}
+				else
+				{
+					char map[SWEEP_KEY_LENGTH];
+					boolean solo;
+
+					/* (the maps sweep_again_map said wait for: here, not left out, shared files missing) */
+					if (!sweep_map_key(index, map, &solo) || hmp_share_map_version(map))
+						continue;
+					sweep_again_put(out, name, (long)strlen(name));
+					++*keys_left;
+				}
+			}
+		}
+		if (!done && !waiting)
+			platform_log("perf sweep: %s (perf\\%s): no map of that pack is in the map list", key, SWEEP_AGAIN);
+		if (done && waiting)
+			return TRUE;
+	}
+	else
+	{
+		char why[400];
+
+		sweep_why_missing(key, why, sizeof(why));
+		platform_log("perf sweep: %s (perf\\%s) isn't on this Xbox%s", key, SWEEP_AGAIN, why);
+	}
+	if (done && !waiting)
+		return TRUE;
+	sweep_again_put(out, raw, (long)strlen(raw));
+	++*keys_left;
+	return FALSE;
+}
+
+/* v1.296: perf\sweep_again.txt, once a boot before the first run (the master table only): each line's maps measured
+again. A line is a map's key, as sweep.csv's (Halo's own maps by their short names too: bloodgulch, a10), or
+"+<pack>" (or "+<pack>/"): every map in that pack's folder; one without the "+" that isn't one of Halo's maps is taken
+with it. The file is written again through perf\sweep_again.new: the lines done leave it, lines naming nothing here,
+"#" lines and blank ones stay (a pack's maps still waiting for their shared files stay as lines of their own), and it
+goes when no map is left in it */
+static void sweep_again_read(
+	void)
+{
+	char path[64], fresh[64], buffer[1024], raw[SWEEP_KEY_LENGTH + 64];
+	long raw_length = 0, keys_left = 0;
+	unsigned long got, k;
+	boolean more = TRUE, changed = FALSE;
+	HANDLE in, out;
+
+	sweep_again_count = 0;
+	sweep_path(path, sizeof(path), SWEEP_AGAIN);
+	in = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+	if (in == INVALID_HANDLE_VALUE)
+		return;
+	sweep_path(fresh, sizeof(fresh), "sweep_again.new");
+	out = CreateFileA(fresh, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+	if (out == INVALID_HANDLE_VALUE)
+	{
+		CloseHandle(in);
+		platform_log("perf sweep: perf\\%s not read: perf\\sweep_again.new couldn't be made", SWEEP_AGAIN);
+		return;
+	}
+	while (more)
+	{
+		more = ReadFile(in, buffer, sizeof(buffer), &got, NULL) && got;
+		if (!more)
+		{
+			/* (the last line, without its line end) */
+			if (!raw_length)
+				break;
+			buffer[0] = '\n';
+			got = 1;
+		}
+		for (k = 0; k < got; k++)
+		{
+			if (buffer[k] == '\r')
+				continue;
+			if (buffer[k] != '\n')
+			{
+				if (raw_length < (long)sizeof(raw) - 1)
+					raw[raw_length++] = buffer[k];
+				continue;
+			}
+			raw[raw_length] = 0;
+			changed |= sweep_again_line(raw, out, &keys_left);
+			raw_length = 0;
+		}
+	}
+	CloseHandle(in);
+	CloseHandle(out);
+	if (!changed)
+	{
+		DeleteFileA(fresh);
+		return;
+	}
+	DeleteFileA(path);
+	if (keys_left)
+		MoveFileA(fresh, path);
+	else
+		DeleteFileA(fresh);
+	platform_log("perf sweep: %ld maps measured again first (perf\\%s)%s", sweep_again_count, SWEEP_AGAIN,
+		keys_left ? ": the lines not done stay in it" : ": done with, deleted");
+}
+
 /* v1.199: the phase's map at sweep.step: its index; NONE to pass over (a priority line's map that isn't here); -2 at
 the phase's end */
 static long sweep_step_map(
@@ -4169,12 +4443,14 @@ static long sweep_step_map(
 {
 	switch (sweep.phase)
 	{
+	case SWEEP_PHASE_AGAIN:
+		return sweep.step < sweep_again_count ? sweep_again_maps[sweep.step] : -2;
 	case SWEEP_PHASE_PRIORITY:
 	{
 		char key[SWEEP_KEY_LENGTH + 8];
 		long index;
 
-		if (!sweep_priority_line(sweep.step, key, sizeof(key)))
+		if (!sweep_file_line(SWEEP_PRIORITY, sweep.step, key, sizeof(key)))
 			return -2;
 		index = sweep_map_index(key);
 		if (index == NONE)
@@ -4419,7 +4695,7 @@ static void sweep_initialize(
 		sweep.done_count = 0;
 		sweep_read_results();
 	}
-	sweep.phase = sweep.scale || sweep.pass ? SWEEP_PHASE_NEW : SWEEP_PHASE_PRIORITY;
+	sweep.phase = sweep.scale || sweep.pass ? SWEEP_PHASE_NEW : SWEEP_PHASE_AGAIN;
 	sweep.step = 0;
 	sweep.again_hash = 0;
 	sweep.again_run = NONE;
@@ -4486,7 +4762,8 @@ static void sweep_initialize(
 				sweep.solo = sweep.run == 3 || (sweep.run >= 4 && sweep.slow_run == 3);
 				sweep.full_bots = SWEEP_FULL_BOTS;
 				sweep.needed = sweep.needed_base = (unsigned char)(sweep.solo ? 1 << 3 : sweep.pass || sweep.scale ? 7 : 1 << 2);
-				sweep.have = 0;
+				/* (v1.296: the runs it has: a crash in run 1 or 0 wrote run 2 "skipped" over its measurement before) */
+				sweep.have = sweep_have(done);
 				sweep.bots = sweep_run_bots(sweep.run);
 				sweep_map_info();
 				sweep_clear_measures();
@@ -4498,6 +4775,9 @@ static void sweep_initialize(
 		}
 		sweep_marker(0);
 	}
+	/* (v1.296: maps to measure again, first) */
+	if (!sweep.scale && !sweep.pass)
+		sweep_again_read();
 	sweep.over = FALSE;
 }
 

@@ -88,6 +88,11 @@ Halo, with OpenCE's netcode underneath it and the map features of the Halo Unive
     boot brings the old pass tables (`sweep_p<N>.csv`) in once. A run cut short with
     the console switched off is measured again (cut short twice, it's written `crashed`); the report shows each map's
     latest measurement and its slowest run at the sweep version before.
+  - Measuring maps again (v1.296): `perf\sweep_again.txt` names maps (a key a line, as `sweep_priority.txt`) or whole
+    packs (`+<pack>`: every map in `maps\<pack>\`). At the sweep's first run each one here gets an `again` row in
+    `sweep.csv` (run `-`), after which its earlier rows at that sweep version don't count: it's measured again, before
+    anything else. Lines done leave the file; it's deleted when none is left. For a map that crashed or hung and has
+    been mended since, or a pack whose shared file was put right (the maps' own files, so their versions, unchanged).
   - Scaling runs (`perf_sweep_scaling`, on): a map whose slowest run averaged under 29 fps with the graphics chip
     busy half the time or more plays that run again with the 3D view drawn at 85% (run 4), and at 70% (run 5) when
     that's still under 29; the scale is put back after each. The report shows each map's fps at each scale, how much
