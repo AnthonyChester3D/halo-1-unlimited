@@ -39,6 +39,9 @@ player's physics and sends to every console). The game record, the update queues
 #define HALO_PORT_MAXIMUM_NETWORK_PLAYERS HALO_PORT_XBOX_JOINED_PLAYERS
 #define HALO_PORT_MAXIMUM_NETWORK_MACHINES HALO_PORT_XBOX_JOINED_PLAYERS
 #define HALO_PORT_MAXIMUM_HOSTED_PLAYERS 16
+/* ... on as many machines at most, its own included: the slots a host gives client machines (network_server_manager.c
+network_game_server_add_new_client) and the host's tables by machine (v1.295) */
+#define HALO_PORT_MAXIMUM_HOSTED_MACHINES 16
 /* (the scoreboard's and the postgame table's rows: a bigger game's first 16 by its ranking) */
 #define HALO_PORT_MAXIMUM_SHOWN_PLAYERS 16
 #else
@@ -48,6 +51,9 @@ player's physics and sends to every console). The game record, the update queues
 /* the most players a game this machine hosts may have (the record holds HALO_PORT_MAXIMUM_NETWORK_PLAYERS) */
 #if !defined(HALO_PORT_MAXIMUM_HOSTED_PLAYERS)
 #define HALO_PORT_MAXIMUM_HOSTED_PLAYERS HALO_PORT_MAXIMUM_NETWORK_PLAYERS
+#endif
+#if !defined(HALO_PORT_MAXIMUM_HOSTED_MACHINES)
+#define HALO_PORT_MAXIMUM_HOSTED_MACHINES HALO_PORT_MAXIMUM_NETWORK_MACHINES
 #endif
 #if !defined(HALO_PORT_MAXIMUM_SHOWN_PLAYERS)
 #define HALO_PORT_MAXIMUM_SHOWN_PLAYERS HALO_PORT_MAXIMUM_NETWORK_PLAYERS

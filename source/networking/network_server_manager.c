@@ -3294,7 +3294,9 @@ settings' first HALO_PORT_MAXIMUM_HOSTED_PLAYERS: a host gives no slot past
 them, network_game_manager.c; an Xbox's record holds the 32 it joins: 16 KB
 less, v1.294) */
 #define LATE_JOINER_PLAYERS HALO_PORT_MAXIMUM_HOSTED_PLAYERS
-static struct network_player late_joiner_players[MAXIMUM_NETWORK_MACHINE_COUNT][LATE_JOINER_PLAYERS];
+/* (... and its first HALO_PORT_MAXIMUM_HOSTED_MACHINES machines: network_game_server_add_new_client, v1.295) */
+#define LATE_JOINER_MACHINES HALO_PORT_MAXIMUM_HOSTED_MACHINES
+static struct network_player late_joiner_players[LATE_JOINER_MACHINES][LATE_JOINER_PLAYERS];
 typedef char late_joiner_players_assert[
 	LATE_JOINER_PLAYERS <= NUMBEROF(((struct network_game *)0)->players) ? 1 : -1];
 
@@ -3346,7 +3348,7 @@ static void network_game_server_start_late_joiner(
 	machine at its index by this: network_game_server_late_joiner_loaded) */
 	SET_FLAG(machine->flags, _network_client_machine_started_late_bit, TRUE);
 	machine->last_heard_time = system_milliseconds();
-	if (machine->machine_index >= 0 && machine->machine_index < MAXIMUM_NETWORK_MACHINE_COUNT)
+	if (machine->machine_index >= 0 && machine->machine_index < LATE_JOINER_MACHINES)
 	{
 		csmemcpy(late_joiner_players[machine->machine_index], server->game.players,
 			sizeof(late_joiner_players[machine->machine_index]));
@@ -3551,7 +3553,7 @@ void network_game_server_late_joiner_loaded(
 			server->next_update_number + TICKS_PER_SECOND;
 	}
 	if (server->state == _network_game_server_state_ingame &&
-		machine->machine_index >= 0 && machine->machine_index < MAXIMUM_NETWORK_MACHINE_COUNT)
+		machine->machine_index >= 0 && machine->machine_index < LATE_JOINER_MACHINES)
 	{
 		struct network_player *started = late_joiner_players[machine->machine_index];
 		long count = LATE_JOINER_PLAYERS;
@@ -5132,7 +5134,9 @@ static boolean network_game_server_add_new_client(
 	load the game is told so, network_game_server_handle_message_client_join_game_request) */
 	if (TEST_FLAG(server->flags, _network_game_server_game_open_bit))
 	{
-		for (i = 0; i < MAXIMUM_NETWORK_MACHINE_COUNT; i++)
+		/* (oxbox: the first HALO_PORT_MAXIMUM_HOSTED_MACHINES slots, as before release 11: a host's tables by machine
+		hold that many, network_distributed.c; its record holds the 32 machines an Xbox joins) */
+		for (i = 0; i < HALO_PORT_MAXIMUM_HOSTED_MACHINES; i++)
 		{
 			if (server->client_machines[i].machine_index == NONE)
 			{
