@@ -153,9 +153,16 @@ for line in open(sweep_path, encoding='latin1'):
     d = dict(zip(hdr, r))
     if ' spot ' in d['key'] or not d['key'].startswith('+'):
         continue
+    if d['status'] == 'again':
+        # (v1.296, perf/sweep_again.txt: the map's rows at that sweep version so far no longer count: measured again)
+        v = by[(d['key'], d['identity'])]
+        v[:] = [x for x in v if (num(x.get('sweep_version')) or 0) != (num(d.get('sweep_version')) or 0)]
+        continue
     by[(d['key'], d['identity'])].append(d)
 latest = {}
 for (k, i), v in by.items():
+    if not v:
+        continue
     t = max(d['utc'] for d in v)
     if k not in latest or t > latest[k][0]:
         latest[k] = (t, v)

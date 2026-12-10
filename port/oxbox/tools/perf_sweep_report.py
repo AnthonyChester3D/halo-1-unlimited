@@ -63,7 +63,7 @@ def number(row, name, default=None):
 def read_rows(paths):
     """every row, as a dict by its table's header (a table may hold more than one: sweep.csv kept from before v1.199
     has the old header, and its new rows one column more: sweep_version); sweep_version an int, 0 when there's none"""
-    rows = []
+    rows, agains = [], []
     for path in paths:
         with open(path, encoding='utf-8', errors='replace', newline='') as f:
             lines = [line for line in f if line.strip() and not line.startswith('#')]
@@ -77,6 +77,15 @@ def read_rows(paths):
             row = dict(zip(header, fields))
             if 'sweep_version' not in header and len(fields) > len(header):
                 row['sweep_version'] = fields[len(header)]
+            if row.get('status') == 'again' and row.get('key'):
+                # (v1.296, perf\sweep_again.txt: the map's rows at that sweep version before it no longer count;
+                # applied once every file is read, by time, so the files' order doesn't matter)
+                try:
+                    version = int(row.get('sweep_version') or 0)
+                except ValueError:
+                    version = 0
+                agains.append((row['key'].lower(), row.get('identity'), version, row.get('utc', '')))
+                continue
             if row.get('status') and row.get('key') and row.get('run', '').isdigit():
                 row['run'] = int(row['run'])
                 try:
@@ -84,6 +93,9 @@ def read_rows(paths):
                 except ValueError:
                     row['sweep_version'] = 0
                 rows.append(row)
+    for key, identity, version, utc in agains:
+        rows = [r for r in rows if not (r['key'].lower() == key and r.get('identity') == identity and
+                                        r['sweep_version'] == version and r.get('utc', '') < utc)]
     return rows
 
 
