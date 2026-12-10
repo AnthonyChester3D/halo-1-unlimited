@@ -46,6 +46,7 @@ enum
 	_point_physics_ignore_position_bit = 0,
 	_point_physics_ignore_position_under_water_bit,
 	_point_physics_force_no_collisions_bit,
+	_point_physics_keep_location_bit,      /* (oxbox v1.298: no collisions to test this time: moved, its location kept) */
 	NUMBER_OF_POINT_PHYSICS_FLAGS,
 };
 

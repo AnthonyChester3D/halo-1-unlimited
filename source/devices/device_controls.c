@@ -113,6 +113,11 @@ boolean control_update(
 	struct control_datum *control = control_get(control_index);
 
 	control_definition_get(control->definition_index);
+#if defined(HALO_XBOX_TARGET)
+	/* oxbox (v1.298): as light_fixture_update: "position changed" cleared after its update, so a switch once thrown
+	can rest again (v1.203's resting controls never could) */
+	control->device.flags &= ~FLAG(2);   /* (devices.c's _device_position_changed_bit) */
+#endif
 
 	return TRUE;
 }

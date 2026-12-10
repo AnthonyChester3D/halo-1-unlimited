@@ -182,6 +182,20 @@ unsigned long point_physics_update(
 		match_assert("c:\\halo\\SOURCE\\physics\\point_physics.c", 269, global_current_collision_user_depth < MAXIMUM_COLLISION_USER_STACK_DEPTH);
 		global_current_collision_users[global_current_collision_user_depth++] = _collision_user_point_physics;
 
+#if defined(HALO_XBOX_TARGET)
+		/* oxbox (v1.298): a point that tests nothing (no structure, no water: a smoke puff) gets from
+		collision_test_vector only its new place and the location there, a whole point test of the level (~1.2 us on the
+		console, a particle's biggest part). Asked to (particles.c: one not drawn lately, two frames in three), it's moved
+		the same and its location kept */
+		if (TEST_FLAG(flags, _point_physics_keep_location_bit) &&
+			!TEST_FLAG(collision_flags, _collision_test_media_bit) && !TEST_FLAG(collision_flags, _collision_test_structure_bit))
+		{
+			position->x = translational_velocity->i * dt + position->x;
+			position->y = translational_velocity->j * dt + position->y;
+			position->z = translational_velocity->k * dt + position->z;
+			dt = 0.0f;
+		}
+#endif
 		for (i = 0; dt != 0.0f && i < MAXIMUM_POINT_PHYSICS_COLLISIONS; i++)
 		{
 			delta.i = translational_velocity->i * dt;
