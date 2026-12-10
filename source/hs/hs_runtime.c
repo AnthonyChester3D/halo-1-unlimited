@@ -914,6 +914,14 @@ void hs_runtime_initialize_for_new_map(
 
 	csmemset(hs_debug_data, 0,
 		BIT_VECTOR_SIZE_IN_BYTES(MAXIMUM_TRIGGER_VOLUMES_PER_SCENARIO));
+#if defined(HALO_XBOX_TARGET)
+	/* oxbox (v1.297): the map's talking timers, which this console may keep quiet (hs.c) */
+	{
+		void hs_talking_timers_find(void);
+
+		hs_talking_timers_find();
+	}
+#endif
 
 	return;
 }

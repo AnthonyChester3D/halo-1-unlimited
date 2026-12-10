@@ -18,7 +18,8 @@ writes with the rest.
 
 OPTIONS, the main menu's (hmp_game.c opens it in place of its old dialog, and keeps the settings): SCREEN SHAPE,
 ATTRACT MODE (the showcase, Halo's movies, off), ATTRACT MODE WAIT, KEEP DOWNLOADS UNDER (map sharing's limit:
-hmp_share.c), CHECK FOR UPDATES and INSTALLER (v1.181: A starts the installer that last started the game, which
+hmp_share.c), TALKING TIMERS (v1.297: OFF at first; a map's timer voice and beeps heard on this console, never in the
+showcase: hs.c hs_talking_timer_quiet), CHECK FOR UPDATES and INSTALLER (v1.181: A starts the installer that last started the game, which
 writes its place in updater\installer.txt (installer 73): for maps, map packs and Send logs; its Play comes back),
 SEND LOGS (v1.226: the same installer, told in the launch data to send the logs at once: it shows their code and
 starts the game again; installer 79).
@@ -130,7 +131,7 @@ enum
 	_widget_type_spinner_list,
 
 	VEHICLE_OPTION_ROWS = 1 + NUMBER_OF_VEHICLE_CATEGORIES,
-	OPTIONS_ROWS = 7,
+	OPTIONS_ROWS = 8,
 	MAXIMUM_ROWS = 8,
 	ROW_STEP = 30,
 	EDIT_ROW_STEP = 33,
@@ -1029,8 +1030,8 @@ static void vehicle_editor_patch(struct cache_file_tag_instance *grown, long scr
 /* ---- the main menu's OPTIONS (hmp_game.c opens it, and keeps the settings: hmp_options_get, hmp_options_set) */
 
 static char const *const options_labels[OPTIONS_ROWS] =
-	{ "SCREEN SHAPE:", "ATTRACT MODE:", "ATTRACT MODE WAIT:", "KEEP DOWNLOADS UNDER:", "CHECK FOR UPDATES:", "INSTALLER:",
-	"SEND LOGS:" };
+	{ "SCREEN SHAPE:", "ATTRACT MODE:", "ATTRACT MODE WAIT:", "KEEP DOWNLOADS UNDER:", "TALKING TIMERS:",
+	"CHECK FOR UPDATES:", "INSTALLER:", "SEND LOGS:" };
 static char const *const options_shape_values[3] = { "AS THE DASHBOARD", "4:3", "WIDESCREEN" };
 static char const *const options_shape_help[3] = {
 	"The screen shape the Xbox dashboard's settings\r\nsay (the dashboard's Settings, Video).",
@@ -1054,6 +1055,11 @@ static char const *const options_downloads_help[5] = {
 	"Downloaded maps are kept under 1 GB: older\r\nones go when you say (never your favorites).",
 	"Downloaded maps are kept under 2 GB: older\r\nones go when you say (never your favorites).",
 	"Downloaded maps are kept until the drive is\r\nfull. The map list's DOWNLOADED sort lists them." };
+/* (v1.297: a map's voice calling the minutes and its beeps, as CE Digsite's maps have: hs.c finds them) */
+static char const *const options_timers_values[2] = { "OFF", "ON" };
+static char const *const options_timers_help[2] = {
+	"Maps with a talking timer (a voice calling the\r\nminutes, beeps) keep it quiet on this Xbox.",
+	"Maps with a talking timer call the minutes and\r\nbeep on this Xbox (not in the attract mode)." };
 static char const *const options_updates_values[1] = { "NOW" };
 static char const *const options_updates_help[1] = {
 	"Press A to look online for a newer release now.\r\nIt's looked for at every startup too." };
@@ -1074,12 +1080,14 @@ static void options_rows(struct menu_row *rows)
 	rows[2].values = options_wait_values, rows[2].help = (char const **)options_wait_help;
 	rows[3].label = options_labels[3], rows[3].model = _row_model_widest, rows[3].value_count = 5;
 	rows[3].values = options_downloads_values, rows[3].help = (char const **)options_downloads_help;
-	rows[4].label = options_labels[4], rows[4].model = _row_model_yes_no, rows[4].value_count = 1;
-	rows[4].values = options_updates_values, rows[4].help = (char const **)options_updates_help;
-	rows[5].label = options_labels[5], rows[5].model = _row_model_wide, rows[5].value_count = 1;
-	rows[5].values = options_installer_values, rows[5].help = (char const **)options_installer_help;
-	rows[6].label = options_labels[6], rows[6].model = _row_model_yes_no, rows[6].value_count = 1;
-	rows[6].values = options_logs_values, rows[6].help = (char const **)options_logs_help;
+	rows[4].label = options_labels[4], rows[4].model = _row_model_yes_no, rows[4].value_count = 2;
+	rows[4].values = options_timers_values, rows[4].help = (char const **)options_timers_help;
+	rows[5].label = options_labels[5], rows[5].model = _row_model_yes_no, rows[5].value_count = 1;
+	rows[5].values = options_updates_values, rows[5].help = (char const **)options_updates_help;
+	rows[6].label = options_labels[6], rows[6].model = _row_model_wide, rows[6].value_count = 1;
+	rows[6].values = options_installer_values, rows[6].help = (char const **)options_installer_help;
+	rows[7].label = options_labels[7], rows[7].model = _row_model_yes_no, rows[7].value_count = 1;
+	rows[7].values = options_logs_values, rows[7].help = (char const **)options_logs_help;
 }
 
 static void menus_build(void)
@@ -1325,11 +1333,11 @@ static boolean options_function(struct menu_widget_instance *list, boolean save)
 
 		for (index = 0; row && list->focused_child != row; index++)
 			row = row->next;
-		if (row && index == 4)
-			oxbox_update_check_now();
 		if (row && index == 5)
-			options_start_installer();
+			oxbox_update_check_now();
 		if (row && index == 6)
+			options_start_installer();
+		if (row && index == 7)
 			options_send_logs();
 	}
 	return TRUE;
