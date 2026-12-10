@@ -581,10 +581,19 @@ void cache_copy_begin(
 			"c:\\halo\\SOURCE\\cache\\cache_files_decompress_windows.c",
 			527,
 			size>= TOTAL_BUFFER_SIZE);
+#if defined(HALO_XBOX_TARGET)
 		match_assert(
 			"c:\\halo\\SOURCE\\cache\\cache_files_decompress_windows.c",
 			528,
 			destination_file_size==GetFileSize(destination_file, NULL));
+#else
+		/* port: a desktop build's cache file grows to the map copied in (cache_files_windows.c
+		cache_files_open_cache_files); the slot was chosen for the map's size (cached_map_files_find_free_map) */
+		match_assert(
+			"c:\\halo\\SOURCE\\cache\\cache_files_decompress_windows.c",
+			528,
+			GetFileSize(destination_file, NULL) <= (unsigned long)destination_file_size);
+#endif
 
 		match_assert(
 			"c:\\halo\\SOURCE\\cache\\cache_files_decompress_windows.c",
