@@ -8,7 +8,8 @@ Its folder (H:\\HaloMapPorter\\map_tracker) holds:
     maps.json         its data, made by build.py from Halo Map Porter's folder (the one above) and the Send logs
     calls.json        your calls (Pick, Library, Later, No; plays, looks, Promote/Support, wave, lists; notes), written
                       each time you change one
-    picks.json        your Picks and lists ({"maps": [...], "packs": [...], "lists": {name: [...]}}), for other tools
+    picks.json        your Picks and lists ({"maps": [...], "packs": [...], "lists": {name: [...]}}), for other tools;
+                      a converted map is its console key ("+CE Digsite/Deathtrap"), one not converted its .map name
     uploads\\          the Send logs bundles fetched so far, one folder each (named by time and code)
     logs.conf         the logs Worker's address and read key ("url = ...", "key = ..."), as fetch_logs.py takes them
     build.py, fetch_logs.py, library.py   the pieces it runs
@@ -89,6 +90,43 @@ def save_call(collection, ident, doc):
     return clean
 
 
+def move_calls():
+    """calls made when the sheet had one row a .map name: each moved to its copy's row (one row a console key since
+    2026-12-10). Several copies of that name: the one the row showed (in the library or the manager first, else its
+    newest sweep, else the first key), and the others named so the call can be checked. What it did, a line each."""
+    try:
+        with open(MAPS, encoding='utf-8') as f:
+            maps = json.load(f)['maps']
+    except (FileNotFoundError, ValueError, KeyError):
+        return []
+    ids = {m['id'] for m in maps}
+    by_file = {}
+    for m in maps:
+        if m.get('file') and m.get('keys'):
+            by_file.setdefault(m['file'], []).append(m)
+    said = []
+    with lock:
+        data = read_calls()
+        olds = [k for k in data['calls'] if k not in ids and k in by_file]
+        if not olds:
+            return []
+        for old in olds:
+            copies = by_file[old]
+            when = lambda m: (m.get('sweeps', {}).get(m.get('sweep_key') or '') or {}).get('when') or ''
+            to = sorted(copies, key=lambda m: (not (m.get('library') or m.get('staged')), when(m) == '', [-ord(c) for c in when(m)], m['id']))[0]
+            call = data['calls'].pop(old)
+            if to['id'] in data['calls']:
+                continue                    # (a call made on the new row already wins)
+            call['map'] = to['id']
+            data['calls'][to['id']] = call
+            if len(copies) > 1:
+                said.append('Your call on %s.map is now on %s (other maps of that name: %s). Check it went on the right one.' % (
+                    old, to['id'][1:], ', '.join(m['id'][1:] for m in copies if m is not to)))
+        write_json(CALLS, data)
+        write_picks(data)
+    return said
+
+
 def logs_config():
     """logs.conf beside this file, else fetch_logs.py's own (~/.config/h1u/logs.conf or the environment)"""
     path = os.path.join(HERE, 'logs.conf')
@@ -131,7 +169,7 @@ def update():
             raise RuntimeError('the sheet wasn\'t rebuilt: ' + (run.stderr or run.stdout).strip()[-1500:])
         os.replace(temp, MAPS)
         said.append('Rebuilt: ' + run.stdout.strip().splitlines()[-1] if run.stdout.strip() else 'Rebuilt.')
-    return said
+    return said + move_calls()
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -198,6 +236,8 @@ def main():
         for line in update():
             print(line)
         return
+    for line in move_calls():
+        print(line)
     try:
         server = Server(('127.0.0.1', PORT), Handler)
     except OSError:
