@@ -14044,6 +14044,115 @@ long hs_map_name_targets(
 }
 #endif
 
+#if defined(HALO_XBOX_TARGET)
+/* oxbox (v1.297): a map's talking timers (CE Digsite's add-on: sound\timer\cortana\<n>_minute(s), ...\beeps\timerbeep):
+the sounds its scripts start with sound_impulse_start and no source object (a "none" constant) whose tag is in a
+"timer" folder. Found once a map, every map (hs_runtime_initialize_for_new_map, the main menu's too); scripted_sound_new (game_sound.c) doesn't play
+them on this console while OPTIONS' TALKING TIMERS is off, or in the showcase. The scripts run as they are: their
+timing (the sound's scripting_time) and the host's events to the other consoles stay as they were */
+enum { TALKING_TIMERS_MOST = 64 };
+static short talking_timer_count;
+static unsigned short talking_timers[TALKING_TIMERS_MOST];   /* (the sound tags' absolute indices) */
+
+char const *cache_file_tag_name_if_any(long tag_index);
+boolean hmp_talking_timers_on(void);
+#if defined(OXBOX_SHOWCASE)
+boolean showcase_active(void);
+#endif
+
+static boolean in_timer_folder(
+	char const *name)
+{
+	char const *p;
+	long k;
+
+	for (p = name; *p; p++)
+	{
+		if (p != name && p[-1] != '\\')
+			continue;
+		for (k = 0; k < 6 && (p[k] | (p[k] >= 'A' && p[k] <= 'Z' ? 0x20 : 0)) == "timer\\"[k]; k++)
+			;
+		if (k == 6)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+void hs_talking_timers_find(
+	void)
+{
+	short function_index, impulse = NONE;
+	struct data_iterator iterator;
+	struct hs_syntax_node const *node;
+	char const *first = NULL;
+
+	talking_timer_count = 0;
+	if (!hs_syntax_data)
+		return;
+	for (function_index = 0; function_index < hs_function_table_count && impulse == NONE; function_index++)
+	{
+		if (!csstrcmp(hs_function_get(function_index)->name, "sound_impulse_start"))
+			impulse = function_index;
+	}
+	data_iterator_new(&iterator, hs_syntax_data);
+	while (impulse != NONE && (node = (struct hs_syntax_node const *)data_iterator_next(&iterator)) != NULL)
+	{
+		struct hs_syntax_node const *name, *sound, *source;
+		char const *tag_name;
+		unsigned short absolute;
+		short k;
+
+		/* (a call of sound_impulse_start: its name, then the sound and the source object, both constants) */
+		if ((node->flags & 3) || node->function_index != impulse || !(name = hs_syntax_try_get(node->data)) ||
+			!(sound = hs_syntax_try_get(name->next_node_index)) ||
+			!(source = hs_syntax_try_get(sound->next_node_index)) || (sound->flags & 5) != 1 ||
+			sound->type != _hs_type_sound || (source->flags & 5) != 1 || source->data != NONE ||
+			!(tag_name = cache_file_tag_name_if_any(sound->data)) || !in_timer_folder(tag_name))
+		{
+			continue;
+		}
+		absolute = (unsigned short)DATUM_INDEX_TO_ABSOLUTE_INDEX(sound->data);
+		for (k = 0; k < talking_timer_count && talking_timers[k] != absolute; k++)
+			;
+		if (k < talking_timer_count || talking_timer_count >= TALKING_TIMERS_MOST)
+			continue;
+		talking_timers[talking_timer_count++] = absolute;
+		if (!first)
+			first = tag_name;
+	}
+	if (talking_timer_count)
+		platform_log("sounds: %d talking timers (%s...)", (int)talking_timer_count, first);
+}
+
+/* a script's (or the host's script) sound this console doesn't play: a talking timer, with OPTIONS' TALKING TIMERS
+off or in the showcase */
+boolean hs_talking_timer_quiet(
+	long definition_index)
+{
+	short k;
+
+	if (!talking_timer_count)
+		return FALSE;
+	for (k = 0; k < talking_timer_count; k++)
+	{
+		if (talking_timers[k] == (unsigned short)DATUM_INDEX_TO_ABSOLUTE_INDEX(definition_index))
+		{
+			boolean quiet = !hmp_talking_timers_on();
+
+#if defined(OXBOX_SHOWCASE)
+			quiet = quiet || showcase_active();
+#endif
+#if defined(OXBOX_TALKING_TIMER_LAB)
+			platform_log("talking timer lab: %s: setting %s, showcase %d: %s", cache_file_tag_name_if_any(definition_index),
+				hmp_talking_timers_on() ? "on" : "off", (int)showcase_active(), quiet ? "quiet" : "heard");
+#endif
+			return quiet;
+		}
+	}
+	return FALSE;
+}
+#endif
+
 short hs_find_script_by_name(
 	char const *name)
 {

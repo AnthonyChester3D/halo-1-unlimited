@@ -540,6 +540,16 @@ void scripted_sound_new(
 		sound_stop_impulse(definition->scripting_sound_index);
 		definition->scripting_time = game_time_get()
 			+ (long)definition->longest_permutation_length * TICKS_PER_SECOND / 1000;
+#if defined(HALO_XBOX_TARGET)
+		/* oxbox (v1.297): a talking timer isn't heard on this console with OPTIONS' TALKING TIMERS off, or in the
+		showcase (hs.c); the host has told the other consoles (above), and the script's timing is kept */
+		{
+			boolean hs_talking_timer_quiet(long definition_index);
+
+			if (hs_talking_timer_quiet(definition_index))
+				return;
+		}
+#endif
 		scale = PIN(scale, 0.f, 1.f);
 		if (source_object_index != NONE)
 		{
@@ -616,6 +626,17 @@ void scripted_sound_stop(
 			definition->scripting_sound_index = NONE;
 			definition->scripting_time = NONE;
 		}
+#if defined(HALO_XBOX_TARGET)
+		/* oxbox (v1.297): a talking timer this console kept quiet (scripted_sound_new) has no sound playing, but its
+		time is cleared as where it's heard: sound_impulse_time reads the same on every console */
+		else
+		{
+			boolean hs_talking_timer_quiet(long definition_index);
+
+			if (hs_talking_timer_quiet(sound_index))
+				definition->scripting_time = NONE;
+		}
+#endif
 	}
 
 	return;

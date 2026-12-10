@@ -145,7 +145,8 @@ static struct
 	long attract;                            /* (NONE: opence.ini's showcase says) */
 	long attract_seconds;                    /* (0: opence.ini's showcase_seconds says) */
 	long downloads_mb;                       /* (KEEP DOWNLOADS UNDER, MB; 0 no limit; NONE not set: hmp_share.c decides) */
-} hmp_settings = { FALSE, 0, NONE, 0, NONE };
+	boolean talking_timers;                  /* (v1.297, TALKING TIMERS: maps' timer voices and beeps heard; off at first) */
+} hmp_settings = { FALSE, 0, NONE, 0, NONE, FALSE };
 
 /* the main menu's OPTIONS' ATTRACT MODE WAIT values, and KEEP DOWNLOADS UNDER's (MB; 0: no limit) */
 static long const attract_waits[4] = { 30, 60, 120, 300 };
@@ -316,6 +317,10 @@ static void settings_load(void)
 			while (*v >= '0' && *v <= '9' && n < 1000000) n = n * 10 + (*v++ - '0');
 			hmp_settings.downloads_mb = !strncmp(line + 10, "none", 4) ? 0 : n > 0 ? n : NONE;
 		}
+		else if (!strncmp(line, "talking_timers=", 15))
+		{
+			hmp_settings.talking_timers = !strncmp(line + 15, "on", 2);
+		}
 		else if (!strncmp(line, "attract_seconds=", 16))
 		{
 			char const *v = line + 16;
@@ -358,6 +363,8 @@ static void settings_save(void)
 		else
 			for (a = "downloads=none\r\n"; *a; ) *o++ = *a++;
 	}
+	if (hmp_settings.talking_timers)
+		for (a = "talking_timers=on\r\n"; *a; ) *o++ = *a++;
 	file = CreateFileA(SETTINGS_PATH, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
 	if (file == INVALID_HANDLE_VALUE) { hmp_log("options: couldn't write " SETTINGS_PATH); return; }
 	if (!WriteFile(file, buffer, (unsigned long)(o - buffer), &put, NULL) || put != (unsigned long)(o - buffer))
@@ -382,8 +389,16 @@ boolean hmp_attract_off(void)
 	return hmp_settings.attract == _attract_off;
 }
 
-/* the main menu's OPTIONS (port/oxbox/oxbox_menus.c): SCREEN SHAPE, ATTRACT MODE, ATTRACT MODE WAIT, CHECK FOR
-UPDATES, as its spinners' values */
+/* (v1.297) OPTIONS' TALKING TIMERS is on: a map's talking timers are heard on this console (hs.c; never in the
+showcase) */
+boolean hmp_talking_timers_on(void)
+{
+	settings_load();
+	return hmp_settings.talking_timers;
+}
+
+/* the main menu's OPTIONS (port/oxbox/oxbox_menus.c): SCREEN SHAPE, ATTRACT MODE, ATTRACT MODE WAIT, KEEP DOWNLOADS
+UNDER, TALKING TIMERS, then the actions (CHECK FOR UPDATES, INSTALLER, SEND LOGS), as its spinners' values */
 void hmp_options_get(short *values)
 {
 	extern int oxbox_setting_showcase, oxbox_setting_showcase_seconds;
@@ -407,7 +422,8 @@ void hmp_options_get(short *values)
 		if (values[3] == 4 && limit > 0)                        /* (a limit not in the list: the nearest below) */
 			for (k = 0; k < 4; k++) if (download_limits[k] <= limit) values[3] = (short)k;
 	}
-	values[4] = 0;                                          /* (CHECK FOR UPDATES: an action, A) */
+	values[4] = (short)(hmp_settings.talking_timers ? 1 : 0);
+	values[5] = 0;                                          /* (CHECK FOR UPDATES: an action, A) */
 }
 
 void hmp_options_set(short const *values)
@@ -417,10 +433,12 @@ void hmp_options_set(short const *values)
 	hmp_settings.attract = values[1] >= 0 && values[1] < NUMBER_OF_ATTRACTS ? values[1] : _attract_showcase;
 	hmp_settings.attract_seconds = attract_waits[values[2] >= 0 && values[2] < 4 ? values[2] : 1];
 	hmp_settings.downloads_mb = download_limits[values[3] >= 0 && values[3] < 5 ? values[3] : 4];
+	hmp_settings.talking_timers = values[4] == 1;
 	settings_apply();
 	settings_save();
-	hmp_log("options: kept (shape %ld, attract %ld after %ld s, downloads under %ld MB)", hmp_settings.aspect,
-		hmp_settings.attract, hmp_settings.attract_seconds, hmp_settings.downloads_mb);
+	hmp_log("options: kept (shape %ld, attract %ld after %ld s, downloads under %ld MB, talking timers %d)",
+		hmp_settings.aspect, hmp_settings.attract, hmp_settings.attract_seconds, hmp_settings.downloads_mb,
+		(int)hmp_settings.talking_timers);
 }
 
 /* KEEP DOWNLOADS UNDER (MB; 0: no limit): the player's, else the installer's (it writes downloads= into the settings
