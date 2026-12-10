@@ -220,6 +220,9 @@ of the last ones kept here. */
 static real particles_leftover_ticks = 0.f;
 static long particles_update_ticks = 0;
 static long particles_tick_frame_indices[MAXIMUM_PARTICLE_UNRENDERED_FRAME_COUNT + 1];
+#if defined(OXBOX_PARTICLE_LOCATION_COUNT)
+unsigned long particle_location_counts[4];   /* (lab: updates, not drawn lately, collide with nothing, location kept) */
+#endif
 static long particles_tick_frame_head = 0;
 
 static char const *particle_effect_marker_names[NUMBER_OF_PARTICLE_EFFECT_MARKERS] =
@@ -656,8 +659,37 @@ static boolean particle_update_physics(
 			short collision_material_type;
 			unsigned long collision_flags;
 
+			unsigned long physics_flags = 0;
+
+#if defined(HALO_XBOX_TARGET)
+			/* oxbox (v1.298): a particle not drawn in the last frames (off screen, behind a wall) that collides with
+			nothing keeps its location two frames in three (point_physics.c): it moves just the same, only the cluster
+			it's drawn and blown in is up to two frames old while nobody sees it. Particles that collide test every frame,
+			as before. Staggered by its index so a frame's work stays even */
+			if (render.frame_index - particle->last_rendered_frame_index > 1 &&
+				(render.frame_index + DATUM_INDEX_TO_ABSOLUTE_INDEX(particle_index)) % 3 != 0)
+			{
+				physics_flags = FLAG(_point_physics_keep_location_bit);
+			}
+#if defined(OXBOX_PARTICLE_LOCATION_COUNT)
+			{
+				extern unsigned long particle_location_counts[4];
+
+				particle_location_counts[0]++;
+				if (render.frame_index - particle->last_rendered_frame_index > 1)
+					particle_location_counts[1]++;
+				if (!TEST_FLAG(physics->flags, _point_physics_structure_collisions_bit) &&
+					!TEST_FLAG(physics->flags, _point_physics_water_collisions_bit))
+				{
+					particle_location_counts[2]++;
+					if (physics_flags)
+						particle_location_counts[3]++;
+				}
+			}
+#endif
+#endif
 			collision_flags = point_physics_update(
-				0,
+				physics_flags,
 				physics,
 				&particle->location,
 				NONE,
@@ -1300,6 +1332,24 @@ void particles_update(
 	profile_enter(particles_update_section);
 #if defined(OXBOX_PARTICLE_FAMILY_COUNT)
 	particle_families_update();
+#endif
+#if defined(OXBOX_PARTICLE_LOCATION_COUNT)
+	/* lab (v1.298): of the particles' physics updates, how many were of particles not drawn lately, how many collide
+	with nothing, how many of those kept their location (point_physics.c), every 300 frames */
+	{
+		static long frames;
+
+		if (++frames >= 300)
+		{
+			platform_log("particles lab: %lu updates in 300 frames: %lu%% not drawn lately, %lu%% collide with nothing, "
+				"%lu%% kept their location", particle_location_counts[0],
+				particle_location_counts[0] ? particle_location_counts[1] * 100 / particle_location_counts[0] : 0,
+				particle_location_counts[0] ? particle_location_counts[2] * 100 / particle_location_counts[0] : 0,
+				particle_location_counts[0] ? particle_location_counts[3] * 100 / particle_location_counts[0] : 0);
+			csmemset(particle_location_counts, 0, sizeof(particle_location_counts));
+			frames = 0;
+		}
+	}
 #endif
 
 	{

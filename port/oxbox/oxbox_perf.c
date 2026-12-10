@@ -321,6 +321,11 @@ enum
 	_section_structure_specular_lights,
 	_section_structure_shadows,
 	_section_objects_update,  /* (objects_update's steps are timed from its start) */
+	/* (v1.298: game_time.c's per-frame game_frame (particles, effects' frame parts) and each tick's
+	network_distributed_tick: the tick time no tick_* column named, ~3 ms a frame in 15-bot fights, part of it only on
+	a host) */
+	_section_game_frame,
+	_section_network_distributed_tick,
 	NUMBER_OF_SECTIONS,
 
 	/* (a profile section's field_C: this tag and its slot, 0xFFFF for one the log leaves alone) */
@@ -336,6 +341,8 @@ static char const *const section_names[NUMBER_OF_SECTIONS] =
 	"render_structure_specular_lights",
 	"render_structure_shadows",
 	"objects_update",
+	"game_frame",
+	"network_distributed_tick",
 };
 static struct
 {
@@ -1240,6 +1247,8 @@ static char const frame_fields[] =
 	"render_specular_lights_ms,render_structure_specular_lights_ms,render_structure_reflections_ms,"
 	"render_structure_transparent_geometry_ms,render_structure_fog_ms,render_weather_ms,render_particles_ms,"
 	"render_contrails_ms,render_transparent_ms,render_detail_objects_ms,render_hud_ms,render_other_ms,"
+	/* (v1.298, P rows: two profile sections, ms a frame) */
+	"game_frame_ms,network_tick_ms,"
 	/* (phase 2, P rows only: counts a frame) */
 	"objects_drawn,objects_updated,actors_active,effects_alive,particles_alive,dynamic_lights,level_triangles,"
 	"clusters_rendered,dynamic_triangles,dynamic_triangles_peak,"
@@ -1293,6 +1302,7 @@ static short const window_time_columns[] =
 	STEP_COLUMN(_oxbox_perf_draw_contrails), STEP_COLUMN(_oxbox_perf_draw_transparent),
 	STEP_COLUMN(_oxbox_perf_draw_detail_objects), HUD_COLUMN,
 	STEP_COLUMN(_oxbox_perf_draw_other),   /* (and _oxbox_perf_draw_end's) */
+	_section_game_frame, _section_network_distributed_tick,
 };
 enum { NUMBER_OF_WINDOW_COUNT_COLUMNS = 10 };
 

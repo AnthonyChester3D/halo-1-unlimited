@@ -4822,6 +4822,19 @@ static boolean object_resting_idle(
 			(object->object.flags & (FLAG(_object_animates_automatically_bit) | FLAG(_object_dynamic_lighting_recompute_bit))) == 0 &&
 			object_damage_idle(object);
 	}
+	/* (v1.298: light fixtures (their update does nothing of its own; devices.c's part rests as a control's does) and
+	sound scenery (no update of its own): No Remorse 72 fixtures + 48 sound scenery 0.5 ms a tick, Area 53 1.3 ms. Their
+	lights read the function values object_resting_functions keeps working out, so a flicker keeps flickering) */
+	case _object_type_light_fixture:
+	case _object_type_sound_scenery:
+	{
+		boolean device_resting_idle(long device_index);
+
+		return object->object.first_child_object_index == NONE &&
+			(type == _object_type_sound_scenery || device_resting_idle(object_index)) &&
+			(object->object.flags & (FLAG(_object_animates_automatically_bit) | FLAG(_object_dynamic_lighting_recompute_bit))) == 0 &&
+			object_damage_idle(object);
+	}
 	}
 	return FALSE;
 }
@@ -4854,7 +4867,8 @@ static boolean object_resting_settled(
 	struct object_datum *object;
 
 	if (type != _object_type_vehicle && type != _object_type_equipment && type != _object_type_scenery &&
-		type != _object_type_machine && type != _object_type_control)
+		type != _object_type_machine && type != _object_type_control && type != _object_type_light_fixture &&
+		type != _object_type_sound_scenery)
 	{
 		return FALSE;
 	}

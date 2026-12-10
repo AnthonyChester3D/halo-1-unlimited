@@ -102,6 +102,12 @@ boolean light_fixture_update(
 	struct light_fixture_datum *light_fixture = light_fixture_get(object_index);
 
 	light_fixture_definition_get(light_fixture->definition_index);
+#if defined(HALO_XBOX_TARGET)
+	/* oxbox (v1.298): devices.c sets "position changed" when its power or position moves and only a machine's update
+	clears it (nothing else reads it): cleared here after the update it asked for, or a fixture whose group ever
+	changed could never rest (objects.c object_resting_idle) */
+	light_fixture->device.flags &= ~FLAG(2);   /* (devices.c's _device_position_changed_bit) */
+#endif
 	return TRUE;
 }
 
