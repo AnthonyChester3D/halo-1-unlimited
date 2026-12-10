@@ -195,9 +195,12 @@ enum
 	states say the player died, before the unit dies without it (an
 	actor's waits as long: network_objects.c) */
 	DEATH_BLOW_WAIT_TICKS = TICKS_PER_SECOND / 2,
-	/* the machines, and the host: a client's messages' sender */
-	MAXIMUM_SENDERS = HALO_PORT_MAXIMUM_NETWORK_MACHINES + 1,
-	HOST_SENDER = HALO_PORT_MAXIMUM_NETWORK_MACHINES,
+	/* the machines, and the host: a client's messages' sender. (oxbox: a host's client machines are in its first
+	HALO_PORT_MAXIMUM_HOSTED_MACHINES slots, network_server_manager.c, and a client has only its host: an Xbox's batches
+	and latest ticks are for 16 machines, not the 32 it joins, 25 KB less: v1.295) */
+	DISTRIBUTED_HOSTED_MACHINES = HALO_PORT_MAXIMUM_HOSTED_MACHINES,
+	MAXIMUM_SENDERS = DISTRIBUTED_HOSTED_MACHINES + 1,
+	HOST_SENDER = DISTRIBUTED_HOSTED_MACHINES,
 	/* a round trip before one is measured, and the longest taken (ticks) */
 	DEFAULT_ROUND_TRIP_TICKS = 6,
 	MAXIMUM_ROUND_TRIP_TICKS = 60,
@@ -653,7 +656,7 @@ static struct distributed_viewer
 	short cluster_index;
 	real_point3d position;
 	real_vector3d aim;
-} distributed_viewers[HALO_PORT_MAXIMUM_NETWORK_MACHINES][MAXIMUM_LOCAL_PLAYERS];
+} distributed_viewers[DISTRIBUTED_HOSTED_MACHINES][MAXIMUM_LOCAL_PLAYERS];
 /* the host, this tick: every player's unit and input, what each client is
 sent of each player (decided before the damage, which goes where the
 players it hurt do), and the client each player is on (NONE for none: the
@@ -1029,9 +1032,13 @@ real distributed_angle_unpack(
 static void distributed_batch_flush(
 	short sender)
 {
-	struct distributed_batch *batch = &distributed_batches[sender];
-	struct distributed_message_header *header = (struct distributed_message_header *)batch->data;
+	struct distributed_batch *batch;
+	struct distributed_message_header *header;
 
+	if (sender < 0 || sender >= MAXIMUM_SENDERS)
+		return;
+	batch = &distributed_batches[sender];
+	header = (struct distributed_message_header *)batch->data;
 	if (!batch->size)
 		return;
 	header->type = _distributed_message_batch;
@@ -1054,8 +1061,14 @@ static word distributed_batch_room(
 	short sender,
 	word minimum)
 {
-	struct distributed_batch *batch = &distributed_batches[sender];
-	word used = batch->size ? batch->size : (word)sizeof(struct distributed_message_header);
+	struct distributed_batch *batch;
+	word used;
+
+	/* (no batch: no room, the message is dropped) */
+	if (sender < 0 || sender >= MAXIMUM_SENDERS)
+		return 0;
+	batch = &distributed_batches[sender];
+	used = batch->size ? batch->size : (word)sizeof(struct distributed_message_header);
 
 	if (used + BATCH_MESSAGE_OVERHEAD + minimum > DATAGRAM_MAXIMUM_SIZE)
 	{
@@ -1073,9 +1086,12 @@ static void distributed_batch_append(
 	byte const *entries,
 	word entries_size)
 {
-	struct distributed_batch *batch = &distributed_batches[sender];
+	struct distributed_batch *batch;
 	word length = (word)(sizeof(*header) - sizeof(message_header) + entries_size);
 
+	if (sender < 0 || sender >= MAXIMUM_SENDERS)
+		return;
+	batch = &distributed_batches[sender];
 	if (!batch->size)
 		batch->size = sizeof(struct distributed_message_header);
 	csmemcpy(batch->data + batch->size, &length, sizeof(word));
@@ -1341,7 +1357,7 @@ void distributed_send_to_machine(
 	short count,
 	word size)
 {
-	if (machine_index < 0 || machine_index >= HALO_PORT_MAXIMUM_NETWORK_MACHINES)
+	if (machine_index < 0 || machine_index >= DISTRIBUTED_HOSTED_MACHINES)
 		return;
 	if (!distributed_fill_header(message, type, count, size))
 		return;
@@ -1554,7 +1570,7 @@ short distributed_client_machines(
 		for (index = 0; index < count; index++)
 		{
 			if (distributed_machines.indices[index] >= 0 &&
-				distributed_machines.indices[index] < HALO_PORT_MAXIMUM_NETWORK_MACHINES &&
+				distributed_machines.indices[index] < DISTRIBUTED_HOSTED_MACHINES &&
 				!distributed_machine_is_local(distributed_machines.indices[index]))
 			{
 				distributed_machines.indices[distributed_machines.count++] = distributed_machines.indices[index];
@@ -1577,7 +1593,7 @@ static boolean distributed_machine_loaded(
 	short type;
 	short player_index;
 
-	if (machine_index < 0 || machine_index >= HALO_PORT_MAXIMUM_NETWORK_MACHINES)
+	if (machine_index < 0 || machine_index >= DISTRIBUTED_HOSTED_MACHINES)
 		return FALSE;
 	player_list = machine_get_player_list(machine_index);
 	if (!csmemcmp(distributed_machine_players[machine_index], player_list,
