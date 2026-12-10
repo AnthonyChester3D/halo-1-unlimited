@@ -88,6 +88,7 @@ tr:last-child td { border-bottom: 0; }
 .key { font-family: var(--mono); font-size: 12.5px; word-break: break-word; }
 .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .tag { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: var(--chip); color: var(--muted); white-space: nowrap; }
+.linkish { border: 0; padding: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
 .tag.link { background: var(--info-soft); color: var(--info); }
 .tag.lib { background: var(--accent-soft); color: var(--accent); }
 .tag.staged { background: var(--info-soft); color: var(--info); }
@@ -255,7 +256,8 @@ tr:last-child td { border-bottom: 0; }
   let mcp = null;
   const hmp = { state: 'wait', msg: '', set: null, status: {}, pending: new Set(), busy: false, timer: 0 };
 
-  // ids are .map or pack names: kept to the store's path letters (others as ~xx)
+  // ids are console keys (+group/folder: one row a converted copy), .map names (not converted) or pack names:
+  // kept to the store's path letters (others as ~xx)
   const docId = (id) => id.replace(/[^A-Za-z0-9_\-.:@+]/g, (c) => '~' + c.charCodeAt(0).toString(16).padStart(2, '0'))
     .replace(/^\.+$/, (m) => m.replace(/\./g, '~2e'));
   const hours = (m) => (m.pop && m.pop.hours) || 0;
@@ -440,7 +442,7 @@ tr:last-child td { border-bottom: 0; }
       else if (view.only) { if (!onlyMatches(c, view.only)) return false; }
       else if (bucket(m.stage) !== view.stage) return false;
       if (hide && openCall(c)) return false;
-      if (q && ![m.name, m.id, m.author || '', m.keys.join(' ')].some((t) => t.toLowerCase().includes(q))) return false;
+      if (q && ![m.name, m.id, m.file || '', m.author || '', m.keys.join(' ')].some((t) => t.toLowerCase().includes(q))) return false;
       return true;
     });
     const slow = (m) => { const s = sweepOf(m, pack); return (s && s.slowest) || 0; };
@@ -462,7 +464,8 @@ tr:last-child td { border-bottom: 0; }
     else nm.textContent = m.name;
     t1.append(nm);
     const by = [m.author, m.year].filter(Boolean).join(' · ');
-    t1.append(el('div', 'sub', (by ? by + ' · ' : '') + m.id + '.map'));
+    t1.append(el('div', 'sub', (by ? by + ' · ' : '') + (m.file || m.id) + '.map'));
+    if (m.extra_maps && m.extra_maps.length) t1.append(el('div', 'sub', 'Its folder also holds ' + m.extra_maps.join(', ') + ': the Xbox plays whichever .map it lists first'));
     if (m.catalog === 'Failed' && m.catalog_note) t1.append(el('div', 'sub', 'HMP: ' + m.catalog_note));
     const t2 = el('td');
     if (m.pop) {
@@ -475,7 +478,17 @@ tr:last-child td { border-bottom: 0; }
     const shownKey = (pack && pack !== '-' && m.keys.find((k) => k.startsWith('+' + pack + '/'))) || m.sweep_key || m.keys[0];
     if (m.keys.length) {
       t4.append(el('div', 'key', shownKey.slice(1)));
-      if (m.keys.length > 1) t4.append(el('div', 'sub', '+ ' + (m.keys.length - 1) + ' more ' + (m.keys.length > 2 ? 'copies' : 'copy')));
+      if (m.others && m.others.length) {
+        const o = el('div', 'sub', 'Same .map name, other ' + (m.others.length > 1 ? 'maps' : 'map') + ': ');
+        m.others.forEach((k, i) => {
+          const b = el('button', 'linkish', k.slice(1));
+          b.type = 'button'; b.title = 'A different map file with the same name: its own row';
+          b.onclick = () => { $('q').value = k.slice(1); $('hideDecided').checked = false; view = { stage: (byId[k] && bucket(byId[k].stage)) || view.stage, call: null, pack: '' }; shown = PAGE; render(); };
+          if (i) o.append(', ');
+          o.append(b);
+        });
+        t4.append(o);
+      }
     } else t4.append(el('span', 'sub', m.catalog === 'Failed' ? 'Conversion failed' : 'Not converted'));
     const tags = el('div', 'tags');
     m.packs.filter((p) => p !== pack).forEach((p) => {

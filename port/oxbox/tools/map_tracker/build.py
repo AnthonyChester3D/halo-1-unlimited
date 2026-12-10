@@ -1,4 +1,6 @@
-"""build.py OUT.json [SWEEP.csv]: the map tracker's data (tracker.py runs it: its "Update now" button) (Llama's release pipeline), one row a map (by its .map name):
+"""build.py OUT.json [SWEEP.csv]: the map tracker's data (tracker.py runs it: its "Update now" button) (Llama's release pipeline), one row a converted copy (by its console key,
+"+<group>/<folder>": copies with the same .map name are different maps (a pack's own tags, a CE and an MCC version)),
+plus one row a .map name played online but not converted:
 HaloMaps catalog (Logs/HMT_Maps/downloaded_maps_catalog.csv: rating, author, date, conversion status), Halo Map
 Tracker's popularity (newest Logs/HMT_Maps/halo-popular-*.csv), HMP's converted maps (output/Copy to Xbox maps:
 group/folder = the console's key, link files = crossplay), the console sweep (the newest Send logs' perf/sweep.csv
@@ -25,7 +27,8 @@ def num(v):
         return None
 
 
-rows = {}
+rows = {}        # (by .map name: the HaloMaps catalog's and online play's facts, which name a .map file, not a copy)
+copies = {}      # (by console key: one row each, the facts of its .map name copied in at the end)
 
 
 def row(mid):
@@ -34,6 +37,13 @@ def row(mid):
                      'catalog': None, 'section': None, 'pop': None, 'keys': [], 'linked': [], 'sweep': None,
                      'library': None}
     return rows[mid]
+
+
+def copy_row(key, file):
+    if key not in copies:
+        x = copies[key] = dict(row('\0'), id=key, file=file, keys=[key], linked=[], packs=[], folder=key.split('/')[-1])
+        rows.pop('\0')
+    return copies[key]
 
 
 # 1. the HaloMaps catalog
@@ -82,22 +92,39 @@ for dirpath, dirs, files in os.walk(OUT_MAPS):
             packs[parts[0]] = {'name': parts[0], 'shared': shared, 'maps': [], 'library': None,
                                'mb': round(sum(os.path.getsize(os.path.join(dirpath, f)) for f in shared) / 1048576, 1)}
     key = '+' + '/'.join(parts)
-    for f in files:
-        if f.lower().endswith('.map') and '.hmp_' not in f:
-            x = row(base(f))
-            if key not in x['keys']:
-                x['keys'].append(key)
-            if parts[0] in packs:
-                packs[parts[0]]['maps'].append({'id': base(f), 'key': key})
-                packs[parts[0]]['mb'] = round(packs[parts[0]]['mb'] + os.path.getsize(os.path.join(dirpath, f)) / 1048576, 1)
-                if parts[0] not in x.setdefault('packs', []):
-                    x['packs'].append(parts[0])
-            x['name'] = x['name'] or parts[-1]
-            for g in files:
-                if g.lower().endswith('.h1ulink'):
-                    kind = 'MCC' if g.lower().endswith('.mcc.h1ulink') else 'CE'
-                    if kind not in x['linked']:
-                        x['linked'].append(kind)
+    found = [f for f in files if f.lower().endswith('.map') and '.hmp_' not in f]
+    # (a folder holds one map: the console's key names the folder, and the Xbox plays the first .map it lists there;
+    # a second one is a leftover: the newest is taken as the map, the others said on its row)
+    found.sort(key=lambda f: -os.path.getmtime(os.path.join(dirpath, f)))
+    for f in found:
+        x = copy_row(key, base(f))
+        x['extra_maps'] = found[1:]
+        if parts[0] in packs:
+            packs[parts[0]]['maps'].append({'id': key, 'key': key})
+            packs[parts[0]]['mb'] = round(packs[parts[0]]['mb'] + os.path.getsize(os.path.join(dirpath, f)) / 1048576, 1)
+            x['packs'] = [parts[0]]
+        for g in files:
+            if g.lower().endswith('.h1ulink'):
+                kind = 'MCC' if g.lower().endswith('.mcc.h1ulink') else 'CE'
+                if kind not in x['linked']:
+                    x['linked'].append(kind)
+        break
+
+# each copy takes its .map name's facts (HaloMaps, online play); copies sharing a name show their folder's name and
+# each other's keys (others); a name that has copies isn't a row of its own
+by_file = collections.defaultdict(list)
+for x in copies.values():
+    by_file[x['file']].append(x)
+for file, xs in by_file.items():
+    facts = rows.pop(file, None) or {}
+    for x in xs:
+        for k in ('name', 'author', 'rating', 'year', 'page', 'catalog', 'catalog_note', 'section', 'pop'):
+            if facts.get(k) is not None:
+                x[k] = facts[k]
+        if len(xs) > 1 or not x['name']:
+            x['name'] = x['folder']
+        x['others'] = sorted(y['id'] for y in xs if y is not x)
+rows.update(copies)
 
 # 4. the library: published = in the catalog last published (published2.oxlb, else published.oxlb: the manager's
 # record of what the Xboxes see); staged = in the manager's list (library.json) but not published yet
@@ -166,16 +193,21 @@ for (k, i), v in by.items():
     t = max(d['utc'] for d in v)
     if k not in latest or t > latest[k][0]:
         latest[k] = (t, v)
-key_to_row = {}
-for x in rows.values():
-    for k in x['keys']:
-        key_to_row[k] = x
+key_to_row = dict(copies)
+
+
+def only_copy(path_or_key):
+    """a console key HMP's output no longer has (a folder renamed, a test copy): the one copy of that .map name, if
+    only one (several = can't tell which map it was)"""
+    xs = by_file.get(base(path_or_key)) or []
+    return xs[0] if len(xs) == 1 else None
+
+
 for k, (t, v) in latest.items():
     x = key_to_row.get(k)
     if x is None:
         p = v[-1].get('path') or ''
-        mid = base(p) if p else None
-        x = rows.get(mid) if mid else None
+        x = only_copy(p) if p else None
     if x is None:
         continue
     # (sweep version 10, v1.227: only the newest version's rows; 15 bots first, then 8, then 4 when one doesn't pass)
@@ -210,7 +242,9 @@ for k, (t, v) in latest.items():
          'runs': [[d['run'], int(num(d['bots']) or 0), num(d['avg_fps']), d['status']] for d in
                   sorted(runs.values(), key=lambda d: d['run'])], 'problem': bad[0] if bad else None}
     x.setdefault('sweeps', {})[k] = s
-    if x['sweep'] is None or s['when'] > x['sweep']['when']:
+    # (its own key's sweep is the copy's; another key's only while it has none)
+    if x['sweep'] is None or (k in x['keys']) > (x['sweep']['key'] in x['keys']) or (
+            (k in x['keys']) == (x['sweep']['key'] in x['keys']) and s['when'] > x['sweep']['when']):
         x['sweep'] = s
 
 # 6. maps marked on the console (v1.221: White pressed in a sweep run -> perf/sweep_marks.txt), every upload's
@@ -223,7 +257,7 @@ for path in sorted(glob.glob(os.path.join(UPLOADS, '*', 'H1U', 'perf', 'sweep_ma
         seen.add((r[0], r[1], r[3]))
         lines.append(r)
 for r in sorted(lines, key=lambda r: r[0]):
-    x = key_to_row.get(r[1]) or rows.get(base(r[1].split('/')[-1] + '.map'))
+    x = key_to_row.get(r[1])
     if x is None:
         continue
     if r[3] == 'unmarked':
@@ -240,6 +274,8 @@ for x in out:
                   'wanted' if not x['keys'] else
                   'unswept' if not x['sweep'] else x['sweep']['verdict'])
     x.setdefault('packs', [])
+    x.setdefault('others', [])
+    x.setdefault('file', None if x['keys'] else x['id'])
     x.setdefault('sweeps', {})
     x.setdefault('marks', [])
     x['sweep_key'] = x['sweep']['key'] if x['sweep'] else None

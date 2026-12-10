@@ -8,6 +8,10 @@ After Send logs on the Xbox: press "Update now" at the top of the sheet. It fetc
 uploads\, rebuilds the sheet from them and from Halo Map Porter's folder (output\Copy to Xbox maps, map_library,
 Logs\HMT_Maps), and shows what it did. Changes in HMP's output or the library show up the same way: press it.
 
+One row a converted copy: maps with the same .map name in different folders (a pack's own Deathtrap and the
+standalone one, a CE and an MCC version) are separate rows, each with its own sweep and call; a row says which
+others share its name. Maps not converted yet are one row a .map name.
+
 Your calls (Pick, Library, Later, No, notes) are saved in calls.json as you make them; picks.json lists the Picks
 alone. "Sweep list" saves sweep_list_p60.txt to your downloads.
 
