@@ -102,7 +102,19 @@ void *oxbox_kernel_export(unsigned long ordinal);
 #define KeDelayExecutionThread(mode, alertable, interval) \
 	OXBOX_KERNEL(NTSTATUS (NTAPI *)(KPROCESSOR_MODE, BOOLEAN, PLARGE_INTEGER), 99)(mode, alertable, interval)
 #define KeDisconnectInterrupt(interrupt) OXBOX_KERNEL(BOOLEAN (NTAPI *)(PKINTERRUPT), 100)(interrupt)
-#define KeGetCurrentIrql() OXBOX_KERNEL(KIRQL (NTAPI *)(void), 103)()
+/* (not one of the retail XBE's imports: with no export table found (oxbox_entry.c), the IRQL from the processor's
+control region, KPCR.Irql at fs:0x24, as the kernel's own KeGetCurrentIrql reads it) */
+static __inline KIRQL oxbox_current_irql(void)
+{
+	KIRQL (NTAPI *get)(void) = OXBOX_KERNEL(KIRQL (NTAPI *)(void), 103);
+	KIRQL irql;
+
+	if (get)
+		return get();
+	__asm__ __volatile__("movb %%fs:0x24, %0" : "=q"(irql));
+	return irql;
+}
+#define KeGetCurrentIrql() oxbox_current_irql()
 #define KeInitializeDpc(dpc, routine, context) \
 	OXBOX_KERNEL(VOID (NTAPI *)(PKDPC, PKDEFERRED_ROUTINE, PVOID), 107)(dpc, routine, context)
 #define KeInitializeInterrupt(interrupt, routine, context, vector, irql, mode, share) \
