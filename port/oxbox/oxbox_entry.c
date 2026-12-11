@@ -262,20 +262,127 @@ void platform_unimplemented(const char *name)
 	platform_log("not provided: %s", name);
 }
 
-/* ---------- kernel exports the retail XBE does not import (its thunk table is fixed) */
+/* ---------- the kernel's exports
 
-void *oxbox_kernel_export(unsigned long ordinal)
+The retail XBE's own kernel imports are in its thunk table (the start of .rdata, the same on all three discs), which
+the kernel's loader filled with their addresses: those are taken from there, as the loader found them. The others, from
+the kernel's export table: found through the kernel's PE header at 0x80010000, as retail kernels have it; failing that
+(a BIOS whose kernel has no readable header there: a Stellar console's, 2026-12-11, gave every export as none), found
+in the kernel's memory as the table whose entries give the imports' addresses (exports_find). */
+
+#define OXBOX_THUNKS ((const unsigned long *)0x1d6620)
+/* the thunk table's ordinals, in its order (port/oxbox/tools: the retail XBE header's kernel thunk table, XOR
+0x5B6D40B6, entries 0x80000000 | ordinal) */
+static const unsigned short oxbox_thunk_ordinals[] =
+{
+	294, 277, 250, 143, 246, 259, 224, 302, 238, 258, 255, 187, 189, 16, 289, 225, 186, 192, 221, 234,
+	235, 99, 305, 128, 156, 304, 184, 199, 217, 181, 308, 113, 14, 149, 97, 145, 159, 161, 129, 107,
+	65, 74, 301, 226, 178, 165, 164, 171, 49, 215, 203, 236, 219, 190, 211, 172, 202, 167, 210, 207,
+	233, 218, 198, 232, 200, 196, 166, 180, 182, 179, 40, 67, 336, 335, 337, 323, 325, 24, 356, 269,
+	291, 322, 125, 360, 83, 87, 81, 17, 359, 358, 44, 160, 47, 98, 109, 151, 279, 327, 328, 173,
+	175, 119, 176, 1, 2, 3, 4, 8, 100, 168, 23, 15, 137, 153, 142, 139, 252, 253, 158, 339,
+	338, 150, 349, 347, 346, 340, 345, 353, 42, 41, 95, 312, 126, 127,
+};
+#define OXBOX_THUNK_COUNT (sizeof(oxbox_thunk_ordinals) / sizeof(oxbox_thunk_ordinals[0]))
+
+/* the kernel's export address table (RVAs from its base, ordinal 1 first) and its length; how it was found (0 not
+looked yet, 1 its header, 2 found in memory, 3 not found: the imports alone) */
+static const unsigned long *exports_table;
+static unsigned long exports_base, exports_count;
+int oxbox_exports_how;
+
+/* an import's address as the loader resolved it (0: not one of them) */
+static unsigned long thunk_address(unsigned long ordinal)
+{
+	unsigned long index;
+
+	for (index = 0; index < OXBOX_THUNK_COUNT; index++)
+		if (oxbox_thunk_ordinals[index] == ordinal)
+			return OXBOX_THUNKS[index];
+	return 0;
+}
+
+/* whether a table and base give three imports' addresses as the loader resolved them */
+static int exports_agree(const unsigned long *table, unsigned long base, unsigned long count)
+{
+	static const unsigned short check[3] = { 187, 252, 322 };   /* NtClose, PhyGetLinkState, XboxHardwareInfo */
+	int index;
+
+	for (index = 0; index < 3; index++)
+	{
+		if (check[index] - 1 >= count || base + table[check[index] - 1] != thunk_address(check[index]))
+			return 0;
+	}
+	return 1;
+}
+
+static void exports_find(void)
 {
 	const unsigned char *base = (const unsigned char *)0x80010000;
 	unsigned long pe = *(const unsigned long *)(base + 0x3C);
-	unsigned long export_rva = *(const unsigned long *)(base + pe + 0x78);
-	const unsigned long *directory = (const unsigned long *)(base + export_rva);
-	unsigned long first = directory[4], count = directory[5];
-	const unsigned long *functions = (const unsigned long *)(base + directory[7]);
 
-	if (ordinal < first || ordinal - first >= count)
+	oxbox_exports_how = 3;
+	/* (the header's way: retail kernels; lab -DOXBOX_TEST_NO_KERNEL_HEADER: never, report_system compares the two) */
+#if !defined(OXBOX_TEST_NO_KERNEL_HEADER)
+	if (base[0] == 'M' && base[1] == 'Z' && pe < 0x1000 && !memcmp(base + pe, "PE\0\0", 4))
+	{
+		unsigned long export_rva = *(const unsigned long *)(base + pe + 0x78);
+
+		if (export_rva && export_rva < 0x400000)
+		{
+			const unsigned long *directory = (const unsigned long *)(base + export_rva);
+			const unsigned long *table = (const unsigned long *)(base + directory[7]);
+
+			if (directory[4] == 1 && directory[5] > 322 && directory[5] < 1024 && directory[7] < 0x400000 &&
+				exports_agree(table, (unsigned long)base, directory[5]))
+			{
+				exports_table = table;
+				exports_base = (unsigned long)base;
+				exports_count = directory[5];
+				oxbox_exports_how = 1;
+				return;
+			}
+		}
+	}
+#endif
+	/* (else the table itself, in the kernel's first 2 MB (the low RAM's window, always mapped): the run of RVAs whose
+	differences are the imports' address differences) */
+	{
+		const unsigned long *word = (const unsigned long *)0x80010000;
+		const unsigned long *end = (const unsigned long *)0x80210000 - 360;
+		unsigned long close = thunk_address(187), link = thunk_address(252);
+
+		for (; word < end; word++)
+		{
+			unsigned long kernel_base = close - word[187 - 1];
+
+			if (word[252 - 1] - word[187 - 1] == link - close && kernel_base >= 0x80000000 && kernel_base < 0x80400000 &&
+				exports_agree(word, kernel_base, 360))
+			{
+				exports_table = word;
+				exports_base = kernel_base;
+				exports_count = 360;
+				/* (as long as its entries stay RVAs inside the kernel: the table's end isn't known) */
+				while (exports_count < 1024 && word[exports_count] && word[exports_count] < 0x400000)
+					exports_count++;
+				oxbox_exports_how = 2;
+				return;
+			}
+		}
+	}
+}
+
+void *oxbox_kernel_export(unsigned long ordinal)
+{
+	unsigned long address = thunk_address(ordinal);
+
+	if (address)
+		return (void *)address;
+	if (!oxbox_exports_how)
+		exports_find();
+	if (!exports_table || ordinal < 1 || ordinal - 1 >= exports_count || !exports_table[ordinal - 1])
 		return NULL;
-	return (void *)(base + functions[ordinal - first]);
+	return (void *)(exports_base + exports_table[ordinal - 1]);
 }
 
 /* ---------- D: is the XBE's own folder
@@ -302,7 +409,11 @@ static void map_d_to_image_folder(void)
 	LONG status;
 
 	if (!image || !image->buffer || !create_link || !delete_link)
+	{
+		/* (D: as the launcher set it: an install's XBE is default.xbe) */
+		strcpy(oxbox_image_name, "d:\\default.xbe");
 		return;
+	}
 	length = image->length < sizeof(folder) - 2 ? image->length : sizeof(folder) - 2;
 	for (i = 0; i < length; i++)
 	{
@@ -518,9 +629,28 @@ static void report_system(void)
 
 	if (version)
 		oxbox_kernel_build = version[2];
-	platform_log("console: kernel %u.%u.%u.%u, hardware flags %08lx, GPU %02x, MCP %02x",
+#if defined(OXBOX_TEST_NO_KERNEL_HEADER)
+	{
+		const unsigned char *base = (const unsigned char *)0x80010000;
+		const unsigned long *directory = (const unsigned long *)(base +
+			*(const unsigned long *)(base + *(const unsigned long *)(base + 0x3C) + 0x78));
+		const unsigned long *table = (const unsigned long *)(base + directory[7]);
+		unsigned long ordinal, differ = 0;
+
+		for (ordinal = 1; ordinal <= directory[5]; ordinal++)
+		{
+			if (oxbox_kernel_export(ordinal) != (table[ordinal - 1] ? (void *)(base + table[ordinal - 1]) : NULL))
+				differ++;
+		}
+		platform_log("kernel exports lab: found %s at %p, base %08lx, %lu long; header %lu long, %lu differ",
+			oxbox_exports_how == 2 ? "in memory" : "not", exports_table, exports_base, exports_count, directory[5], differ);
+	}
+#endif
+	platform_log("console: kernel %u.%u.%u.%u, hardware flags %08lx, GPU %02x, MCP %02x%s",
 		version ? version[0] : 0, version ? version[1] : 0, version ? version[2] : 0, version ? version[3] : 0,
-		hardware ? *(const unsigned long *)hardware : 0, hardware ? hardware[4] : 0, hardware ? hardware[5] : 0);
+		hardware ? *(const unsigned long *)hardware : 0, hardware ? hardware[4] : 0, hardware ? hardware[5] : 0,
+		oxbox_exports_how == 2 ? " (exports found without the kernel's header)" :
+		oxbox_exports_how == 3 ? " (no kernel exports past Halo's own imports)" : "");
 }
 
 /* ---------- opence.ini (test build 24): settings a player can change without another XBE, read at start-up from the
