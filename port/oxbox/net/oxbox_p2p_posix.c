@@ -67,14 +67,38 @@ static PKSEMAPHORE mutex_semaphore(pthread_mutex_t *mutex)
 	return (PKSEMAPHORE)mutex->storage;
 }
 
+/* whether the kernel's semaphore calls were found: they aren't among the retail XBE's imports, and a BIOS whose kernel
+has no export table to be found (oxbox_entry.c) leaves them none. Then a lock of the mutex's own: taken by a compare
+and swap, waited for by giving the processor up (-1: not known yet) */
+static int mutex_kernel = -1;
+
+static int mutex_uses_kernel(void)
+{
+	if (mutex_kernel < 0)
+		mutex_kernel = oxbox_kernel_export(112) && oxbox_kernel_export(132);
+	return mutex_kernel;
+}
+
 int pthread_mutex_lock(pthread_mutex_t *mutex)
 {
+	if (!mutex_uses_kernel())
+	{
+		while (!__sync_bool_compare_and_swap(&mutex->state, 0, 3))
+			SwitchToThread();
+		return 0;
+	}
 	KeWaitForSingleObject(mutex_semaphore(mutex), Executive, KernelMode, FALSE, NULL);
 	return 0;
 }
 
 int pthread_mutex_unlock(pthread_mutex_t *mutex)
 {
+	if (!mutex_uses_kernel())
+	{
+		__sync_synchronize();
+		mutex->state = 0;
+		return 0;
+	}
 	KeReleaseSemaphore(mutex_semaphore(mutex), 0, 1, FALSE);
 	return 0;
 }
