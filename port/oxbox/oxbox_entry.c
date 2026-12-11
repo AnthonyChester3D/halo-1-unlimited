@@ -290,8 +290,8 @@ looked yet, 1 its header, 2 found in memory, 3 not found: the imports alone) */
 static const unsigned long *exports_table;
 static unsigned long exports_base, exports_count;
 int oxbox_exports_how;
-/* (for the log, when the header didn't give it: the header page's first bytes, the pages searched) */
-static unsigned long exports_header[16], exports_pages_searched;
+/* (for the log, when the header didn't give it: the header's first bytes and its export fields, the pages searched) */
+static unsigned long exports_header[16], exports_header_facts[6], exports_pages_searched;
 
 /* an import's address as the loader resolved it (0: not one of them) */
 static unsigned long thunk_address(unsigned long ordinal)
@@ -304,18 +304,25 @@ static unsigned long thunk_address(unsigned long ordinal)
 	return 0;
 }
 
-/* whether a table and base give three imports' addresses as the loader resolved them */
-static int exports_agree(const unsigned long *table, unsigned long base, unsigned long count)
+/* an import's address as the table is matched against it (lab -DOXBOX_TEST_HOOKED_IMPORTS: NtClose and PhyGetLinkState
+as if a BIOS had sent them to its own code) */
+static unsigned long exports_match_address(unsigned long index)
 {
-	static const unsigned short check[3] = { 187, 252, 322 };   /* NtClose, PhyGetLinkState, XboxHardwareInfo */
-	int index;
+#if defined(OXBOX_TEST_HOOKED_IMPORTS)
+	if (oxbox_thunk_ordinals[index] == 187 || oxbox_thunk_ordinals[index] == 252)
+		return OXBOX_THUNKS[index] + 0x40000000;
+#endif
+	return OXBOX_THUNKS[index];
+}
 
-	for (index = 0; index < 3; index++)
-	{
-		if (check[index] - 1 >= count || base + table[check[index] - 1] != thunk_address(check[index]))
-			return 0;
-	}
-	return 1;
+static unsigned long exports_match_ordinal(unsigned long ordinal)
+{
+	unsigned long index;
+
+	for (index = 0; index < OXBOX_THUNK_COUNT; index++)
+		if (oxbox_thunk_ordinals[index] == ordinal)
+			return exports_match_address(index);
+	return 0;
 }
 
 /* whether a page holds an import the loader resolved (or is the kernel's first page): a page known to be mapped.
@@ -332,6 +339,48 @@ static int exports_page_known(unsigned long page)
 	return 0;
 }
 
+/* whether bytes from an address are all in pages known to be mapped */
+static int exports_span_known(unsigned long address, unsigned long bytes)
+{
+	unsigned long page;
+
+	for (page = address & ~0xFFFUL; page < address + bytes; page += 0x1000)
+		if (!exports_page_known(page))
+			return 0;
+	return 1;
+}
+
+/* how many of the imports a table and base give as the loader resolved them (of `compared`, those the table has).
+A BIOS may send some imports to its own code (the Stellar console's: one at c10d66f2): most must agree, not all */
+static unsigned long exports_agreeing(const unsigned long *table, unsigned long base, unsigned long count,
+	unsigned long *compared)
+{
+	unsigned long index, agree = 0;
+
+	*compared = 0;
+	for (index = 0; index < OXBOX_THUNK_COUNT; index++)
+	{
+		unsigned long ordinal = oxbox_thunk_ordinals[index];
+
+		if (ordinal - 1 >= count)
+			continue;
+		(*compared)++;
+		if (base + table[ordinal - 1] == exports_match_address(index))
+			agree++;
+	}
+	return agree;
+}
+
+static int exports_agree(const unsigned long *table, unsigned long base, unsigned long count)
+{
+	unsigned long compared, agree = exports_agreeing(table, base, count, &compared);
+
+	return agree >= 64 && agree * 4 >= compared * 3;
+}
+
+/* the largest ordinal the imports use (the table's words a match reads) */
+#define EXPORTS_READ 360
+
 static void exports_find(void)
 {
 	const unsigned char *base = (const unsigned char *)0x80010000;
@@ -339,49 +388,58 @@ static void exports_find(void)
 	unsigned long index;
 
 	oxbox_exports_how = 3;
-	/* (the header's way: retail kernels. Read as release 11 read it, which that console survived) */
-#if !defined(OXBOX_TEST_NO_KERNEL_HEADER)
+	/* (the header's way: retail kernels. Each read in a page known to be mapped) */
 	if (pe + 0x7C <= 0x1000)
 	{
 		unsigned long export_rva = *(const unsigned long *)(base + pe + 0x78);
 
-		/* (each read in a page known to be mapped) */
-		if (export_rva && export_rva < 0x400000 && exports_page_known((0x80010000 + export_rva) & ~0xFFFUL) &&
-			exports_page_known((0x80010000 + export_rva + 0x20) & ~0xFFFUL))
+		exports_header_facts[0] = *(const unsigned long *)(base + pe);
+		exports_header_facts[1] = export_rva;
+		if (export_rva && export_rva < 0x400000 && exports_span_known(0x80010000 + export_rva, 0x20))
 		{
 			const unsigned long *directory = (const unsigned long *)(base + export_rva);
 			const unsigned long *table = (const unsigned long *)(base + directory[7]);
 
-			if (directory[4] == 1 && directory[5] > 322 && directory[5] < 1024 && directory[7] < 0x400000 &&
-				exports_page_known((unsigned long)table & ~0xFFFUL) &&
-				exports_page_known(((unsigned long)(table + 322)) & ~0xFFFUL) &&
-				exports_agree(table, (unsigned long)base, directory[5]))
+			exports_header_facts[2] = directory[4];
+			exports_header_facts[3] = directory[5];
+			exports_header_facts[4] = directory[7];
+			if (directory[4] == 1 && directory[5] >= EXPORTS_READ && directory[5] < 1024 &&
+				directory[7] < 0x400000 && exports_span_known((unsigned long)table, directory[5] * 4))
 			{
-				exports_table = table;
-				exports_base = (unsigned long)base;
-				exports_count = directory[5];
-				oxbox_exports_how = 1;
-				return;
+				unsigned long compared;
+
+				exports_header_facts[5] = exports_agreeing(table, (unsigned long)base, directory[5], &compared);
+#if !defined(OXBOX_TEST_NO_KERNEL_HEADER)
+				if (exports_agree(table, (unsigned long)base, directory[5]))
+				{
+					exports_table = table;
+					exports_base = (unsigned long)base;
+					exports_count = directory[5];
+					oxbox_exports_how = 1;
+					return;
+				}
+#endif
 			}
 		}
 	}
-#endif
 	for (index = 0; index < 16; index++)
 		exports_header[index] = ((const unsigned long *)base)[index];
 	/* (a console whose kernel stops a read here would end its log on the page being read: each line written out
 	before it. Only once the log has its writer; never on a kernel whose header gives the table) */
 	if (log_writer)
 	{
-		platform_log("kernel: no export table through its header (first bytes %08lx %08lx %08lx %08lx, at 0x3c %08lx): "
-			"looking in the imports' pages", exports_header[0], exports_header[1], exports_header[2], exports_header[3],
-			exports_header[15]);
+		platform_log("kernel: header %08lx %08lx %08lx %08lx, 3c %lx, PE %lx, exports %lx: %lu %lu %lx, %lu agree: searching",
+			exports_header[0],
+			exports_header[1], exports_header[2], exports_header[3], exports_header[15], exports_header_facts[0],
+			exports_header_facts[1], exports_header_facts[2], exports_header_facts[3], exports_header_facts[4],
+			exports_header_facts[5]);
 		oxbox_log_flush();
 	}
-	/* (else the table itself, looked for in the pages known to be mapped: the run of RVAs whose differences are the
-	imports' address differences. Its 323 words may run into the next page: only if that one is known too) */
+	/* (else the table itself, looked for in the pages known to be mapped: a run of RVAs whose differences are two
+	imports' address differences (a few pairs, as a BIOS may have sent one to its own code), then most imports agree) */
 	{
-		unsigned long close = thunk_address(187), link = thunk_address(252);
-		unsigned long page, kernel_base;
+		static const unsigned short pairs[4][2] = { { 187, 252 }, { 219, 202 }, { 15, 17 }, { 184, 199 } };
+		unsigned long page, pair;
 		const unsigned long *word, *end;
 
 		for (index = 0; index <= OXBOX_THUNK_COUNT; index++)
@@ -407,22 +465,30 @@ static void exports_find(void)
 			word = (const unsigned long *)page;
 			end = (const unsigned long *)(page + 0x1000);
 			if (!exports_page_known(page + 0x1000))
-				end -= 323;
+				end -= EXPORTS_READ;
 			for (; word < end; word++)
 			{
-				kernel_base = close - word[187 - 1];
-				if (word[252 - 1] - word[187 - 1] == link - close && kernel_base >= 0x80000000 &&
-					kernel_base < 0x80400000 && exports_agree(word, kernel_base, 323))
+				for (pair = 0; pair < 4; pair++)
 				{
-					exports_table = word;
-					exports_base = kernel_base;
-					exports_count = 323;
-					/* (as long as its entries stay RVAs inside the kernel, and their pages are known) */
-					while (exports_count < 1024 && exports_page_known((unsigned long)(word + exports_count) & ~0xFFFUL) &&
-						word[exports_count] && word[exports_count] < 0x400000)
-						exports_count++;
-					oxbox_exports_how = 2;
-					return;
+					unsigned long first = exports_match_ordinal(pairs[pair][0]);
+					unsigned long second = exports_match_ordinal(pairs[pair][1]);
+					unsigned long kernel_base = first - word[pairs[pair][0] - 1];
+
+					if (word[pairs[pair][1] - 1] - word[pairs[pair][0] - 1] == second - first &&
+						kernel_base >= 0x80000000 && kernel_base < 0x80400000 &&
+						exports_agree(word, kernel_base, EXPORTS_READ))
+					{
+						exports_table = word;
+						exports_base = kernel_base;
+						exports_count = EXPORTS_READ;
+						/* (as long as its entries stay RVAs inside the kernel, and their pages are known) */
+						while (exports_count < 1024 &&
+							exports_page_known((unsigned long)(word + exports_count) & ~0xFFFUL) &&
+							word[exports_count] && word[exports_count] < 0x400000)
+							exports_count++;
+						oxbox_exports_how = 2;
+						return;
+					}
 				}
 			}
 		}
@@ -706,8 +772,7 @@ static void report_system(void)
 	platform_log("console: kernel %u.%u.%u.%u, hardware flags %08lx, GPU %02x, MCP %02x%s",
 		version ? version[0] : 0, version ? version[1] : 0, version ? version[2] : 0, version ? version[3] : 0,
 		hardware ? *(const unsigned long *)hardware : 0, hardware ? hardware[4] : 0, hardware ? hardware[5] : 0,
-		oxbox_exports_how == 2 ? " (exports found without the kernel's header)" :
-		oxbox_exports_how == 3 ? " (no kernel exports past Halo's own imports)" : "");
+		oxbox_exports_how == 2 ? " (exports: searched)" : oxbox_exports_how == 3 ? " (exports: imports only)" : "");
 	if (oxbox_exports_how > 1)
 	{
 		unsigned long low = 0xFFFFFFFF, high = 0, index;
@@ -719,11 +784,29 @@ static void report_system(void)
 			if (OXBOX_THUNKS[index] > high)
 				high = OXBOX_THUNKS[index];
 		}
-		platform_log("kernel: no export table through its header: its first bytes %08lx %08lx %08lx %08lx %08lx %08lx %08lx "
-			"%08lx, at 0x3c %08lx; imports %08lx to %08lx; %lu pages searched%s%p", exports_header[0], exports_header[1],
-			exports_header[2], exports_header[3], exports_header[4], exports_header[5], exports_header[6],
-			exports_header[7], exports_header[15], low, high, exports_pages_searched,
-			exports_table ? ", the table at " : ", no table ", exports_table);
+		platform_log("kernel: imports %lx-%lx, %lu pages searched, table %p", low, high, exports_pages_searched,
+			exports_table);
+		/* (the imports a BIOS sent elsewhere: those the table found, or the kernel's first 4 MB, doesn't hold) */
+		{
+			char text[200];
+			int length = 0, shown = 0;
+
+			for (index = 0; index < OXBOX_THUNK_COUNT && shown < 8 && length < (int)sizeof(text) - 24; index++)
+			{
+				unsigned long ordinal = oxbox_thunk_ordinals[index];
+				int elsewhere = exports_table ? (ordinal - 1 < exports_count &&
+					exports_base + exports_table[ordinal - 1] != OXBOX_THUNKS[index]) :
+					(OXBOX_THUNKS[index] < 0x80010000 || OXBOX_THUNKS[index] >= 0x80400000);
+
+				if (elsewhere)
+				{
+					length += snprintf(text + length, sizeof(text) - length, " %lu@%08lx", ordinal, OXBOX_THUNKS[index]);
+					shown++;
+				}
+			}
+			text[length] = 0;
+			platform_log("kernel: elsewhere:%s", shown ? text : " none");
+		}
 	}
 }
 
