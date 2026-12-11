@@ -579,6 +579,16 @@ struct message_client_remove_player_request
 	struct network_player player;
 };
 
+/* oxbox: a player or machine named to the host by the host's machine number (a PC host's machines are numbered
+otherwise here: network_client_message_handler.c's crossplay_machine_from_pc) */
+#if defined(OXBOX_CROSSPLAY)
+long crossplay_machine_to_pc(long machine);
+void crossplay_machines_reset(void);
+#define CROSSPLAY_TO_HOST(machine) ((char)crossplay_machine_to_pc(machine))
+#else
+#define CROSSPLAY_TO_HOST(machine) ((char)(machine))
+#endif
+
 struct message_server_game_update
 {
 	unsigned long update_number;
@@ -1515,6 +1525,7 @@ boolean network_game_client_request_remove_player(
 
 	case _network_game_client_state_pregame:
 		csmemcpy(&remove_player_request, player, sizeof(remove_player_request));
+		remove_player_request.player.machine_index = CROSSPLAY_TO_HOST(player->machine_index);
 
 		message = create_network_game_message(
 			_message_client_remove_player_request_pregame,
@@ -1538,6 +1549,7 @@ boolean network_game_client_request_remove_player(
 
 	case _network_game_client_state_ingame:
 		csmemcpy(&remove_player_request, player, sizeof(remove_player_request));
+		remove_player_request.player.machine_index = CROSSPLAY_TO_HOST(player->machine_index);
 
 		message = create_network_game_message(
 			_message_client_remove_player_request_ingame,
@@ -1561,6 +1573,7 @@ boolean network_game_client_request_remove_player(
 
 	case _network_game_client_state_postgame:
 		csmemcpy(&remove_player_request, player, sizeof(remove_player_request));
+		remove_player_request.player.machine_index = CROSSPLAY_TO_HOST(player->machine_index);
 
 		message = create_network_game_message(
 			_message_client_remove_player_request_postgame,
@@ -1655,6 +1668,7 @@ boolean network_game_client_add_player(
 
 	case _network_game_client_state_pregame:
 		csmemcpy(&add_player_request, &player, sizeof(add_player_request));
+		add_player_request.player.machine_index = CROSSPLAY_TO_HOST(player.machine_index);
 
 		message = create_network_game_message(
 			_message_client_add_player_request_pregame,
@@ -1680,6 +1694,7 @@ boolean network_game_client_add_player(
 
 	case _network_game_client_state_ingame:
 		csmemcpy(&add_player_request, &player, sizeof(add_player_request));
+		add_player_request.player.machine_index = CROSSPLAY_TO_HOST(player.machine_index);
 
 		message = create_network_game_message(
 			_message_client_add_player_request_ingame,
@@ -2026,7 +2041,7 @@ void network_game_client_accepted_into_game(
 			message_packet->machine_index);
 
 		network_game_generate_local_machine_name(settings_request.machine_name);
-		settings_request.machine_index = (char)message_packet->machine_index;
+		settings_request.machine_index = CROSSPLAY_TO_HOST(message_packet->machine_index);
 
 		message = create_network_game_message(
 			_message_client_settings_request,
@@ -2079,6 +2094,7 @@ boolean network_game_client_update_local_player_data(
 		network_player_is_valid(player));
 
 	csmemcpy(&player_settings, player, sizeof(player_settings));
+	player_settings.machine_index = CROSSPLAY_TO_HOST(player->machine_index);
 
 	if (player_settings.team_index == NONE)
 		player_settings.team_index = 0;
@@ -2313,6 +2329,10 @@ boolean network_game_client_initiate_join_game(
 	client->join_in_progress = TRUE;
 	client->connect_process = 0;
 	client->connection_attempt_time = system_milliseconds();
+#if defined(OXBOX_CROSSPLAY)
+	/* (the host's machines numbered afresh) */
+	crossplay_machines_reset();
+#endif
 
 	csmemcpy(
 		&client->join_parameters,

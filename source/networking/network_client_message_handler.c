@@ -944,6 +944,11 @@ static boolean network_game_client_handle_message_server_pong(
 	return TRUE;
 }
 
+#if defined(OXBOX_CROSSPLAY)
+long crossplay_machine_from_pc(long pc, boolean add);
+long crossplay_machine_accepted(long pc);
+#endif
+
 static boolean network_game_client_handle_message_server_machine_accepted(
 	struct network_game_client *client,
 	word *message,
@@ -968,6 +973,10 @@ static boolean network_game_client_handle_message_server_machine_accepted(
 			&packet_version,
 			_network_game_packet_class_pregame))
 		{
+#if defined(OXBOX_CROSSPLAY)
+			/* (this machine's number as this Xbox numbers the host's machines: crossplay_machine_from_pc) */
+			acceptance.machine_index = (short)crossplay_machine_accepted(acceptance.machine_index);
+#endif
 			network_game_client_accepted_into_game(client, source_address, &acceptance);
 		}
 		else
@@ -1040,9 +1049,9 @@ static long network_game_client_settings_staging_size = 0;
 
 #if defined(OXBOX_CROSSPLAY)
 /* oxbox: the crossplay experiment: a PC host's game settings record (128 machines and players), taken in whole and
-made the Xbox's (16 machines and players) if the game fits: at most 16 machines and players, each machine and player
-index under 16. Its gametype options (0x2C bytes in both, OpenCE's gametypes' included: port/linux/game/game_modes.c)
-are taken as they are, each in range */
+made the Xbox's (32 machines and players) if the game fits: at most 32 machines and players, each player's slot under
+32, its machines numbered as this Xbox's (crossplay_machine_from_pc). Its gametype options (0x2C bytes in both, OpenCE's
+gametypes' included: port/linux/game/game_modes.c) are taken as they are, each in range */
 enum
 {
 	PC_NETWORK_MAXIMUM = 128,
@@ -1061,6 +1070,106 @@ static byte crossplay_settings_staging[PC_GAME_SIZE];
 boolean oxbox_crossplay_joined_dedicated = FALSE;
 static long crossplay_settings_staging_size = 0;
 
+/* oxbox: a host's machine numbers as this Xbox's. A PC host numbers a machine by its slot, 0-127: a connection takes the
+first free one, and OpenCE's bots machines from 127 down (113 up for 15 of them); the Xbox's tables by machine hold 32.
+A PC machine under 32 keeps its number while that Xbox number is free, any other takes the highest free one; numbered as
+the host names them (its acceptance of this machine, a settings record, a player added in game) and let go when a
+settings record no longer has them (this machine's never). An Xbox host's machines are all under 32: their own numbers.
+Each table holds the other's number + 1 (0: none); cleared as a join begins (network_game_client_initiate_join_game) */
+static byte crossplay_xbox_of_pc[PC_NETWORK_MAXIMUM];
+static byte crossplay_pc_of_xbox[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
+static byte crossplay_own_pc;
+
+void crossplay_machines_reset(void)
+{
+	csmemset(crossplay_xbox_of_pc, 0, sizeof(crossplay_xbox_of_pc));
+	csmemset(crossplay_pc_of_xbox, 0, sizeof(crossplay_pc_of_xbox));
+	crossplay_own_pc = 0;
+}
+
+/* a host's machine number as this Xbox's (NONE: none, or none left; `add` numbers one not yet numbered) */
+long crossplay_machine_from_pc(long pc, boolean add)
+{
+	long machine;
+
+	if (pc < 0 || pc >= PC_NETWORK_MAXIMUM)
+		return NONE;
+	if (crossplay_xbox_of_pc[pc])
+		return crossplay_xbox_of_pc[pc] - 1;
+	if (!add)
+		return NONE;
+	machine = pc < HALO_PORT_MAXIMUM_NETWORK_MACHINES && !crossplay_pc_of_xbox[pc] ? pc : NONE;
+	if (machine == NONE)
+	{
+		for (machine = HALO_PORT_MAXIMUM_NETWORK_MACHINES - 1; machine >= 0 && crossplay_pc_of_xbox[machine]; machine--)
+			;
+		if (machine < 0)
+		{
+			network_event("crossplay: no machine number left for the host's %ld", pc);
+			return NONE;
+		}
+		network_event("crossplay: the host's machine %ld is this Xbox's %ld", pc, machine);
+	}
+	crossplay_xbox_of_pc[pc] = (byte)(machine + 1);
+	crossplay_pc_of_xbox[machine] = (byte)(pc + 1);
+	return machine;
+}
+
+/* this Xbox's machine number as the host's (one never numbered: as it is) */
+long crossplay_machine_to_pc(long machine)
+{
+	if (machine < 0 || machine >= HALO_PORT_MAXIMUM_NETWORK_MACHINES || !crossplay_pc_of_xbox[machine])
+		return machine;
+	return crossplay_pc_of_xbox[machine] - 1;
+}
+
+/* this machine's number from the host's acceptance (NONE: none left) */
+long crossplay_machine_accepted(long pc)
+{
+	long machine = crossplay_machine_from_pc(pc, TRUE);
+
+	if (machine != NONE)
+		crossplay_own_pc = (byte)(pc + 1);
+	return machine;
+}
+
+/* a settings record's machines numbered: those it no longer has let go, its new ones numbered (those under 32 first, so
+that they keep their numbers if they can). FALSE if there are more than this Xbox's 32 */
+static boolean crossplay_machines_number(
+	struct network_machine const *machines,
+	struct network_player const *players)
+{
+	byte present[PC_NETWORK_MAXIMUM];
+	long index, pass;
+
+	csmemset(present, 0, sizeof(present));
+	for (index = 0; index < PC_NETWORK_MAXIMUM; index++)
+	{
+		if (machines[index].machine_index >= 0)
+			present[machines[index].machine_index] = TRUE;
+		if (players[index].machine_index >= 0)
+			present[players[index].machine_index] = TRUE;
+	}
+	for (index = 0; index < PC_NETWORK_MAXIMUM; index++)
+	{
+		if (crossplay_xbox_of_pc[index] && !present[index] && index + 1 != crossplay_own_pc)
+		{
+			crossplay_pc_of_xbox[crossplay_xbox_of_pc[index] - 1] = 0;
+			crossplay_xbox_of_pc[index] = 0;
+		}
+	}
+	for (pass = 0; pass < 2; pass++)
+	{
+		for (index = pass ? HALO_PORT_MAXIMUM_NETWORK_MACHINES : 0;
+			index < (pass ? PC_NETWORK_MAXIMUM : HALO_PORT_MAXIMUM_NETWORK_MACHINES); index++)
+		{
+			if (present[index] && crossplay_machine_from_pc(index, TRUE) == NONE)
+				return FALSE;
+		}
+	}
+	return TRUE;
+}
+
 /* the PC record in crossplay_settings_staging, as the Xbox's: FALSE if it doesn't fit */
 static boolean crossplay_settings_to_xbox(struct network_game *game)
 {
@@ -1068,6 +1177,9 @@ static boolean crossplay_settings_to_xbox(struct network_game *game)
 	byte *record = (byte *)game;
 	short machine_count = *(short const *)(pc + HALO_PORT_NETWORK_GAME_MACHINES_OFFSET - 2);
 	short player_count = *(short const *)(pc + PC_GAME_PLAYER_COUNT_OFFSET);
+	struct network_machine const *pc_machines =
+		(struct network_machine const *)(pc + HALO_PORT_NETWORK_GAME_MACHINES_OFFSET);
+	struct network_player const *pc_players = (struct network_player const *)(pc + PC_GAME_PLAYERS_OFFSET);
 	byte const *options = pc + PC_GAME_VARIANT_OPTIONS_OFFSET;
 	long index;
 
@@ -1078,36 +1190,49 @@ static boolean crossplay_settings_to_xbox(struct network_game *game)
 			machine_count, player_count, HALO_PORT_MAXIMUM_NETWORK_PLAYERS);
 		return FALSE;
 	}
-	for (index = 0; index < player_count; index++)
+	/* (each machine and player names its machine by the slot it is in, 0-127: an empty one none, -1) */
+	for (index = 0; index < PC_NETWORK_MAXIMUM; index++)
 	{
-		byte const *player = pc + PC_GAME_PLAYERS_OFFSET + index * HALO_PORT_NETWORK_PLAYER_SIZE;
-		struct network_player const *as_player = (struct network_player const *)player;
-
-		if (as_player->machine_index >= HALO_PORT_MAXIMUM_NETWORK_MACHINES ||
-			as_player->player_list_index >= HALO_PORT_MAXIMUM_NETWORK_PLAYERS)
+		if (pc_machines[index].machine_index >= 0 && pc_machines[index].machine_index != index)
 		{
-			network_event("crossplay: a PC player's machine or list index (%d, %d) past the Xbox's %d",
-				as_player->machine_index, as_player->player_list_index, HALO_PORT_MAXIMUM_NETWORK_PLAYERS);
+			network_event("crossplay: the PC game's machine %ld names itself %d", index, pc_machines[index].machine_index);
+			return FALSE;
+		}
+		if (pc_players[index].machine_index >= 0 && index >= HALO_PORT_MAXIMUM_NETWORK_PLAYERS)
+		{
+			network_event("crossplay: a PC player's slot (%ld) past the Xbox's %d", index, HALO_PORT_MAXIMUM_NETWORK_PLAYERS);
 			return FALSE;
 		}
 	}
+	if (!crossplay_machines_number(pc_machines, pc_players))
+		return FALSE;
 	csmemset(record, 0, sizeof(*game));
-	/* (the record to the machines; the first 16 machines; the player count; the first 16 players) */
+	/* (the record to the machines; the machines, each at its number here; the player count; the players) */
 	csmemcpy(record, pc, HALO_PORT_NETWORK_GAME_MACHINES_OFFSET);
-	csmemcpy(record + HALO_PORT_NETWORK_GAME_MACHINES_OFFSET, pc + HALO_PORT_NETWORK_GAME_MACHINES_OFFSET,
-		HALO_PORT_MAXIMUM_NETWORK_MACHINES * HALO_PORT_NETWORK_MACHINE_SIZE);
+	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_MACHINES; index++)
+		game->machines[index].machine_index = NONE;
 	/* (the machines' marks are ours, not the PC's, which leaves its padding as it finds it: the lobby would show a crown
 	beside every machine and a PC's bytes as a percentage. The host's crown goes to its own machine, the first it made
-	(machine index 0), and to none on a dedicated server, which has no machine) */
-	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_MACHINES; index++)
+	(the host's machine 0), and to none on a dedicated server, which has no machine) */
+	for (index = 0; index < PC_NETWORK_MAXIMUM; index++)
 	{
-		NETWORK_MACHINE_HOST_MARK(&game->machines[index]) = (byte)(index < machine_count &&
-			!oxbox_crossplay_joined_dedicated && game->machines[index].machine_index == 0);
-		NETWORK_MACHINE_DOWNLOAD_MARK(&game->machines[index]) = 0;
+		long machine = pc_machines[index].machine_index >= 0 ? crossplay_machine_from_pc(index, FALSE) : NONE;
+
+		if (machine == NONE)
+			continue;
+		csmemcpy(&game->machines[machine], &pc_machines[index], sizeof(struct network_machine));
+		game->machines[machine].machine_index = (char)machine;
+		NETWORK_MACHINE_HOST_MARK(&game->machines[machine]) = (byte)(!oxbox_crossplay_joined_dedicated && index == 0);
+		NETWORK_MACHINE_DOWNLOAD_MARK(&game->machines[machine]) = 0;
 	}
 	csmemcpy(record + HALO_PORT_NETWORK_GAME_PLAYER_COUNT_OFFSET, pc + PC_GAME_PLAYER_COUNT_OFFSET, 2);
 	csmemcpy(record + HALO_PORT_NETWORK_GAME_PLAYERS_OFFSET, pc + PC_GAME_PLAYERS_OFFSET,
 		HALO_PORT_MAXIMUM_NETWORK_PLAYERS * HALO_PORT_NETWORK_PLAYER_SIZE);
+	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	{
+		if (game->players[index].machine_index >= 0)
+			game->players[index].machine_index = (char)crossplay_machine_from_pc(game->players[index].machine_index, FALSE);
+	}
 	/* (after the players: to the options, the options, each in range, the local data) */
 	csmemcpy(record + HALO_PORT_NETWORK_GAME_PLAYERS_END, pc + PC_GAME_PLAYERS_END, 0xA);
 	csmemcpy(record + HALO_PORT_NETWORK_GAME_VARIANT_OPTIONS_OFFSET, options, sizeof(struct game_variant_options));
@@ -1568,6 +1693,10 @@ static boolean network_game_client_handle_message_server_add_player_ingame(
 				&packet_version,
 				_network_game_packet_class_ingame))
 			{
+#if defined(OXBOX_CROSSPLAY)
+				/* (its machine as this Xbox numbers it: a bot the host added has a machine of its own) */
+				player.machine_index = (char)crossplay_machine_from_pc(player.machine_index, TRUE);
+#endif
 				/* (the distributed netcode: a player this machine cannot add
 				does not end its game) */
 				if (!network_game_client_add_player_to_game(client, &player))
@@ -1621,6 +1750,9 @@ static boolean network_game_client_handle_message_server_remove_player_ingame(
 				&packet_version,
 				_network_game_packet_class_ingame))
 			{
+#if defined(OXBOX_CROSSPLAY)
+				removal.player.machine_index = (char)crossplay_machine_from_pc(removal.player.machine_index, FALSE);
+#endif
 				/* (nor one it cannot remove) */
 				if (!network_game_client_remove_player(client, &removal.player, removal.reason))
 				{
