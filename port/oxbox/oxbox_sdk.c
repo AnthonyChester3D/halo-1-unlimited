@@ -317,28 +317,8 @@ kernel's export table). */
 
 typedef LONG (WINAPI *oxbox_section_proc)(void *section);
 
-static void *oxbox_kernel_export(unsigned long ordinal)
-{
-	const unsigned char *base = (const unsigned char *)0x80010000;
-	unsigned long pe, exports, ordinal_base, count;
-	const unsigned long *functions;
-
-	if (base[0] != 'M' || base[1] != 'Z')
-		return NULL;
-	pe = *(const unsigned long *)(base + 0x3C);
-	if (memcmp(base + pe, "PE\0\0", 4))
-		return NULL;
-	/* (the optional header's first data directory, the exports: PE header 0x18, its directories at 0x60) */
-	exports = *(const unsigned long *)(base + pe + 0x18 + 0x60);
-	if (!exports)
-		return NULL;
-	ordinal_base = *(const unsigned long *)(base + exports + 0x10);
-	count = *(const unsigned long *)(base + exports + 0x14);
-	functions = (const unsigned long *)(base + *(const unsigned long *)(base + exports + 0x1C));
-	if (ordinal < ordinal_base || ordinal - ordinal_base >= count || !functions[ordinal - ordinal_base])
-		return NULL;
-	return (void *)(base + functions[ordinal - ordinal_base]);
-}
+/* (oxbox_entry.c's: the retail XBE's imports as the loader resolved them, else the kernel's export table) */
+void *oxbox_kernel_export(unsigned long ordinal);
 
 static int oxbox_bink_loaded;
 

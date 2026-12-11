@@ -2486,9 +2486,16 @@ static void leave_game(char const *why) {
     display_error_text_when_main_menu_loaded(text);
     network_game_client_all_local_players_have_quit();
 }
+/* this machine's number as the host numbers it (a PC host's machines are numbered otherwise here:
+   network_client_message_handler.c's crossplay_machine_from_pc) */
 static int my_machine(void) {
     struct network_game_client *client = global_network_game_client_get();
+#if defined(OXBOX_CROSSPLAY)
+    extern long crossplay_machine_to_pc(long machine);
+    return client ? (int)crossplay_machine_to_pc(network_game_client_get_machine_index(client)) : -1;
+#else
     return client ? network_game_client_get_machine_index(client) : -1;
+#endif
 }
 static int host_in_game(void) {
     struct network_game_server *server = global_network_game_server_get();
