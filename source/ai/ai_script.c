@@ -3497,7 +3497,7 @@ void ai_scripting_force_active_by_unit(
 
 				error(
 					_error_silent,
-					"ai_force_active_by_unit: unit is a member of encounter %s/%s, you must use ai_force_active instead",
+					"ai_force_active_by_unit: in encounter %s/%s: use ai_force_active",
 					encounter_definition->name,
 					TAG_BLOCK_GET_ELEMENT(
 						&encounter_definition->squads,

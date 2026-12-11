@@ -2490,7 +2490,7 @@ void actor_customize_unit(
 		{
 			error(
 				_error_silent,
-				"cannot add grenades or non-powerups to an actor's inventory as equipment (use the grenade fields)");
+				"actor equipment: no grenades or non-powerups");
 		}
 		else
 		{

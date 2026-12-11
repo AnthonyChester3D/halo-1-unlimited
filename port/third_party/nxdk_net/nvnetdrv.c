@@ -549,7 +549,7 @@ int nvnetdrv_acquire_tx_descriptors (size_t count)
 
     while (true) {
         // Wait for TX descriptors to become available
-        KeWaitForSingleObject(&g_txRingFreeCount, Executive, KernelMode, FALSE, NULL);
+        oxbox_semaphore_wait(&g_txRingFreeCount, NULL);
 
         if (!g_running) {
             return false;
@@ -559,7 +559,7 @@ int nvnetdrv_acquire_tx_descriptors (size_t count)
         size_t i = 0;
         for (i = 0; i < count - 1; i++) {
             // Try to acquire remaining descriptors without sleeping
-            status = KeWaitForSingleObject(&g_txRingFreeCount, Executive, KernelMode, FALSE, NO_SLEEP);
+            status = oxbox_semaphore_wait(&g_txRingFreeCount, NO_SLEEP);
             if (!NT_SUCCESS(status) || status == STATUS_TIMEOUT) {
                 // Couldn't acquire all at once, back off
                 KeReleaseSemaphore(&g_txRingFreeCount, IO_NETWORK_INCREMENT, i + 1, NULL);

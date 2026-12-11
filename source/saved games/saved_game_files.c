@@ -2459,7 +2459,7 @@ static short enumerate_default_player_profiles(
 	}
 	else
 	{
-		error(_error_silent, "failed to enumerate default player profile files because their name string list tag was not loaded");
+		error(_error_silent, "no default profile names tag");
 	}
 
 	return profile_index;
