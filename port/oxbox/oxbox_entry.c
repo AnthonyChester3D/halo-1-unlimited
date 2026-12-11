@@ -381,6 +381,64 @@ static int exports_agree(const unsigned long *table, unsigned long base, unsigne
 /* the largest ordinal the imports use (the table's words a match reads) */
 #define EXPORTS_READ 360
 
+/* whether a page may be read: one known to be mapped, or one the kernel (MmQueryAddressProtect, 179: an import) says is
+mapped readable, not a guard page */
+static int exports_page_readable(unsigned long page)
+{
+	unsigned long (__stdcall *protect)(unsigned long) = (unsigned long (__stdcall *)(unsigned long))thunk_address(179);
+	unsigned long how;
+
+	if (exports_page_known(page))
+		return 1;
+	if (!protect)
+		return 0;
+	how = protect(page);
+	return (how & 0xEE) && !(how & 0x100);
+}
+
+/* the table looked for in a page: a run of entries whose differences are two imports' address differences (a few pairs,
+as a BIOS may send one to its own code), then most imports agree. Entries RVAs from a base in the kernel's first 4 MB,
+or (base 0) addresses. Logged and written out before the read */
+static int exports_search_page(unsigned long page)
+{
+	static const unsigned short pairs[4][2] = { { 187, 252 }, { 219, 202 }, { 15, 17 }, { 184, 199 } };
+	const unsigned long *word = (const unsigned long *)page, *end = (const unsigned long *)(page + 0x1000);
+	unsigned long pair;
+
+	exports_pages_searched++;
+	if (log_writer)
+	{
+		platform_log("kernel: reading %08lx", page);
+		oxbox_log_flush();
+	}
+	if (!exports_page_readable(page + 0x1000))
+		end -= EXPORTS_READ;
+	for (; word < end; word++)
+		for (pair = 0; pair < 4; pair++)
+		{
+			unsigned long first = exports_match_ordinal(pairs[pair][0]);
+			unsigned long second = exports_match_ordinal(pairs[pair][1]);
+			unsigned long kernel_base = first - word[pairs[pair][0] - 1];
+
+			if (word[pairs[pair][1] - 1] - word[pairs[pair][0] - 1] == second - first &&
+				(!kernel_base || (kernel_base >= 0x80000000 && kernel_base < 0x80400000)) &&
+				exports_agree(word, kernel_base, EXPORTS_READ))
+			{
+				exports_table = word;
+				exports_base = kernel_base;
+				exports_count = EXPORTS_READ;
+				/* (as long as its entries stay inside the kernel's first 4 MB, and their pages may be read) */
+				while (exports_count < 1024 &&
+					exports_page_readable((unsigned long)(word + exports_count) & ~0xFFFUL) &&
+					word[exports_count] && word[exports_count] + kernel_base - 0x80000000 < 0x400000)
+					exports_count++;
+				oxbox_exports_how = 2;
+				return 1;
+			}
+		}
+	return 0;
+}
+
 static void exports_find(void)
 {
 	const unsigned char *base = (const unsigned char *)0x80010000;
@@ -435,13 +493,12 @@ static void exports_find(void)
 			exports_header_facts[5]);
 		oxbox_log_flush();
 	}
-	/* (else the table itself, looked for in the pages known to be mapped: a run of RVAs whose differences are two
-	imports' address differences (a few pairs, as a BIOS may have sent one to its own code), then most imports agree) */
+	/* (else the table itself: first in the pages known to be mapped, then (v1.302: the Stellar console's wasn't in
+	those 26) in every page the kernel says may be read, from its first to 256 KB past its last import) */
 	{
-		static const unsigned short pairs[4][2] = { { 187, 252 }, { 219, 202 }, { 15, 17 }, { 184, 199 } };
-		unsigned long page, pair;
-		const unsigned long *word, *end;
+		unsigned long page, top = 0x80010000;
 
+#if !defined(OXBOX_TEST_WIDE_SEARCH)
 		for (index = 0; index <= OXBOX_THUNK_COUNT; index++)
 		{
 			page = index < OXBOX_THUNK_COUNT ? OXBOX_THUNKS[index] & ~0xFFFUL : 0x80010000;
@@ -456,41 +513,46 @@ static void exports_find(void)
 				if (earlier < index)
 					continue;
 			}
-			exports_pages_searched++;
-			if (log_writer)
-			{
-				platform_log("kernel: reading %08lx", page);
-				oxbox_log_flush();
-			}
-			word = (const unsigned long *)page;
-			end = (const unsigned long *)(page + 0x1000);
-			if (!exports_page_known(page + 0x1000))
-				end -= EXPORTS_READ;
-			for (; word < end; word++)
-			{
-				for (pair = 0; pair < 4; pair++)
-				{
-					unsigned long first = exports_match_ordinal(pairs[pair][0]);
-					unsigned long second = exports_match_ordinal(pairs[pair][1]);
-					unsigned long kernel_base = first - word[pairs[pair][0] - 1];
+			if (exports_search_page(page))
+				return;
+		}
+#endif
+		for (index = 0; index < OXBOX_THUNK_COUNT; index++)
+			if (OXBOX_THUNKS[index] >= top && OXBOX_THUNKS[index] < 0x80400000)
+				top = OXBOX_THUNKS[index];
+		top = (top & ~0xFFFUL) + 0x40000;
+#if defined(OXBOX_TEST_WIDE_SEARCH)
+		{
+			unsigned long (__stdcall *protect)(unsigned long) = (unsigned long (__stdcall *)(unsigned long))thunk_address(179);
+			unsigned long readable = 0, unknown = 0;
 
-					if (word[pairs[pair][1] - 1] - word[pairs[pair][0] - 1] == second - first &&
-						kernel_base >= 0x80000000 && kernel_base < 0x80400000 &&
-						exports_agree(word, kernel_base, EXPORTS_READ))
+			for (page = 0x80010000; page < top; page += 0x1000)
+				if (!exports_page_known(page))
+				{
+					unknown++;
+					if (exports_page_readable(page))
 					{
-						exports_table = word;
-						exports_base = kernel_base;
-						exports_count = EXPORTS_READ;
-						/* (as long as its entries stay RVAs inside the kernel, and their pages are known) */
-						while (exports_count < 1024 &&
-							exports_page_known((unsigned long)(word + exports_count) & ~0xFFFUL) &&
-							word[exports_count] && word[exports_count] < 0x400000)
-							exports_count++;
-						oxbox_exports_how = 2;
-						return;
+						volatile const unsigned long *word = (volatile const unsigned long *)page;
+						unsigned long n, sum = 0;
+
+						/* (every word read: what MmQueryAddressProtect calls readable must be) */
+						for (n = 0; n < 1024; n++)
+							sum += word[n];
+						readable += 1 + (sum & 0);
 					}
 				}
-			}
+			platform_log("kernel lab: up to %08lx, %lu pages not known, %lu readable (MmQueryAddressProtect %p: first page %lx)",
+				top, unknown, readable, protect, protect ? protect(0x80010000) : 0);
+		}
+#endif
+		for (page = 0x80010000; page < top; page += 0x1000)
+		{
+#if !defined(OXBOX_TEST_WIDE_SEARCH)
+			if (exports_page_known(page))
+				continue;
+#endif
+			if (exports_page_readable(page) && exports_search_page(page))
+				return;
 		}
 	}
 }
@@ -501,6 +563,12 @@ void *oxbox_kernel_export(unsigned long ordinal)
 
 	if (address)
 		return (void *)address;
+#if defined(OXBOX_TEST_NO_EXPORTS)
+	/* (lab: as the Stellar console's kernel, no table: every fallback taken, but for D: set from the XBE's path, which a
+	dashboard sets and xemu's test disks, booting it as the dashboard, don't) */
+	if (ordinal != 326 && ordinal != 69)
+		return NULL;
+#endif
 	if (!oxbox_exports_how)
 		exports_find();
 	if (!exports_table || ordinal < 1 || ordinal - 1 >= exports_count || !exports_table[ordinal - 1])

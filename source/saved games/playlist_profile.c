@@ -665,7 +665,7 @@ static void playlist_profile_create_default_profiles_on_disk(
 	{
 		error(
 			_error_silent,
-			"failed to load localized default variant names string list tag; no default game variants enumerated");
+			"no default variant names tag: no default variants");
 	}
 
 	return;

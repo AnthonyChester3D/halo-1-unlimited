@@ -53,6 +53,88 @@ static_assert(sizeof(sys_sem_t) == sizeof(sys_sem_internal_t), "Size mismatch be
 
 static int ext_sys_arch_sem_try(sys_sem_t *s);
 
+/* oxbox: semaphores when the kernel's KeInitializeSemaphore and KeReleaseSemaphore (112, 132) weren't found (not among
+the retail XBE's imports; a Stellar console's kernel gave no export table to find them in, and v1.301 crashed starting
+lwIP): the count in Limit, the header a synchronization event, set (KeSetEvent 145) and waited for
+(KeWaitForSingleObject 159) as the imports have them. The kernel's own when found */
+static int semaphores_own(void)
+{
+    static signed char own = -1;
+
+    if (own < 0) {
+        own = !oxbox_kernel_export(112) || !oxbox_kernel_export(132);
+    }
+    return own;
+}
+
+VOID oxbox_semaphore_init(PRKSEMAPHORE semaphore, LONG count, LONG limit)
+{
+    if (!semaphores_own()) {
+        OXBOX_KERNEL(VOID (NTAPI *)(PRKSEMAPHORE, LONG, LONG), 112)(semaphore, count, limit);
+        return;
+    }
+    /* (as KeInitializeEvent makes a synchronization event, not signalled) */
+    semaphore->Header.Type = 1;
+    semaphore->Header.Absolute = 0;
+    semaphore->Header.Size = sizeof(DISPATCHER_HEADER) / sizeof(LONG);
+    semaphore->Header.Inserted = 0;
+    semaphore->Header.SignalState = 0;
+    semaphore->Header.WaitListHead.Flink = semaphore->Header.WaitListHead.Blink = &semaphore->Header.WaitListHead;
+    semaphore->Limit = count;
+}
+
+LONG oxbox_semaphore_release(PRKSEMAPHORE semaphore, KPRIORITY increment, LONG adjustment)
+{
+    KIRQL irql;
+    LONG before;
+
+    if (!semaphores_own()) {
+        return OXBOX_KERNEL(LONG (NTAPI *)(PRKSEMAPHORE, KPRIORITY, LONG, BOOLEAN), 132)(semaphore, increment, adjustment,
+            FALSE);
+    }
+    irql = KeRaiseIrqlToDpcLevel();
+    before = semaphore->Limit;
+    semaphore->Limit += adjustment;
+    KfLowerIrql(irql);
+    KeSetEvent(semaphore, increment, FALSE);
+    return before;
+}
+
+/* (timeouts relative, as lwIP's and the driver's are; NULL waits for ever) */
+NTSTATUS oxbox_semaphore_wait(PRKSEMAPHORE semaphore, PLARGE_INTEGER timeout)
+{
+    ULONG start = KeTickCount;
+    LARGE_INTEGER left;
+
+    if (!semaphores_own()) {
+        return KeWaitForSingleObject(semaphore, Executive, KernelMode, FALSE, timeout);
+    }
+    for (;;) {
+        KIRQL irql = KeRaiseIrqlToDpcLevel();
+
+        if (semaphore->Limit > 0) {
+            LONG rest = --semaphore->Limit;
+
+            KfLowerIrql(irql);
+            /* (a release of more than one wakes one waiter: it passes the rest on) */
+            if (rest > 0) {
+                KeSetEvent(semaphore, 0, FALSE);
+            }
+            return STATUS_SUCCESS;
+        }
+        KfLowerIrql(irql);
+        if (timeout) {
+            left.QuadPart = timeout->QuadPart + (long long)(ULONG)(KeTickCount - start) * 10000;
+            if (left.QuadPart >= 0) {
+                return STATUS_TIMEOUT;
+            }
+        }
+        if (KeWaitForSingleObject(semaphore, Executive, KernelMode, FALSE, timeout ? &left : NULL) == STATUS_TIMEOUT) {
+            return STATUS_TIMEOUT;
+        }
+    }
+}
+
 u32_t
 sys_now(void)
 {
@@ -250,7 +332,7 @@ sys_arch_sem_wait(sys_sem_t *s, u32_t timeout)
     }
 
     u32_t start_time = sys_now();
-    NTSTATUS status = KeWaitForSingleObject(&sem->sem, Executive, KernelMode, FALSE, timeout_ptr);
+    NTSTATUS status = oxbox_semaphore_wait(&sem->sem, timeout_ptr);
     if (status == STATUS_TIMEOUT) {
         return SYS_ARCH_TIMEOUT;
     }
@@ -271,7 +353,7 @@ static int ext_sys_arch_sem_try(sys_sem_t *s)
     LARGE_INTEGER timeout;
     timeout.QuadPart = 0;
 
-    NTSTATUS status = KeWaitForSingleObject(&sem->sem, Executive, KernelMode, FALSE, &timeout);
+    NTSTATUS status = oxbox_semaphore_wait(&sem->sem, &timeout);
     if (!NT_SUCCESS(status)) {
         return 0;
     }

@@ -120,13 +120,18 @@ static __inline KIRQL oxbox_current_irql(void)
 #define KeInitializeInterrupt(interrupt, routine, context, vector, irql, mode, share) \
 	OXBOX_KERNEL(VOID (NTAPI *)(PKINTERRUPT, PKSERVICE_ROUTINE, PVOID, ULONG, KIRQL, int, BOOLEAN), 109) \
 		(interrupt, routine, context, vector, irql, mode, share)
-#define KeInitializeSemaphore(semaphore, count, limit) \
-	OXBOX_KERNEL(VOID (NTAPI *)(PRKSEMAPHORE, LONG, LONG), 112)(semaphore, count, limit)
+/* (semaphores: the kernel's KeInitializeSemaphore and KeReleaseSemaphore (112, 132) aren't among the retail XBE's
+imports; without an export table to find them in (a Stellar console's kernel, 2026-12-11), sys_arch.c's own: a count
+and an event, with imports alone. Waits on these go through oxbox_semaphore_wait) */
+VOID oxbox_semaphore_init(PRKSEMAPHORE semaphore, LONG count, LONG limit);
+LONG oxbox_semaphore_release(PRKSEMAPHORE semaphore, KPRIORITY increment, LONG adjustment);
+NTSTATUS oxbox_semaphore_wait(PRKSEMAPHORE semaphore, PLARGE_INTEGER timeout);
+#define KeInitializeSemaphore(semaphore, count, limit) oxbox_semaphore_init(semaphore, count, limit)
+#define KeSetEvent(event, increment, wait) OXBOX_KERNEL(LONG (NTAPI *)(PVOID, KPRIORITY, BOOLEAN), 145)(event, increment, wait)
 #define KeInsertQueueDpc(dpc, argument1, argument2) \
 	OXBOX_KERNEL(BOOLEAN (NTAPI *)(PRKDPC, PVOID, PVOID), 119)(dpc, argument1, argument2)
 #define KeRaiseIrqlToDpcLevel() OXBOX_KERNEL(KIRQL (NTAPI *)(void), 129)()
-#define KeReleaseSemaphore(semaphore, increment, adjustment, wait) \
-	OXBOX_KERNEL(LONG (NTAPI *)(PRKSEMAPHORE, KPRIORITY, LONG, BOOLEAN), 132)(semaphore, increment, adjustment, wait)
+#define KeReleaseSemaphore(semaphore, increment, adjustment, wait) oxbox_semaphore_release(semaphore, increment, adjustment)
 #define KeTickCount (*(volatile ULONG *)oxbox_kernel_export(156))
 #define KeWaitForSingleObject(object, reason, mode, alertable, timeout) \
 	OXBOX_KERNEL(NTSTATUS (NTAPI *)(PVOID, int, KPROCESSOR_MODE, BOOLEAN, PLARGE_INTEGER), 159) \
