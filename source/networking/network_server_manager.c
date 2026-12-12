@@ -4338,22 +4338,13 @@ same machine; FALSE with no player. Such a game may start as a host alone
 does: a system link or internet game's host, alone or with split screen
 players. Machines are not counted, only players' machines: a machine that
 has joined without a player does not stop the host's countdown
-(server_ok_to_countdown) */
+(server_ok_to_countdown). Bots aren't counted (oxbox: a bot of a machine of
+its own is the host's). v1.306: the Xbox's counted one person, so two
+players of one console hosting system link had no countdown and no start
+until another console joined (Llama) */
 static boolean server_players_on_one_machine(
 	struct network_game_server *server)
 {
-#if defined(HALO_XBOX_TARGET)
-	/* oxbox: one person, however many bots (port/linux/game/bots.c) */
-	long index;
-	long people = 0;
-
-	for (index = 0; index < MAXIMUM_NETWORK_PLAYER_COUNT; index++)
-	{
-		if (network_player_is_valid(&server->game.players[index]) && !network_player_is_bot(&server->game.players[index]))
-			people++;
-	}
-	return people == 1;
-#else
 	short first_machine_index = NONE;
 	long player_index;
 
@@ -4363,7 +4354,6 @@ static boolean server_players_on_one_machine(
 	{
 		struct network_player *player = &server->game.players[player_index];
 
-		/* (oxbox: a bot of a machine of its own is the host's) */
 		if (!network_player_is_valid(player) || network_player_is_bot(player))
 			continue;
 
@@ -4374,7 +4364,6 @@ static boolean server_players_on_one_machine(
 	}
 
 	return first_machine_index != NONE;
-#endif
 }
 
 /* port: a machine joining or leaving is in the game before its player is.

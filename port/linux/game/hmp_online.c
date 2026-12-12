@@ -346,7 +346,12 @@ static struct widget_instance *item_insert(struct widget_instance *root, struct 
 	struct widget_instance *item, *c;
 	short step;
 
-	item = ui_widget_load_by_name_or_tag(NULL, model->definition_tag_index & 0xffff, list, local, NONE, NONE, NONE);
+	/* (as the model's player: any controller's, as a screen opened from the main menu has it, not this local
+	player's slot. v1.306: made the first player's, ONLINE PLAY's and HOST CO-OP GAME's screens were too, so a second
+	player's A on their profile screen went nowhere: Llama couldn't join an online game with two players) */
+	(void)local;
+	item = ui_widget_load_by_name_or_tag(NULL, model->definition_tag_index & 0xffff, list, model->local_player_index,
+		NONE, NONE, NONE);
 	if (!item)
 		return NULL;
 	/* (made as the list's child; moved to just after after) */

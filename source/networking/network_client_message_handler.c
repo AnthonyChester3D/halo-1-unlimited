@@ -1185,7 +1185,20 @@ static boolean crossplay_settings_to_xbox(struct network_game *game)
 			machine_count, player_count, HALO_PORT_MAXIMUM_NETWORK_PLAYERS);
 		return FALSE;
 	}
-	/* (each machine and player names its machine by the slot it is in, 0-127: an empty one none, -1) */
+	/* (each machine and player names its machine by the slot it is in, 0-127: an empty one none, -1. An Xbox host of
+	v1.305 or older (release 11's included) leaves the PC slots past its 32 machines zeroed: an empty slot, though its
+	index reads 0) */
+	for (index = 1; index < PC_NETWORK_MAXIMUM; index++)
+	{
+		byte *slot = crossplay_settings_staging + HALO_PORT_NETWORK_GAME_MACHINES_OFFSET +
+			index * HALO_PORT_NETWORK_MACHINE_SIZE;
+		long at;
+
+		for (at = 0; at < HALO_PORT_NETWORK_MACHINE_SIZE && !slot[at]; at++)
+			;
+		if (at == HALO_PORT_NETWORK_MACHINE_SIZE)
+			((struct network_machine *)slot)->machine_index = NONE;
+	}
 	for (index = 0; index < PC_NETWORK_MAXIMUM; index++)
 	{
 		if (pc_machines[index].machine_index >= 0 && pc_machines[index].machine_index != index)
