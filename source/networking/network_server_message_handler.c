@@ -2556,7 +2556,7 @@ static boolean network_game_server_handle_message_client_add_player_request_preg
 	else
 	{
 		network_event(
-			"failed to handle a message_client_add_player_request_pregame because the server is not in pregame");
+			"add player request (pregame): server not in pregame");
 	}
 
 	return TRUE;
@@ -2742,7 +2742,7 @@ static boolean network_game_server_handle_message_client_player_settings_request
 	else
 	{
 		network_event(
-			"failed to handle a message_client_player_settings_request because the server is not in pregame");
+			"player settings request: server not in pregame");
 	}
 
 	return TRUE;
@@ -3041,7 +3041,7 @@ static boolean network_game_server_handle_message_client_remove_player_request_i
 	else
 	{
 		network_event(
-			"failed to handle a message_client_remove_player_request_ingame because the server is not in game");
+			"remove player request (in game): server not in game");
 	}
 
 	return result;

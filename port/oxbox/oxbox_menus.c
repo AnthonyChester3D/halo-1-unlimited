@@ -1227,6 +1227,7 @@ static void options_start_installer(void)
 		{ "\\Device\\Harddisk0\\Partition2\\", "C:\\" }, { "\\Device\\Harddisk0\\Partition6\\", "F:\\" },
 		{ "\\Device\\Harddisk0\\Partition7\\", "G:\\" } };
 	void oxbox_launch_title(char const *launch);
+	void display_error_text_deferred(wchar_t const *text, short local_player_index);   /* (interface/ui_widget.c) */
 	char path[260], check[264], *slash;
 #if defined(OXBOX_LAB_LAUNCH)
 	/* (lab builds only: updater\\launch_lab.txt, which no installer writes, names another XBE to start: the retail
@@ -1280,6 +1281,10 @@ static void options_start_installer(void)
 			fclose(file);
 		platform_log("options: no installer to start (%s): start Halo 1 Unlimited from the installer once",
 			length ? path : "no updater\\installer.txt");
+		/* (v1.303: said on screen too; A on it did nothing a player could see. Installer 86 writes installer.txt whenever
+		it runs, not only at its Play) */
+		display_error_text_deferred(L"No installer found.\r\nRun the Halo 1\r\nUnlimited installer\r\nonce, then try again.",
+			NONE);
 		return;
 	}
 	fclose(file);
@@ -1287,6 +1292,7 @@ static void options_start_installer(void)
 	platform_log("options: starting the installer, %s", check);
 	oxbox_launch_title(path);
 	platform_log("options: the installer didn't start");
+	display_error_text_deferred(L"The installer didn't\r\nstart.", NONE);
 }
 
 /* OPTIONS > SEND LOGS's A: the installer as INSTALLER starts it, with "H1U send logs" in the launch data page
