@@ -2633,7 +2633,13 @@ static boolean netgame_unjoin_player(
 					}
 				}
 
-				if (machine_player_count > 0)
+				/* port (v1.306): a controller with no player in the game, while others of this machine are in it,
+				leaves nothing: its B (a second tap after its player left, a bouncy button) had found this
+				machine's last other player and closed the lobby on them (Llama's split screen lobbies; the PC menus'
+				lobby_leave already asks first) */
+				if (machine_player_count > 0 && !player)
+					result = FALSE;
+				else if (machine_player_count > 0)
 				{
 					if (player)
 					{

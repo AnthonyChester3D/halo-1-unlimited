@@ -3858,21 +3858,31 @@ boolean server_has_enough_machines(
 	return has_enough_machines;
 }
 
-/* port: a game's one player, with no one else in it yet, may start it:
-a system link or internet game's host, or split screen's first player */
+/* port: a game whose people are all on one machine, with no one else in it
+yet, may start it: a system link or internet game's host, alone or with split
+screen players, or split screen's players. oxbox: however many bots (their
+controller indices, 16 up, aren't a person's: port/linux/game/bots.c). v1.306:
+it was one person, so two players of one console hosting system link had no
+countdown and no start (A asks for a faster one) until another console joined
+(Llama) */
 static boolean server_alone(
 	struct network_game_server *server)
 {
-	/* oxbox: one person, however many bots (port/linux/game/bots.c) */
 	long index;
-	long people = 0;
+	short machine = NONE;
 
 	for (index = 0; index < MAXIMUM_NETWORK_PLAYER_COUNT; index++)
 	{
-		if (network_player_is_valid(&server->game.players[index]))
-			people++;
+		struct network_player *player = &server->game.players[index];
+
+		if (!network_player_is_valid(player))
+			continue;
+		if (machine == NONE)
+			machine = (short)player->machine_index;
+		else if ((short)player->machine_index != machine)
+			return FALSE;
 	}
-	return people == 1;
+	return machine != NONE;
 }
 
 /* port: a machine joining or leaving is in the game before its player is.

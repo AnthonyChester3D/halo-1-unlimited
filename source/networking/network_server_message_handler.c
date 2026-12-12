@@ -826,12 +826,16 @@ static void const *crossplay_settings_to_send(void const *game, long *game_size)
 	csmemcpy(pc + PC_GAME_PLAYERS_OFFSET, record + HALO_PORT_NETWORK_GAME_PLAYERS_OFFSET,
 		HALO_PORT_MAXIMUM_NETWORK_PLAYERS * HALO_PORT_NETWORK_PLAYER_SIZE);
 	/* (the PC slots past the Xbox's: no player, as network_game_invalidate_player leaves one: its machine, controller,
-	team and list indices NONE. A zeroed slot would be machine 0's controller 0, again, which a PC refuses) */
+	team and list indices NONE. A zeroed slot would be machine 0's controller 0, again, which a PC refuses. And no
+	machine, its index NONE (v1.306): a zeroed one named itself machine 0, which an Xbox of v1.299 on (crossplay
+	machine numbers: network_client_message_handler.c) refused, so the host's own lobby closed as it opened) */
 	{
 		long index;
 
 		for (index = HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index < PC_NETWORK_MAXIMUM; index++)
 			csmemset(pc + PC_GAME_PLAYERS_OFFSET + index * HALO_PORT_NETWORK_PLAYER_SIZE + 0x1C, 0xFF, 4);
+		for (index = HALO_PORT_MAXIMUM_NETWORK_MACHINES; index < PC_NETWORK_MAXIMUM; index++)
+			pc[HALO_PORT_NETWORK_GAME_MACHINES_OFFSET + index * HALO_PORT_NETWORK_MACHINE_SIZE + 0x40] = 0xFF;
 	}
 	csmemcpy(pc + PC_GAME_PLAYERS_END, record + HALO_PORT_NETWORK_GAME_PLAYERS_END, 0xA);
 	csmemcpy(pc + PC_GAME_VARIANT_OPTIONS_OFFSET, record + HALO_PORT_NETWORK_GAME_VARIANT_OPTIONS_OFFSET,
