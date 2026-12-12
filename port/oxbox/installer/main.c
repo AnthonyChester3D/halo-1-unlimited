@@ -59,7 +59,7 @@ into the next program's memory) */
 #define TITLE "Halo 1 Unlimited installer"
 /* the installer's version: a package carrying a higher one can update it (tools/mkpackage.py reads it from the mark) */
 #ifndef INSTALLER_VERSION
-#define INSTALLER_VERSION 87
+#define INSTALLER_VERSION 88
 #endif
 __attribute__((used)) static struct
 {
@@ -5959,6 +5959,194 @@ static void own_folder_on(char drive, char const *source, char *out, int size)
 	}
 }
 
+/* ---- installer 88: installed in place ----
+
+The installer's own folder (the zip's "Halo 1 Unlimited" folder, copied where the player keeps games) becomes the game:
+one folder, one dashboard entry, the installer inside it (updater\, a whole installer: OPTIONS > INSTALLER). Testers
+were lost between an Applications folder and the Games folder the install made (Llama, 2026-12-11). The running XBE
+can't replace itself, so it hands over: its copy, package and settings into <folder>\updater, a note there
+(install_here.txt: the Halo, the campaign), then that copy is started (in_place_main), which builds into the folder
+above it. The folder's default.xbe stays this installer till the game's takes its place (a power cut leaves it
+startable); a build that fails takes away only what it made (in_place_clear). */
+
+#define HERE_NOTE "install_here.txt"
+static char here_folder[200];   /* (this installer's folder when Halo 1 Unlimited can be built in it; "" when not) */
+static int in_place;            /* (own_install: building in that folder, from its updater copy) */
+
+/* E:'s, F:'s or G:'s path as a device's ("E:\Halo 1 Unlimited" -> "\Device\Harddisk0\Partition1\Halo 1 Unlimited") */
+static int device_of(char const *path, char *device, int size)
+{
+	int i;
+	for (i = 0; i < 3; i++)
+	{
+		if ((path[0] == partitions[i][0] || path[0] == partitions[i][0] + 32) && path[1] == ':')
+		{
+			text_print(device, size, "\\Device\\Harddisk0\\%s%s", partitions[i] + 3, path + 2);
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/* here_folder: this installer's folder, on E:, F: or G: (not a drive's root, not a disc, not an install's updater
+folder), when it isn't a Halo's (no maps\ui.map, no default_retail.xbe; an in-place build cut short is) */
+static void here_look(void)
+{
+	char own[260], path[220], probe[260], *slash;
+	here_folder[0] = 0;
+	own_image(own, sizeof(own));
+	if (!from_device(own, path, sizeof(path)) || (slash = strrchr(path, '\\')) == NULL)
+		return;
+	*slash = 0;
+	if (!strchr("EFGefg", path[0]) || path[1] != ':' || strlen(path) < 4 ||
+		!_stricmp(strrchr(path, '\\') + 1, UPDATER_FOLDER))
+		return;
+	text_print(probe, sizeof(probe), "%s\\" BUILDING_MARK, path);
+	if (!exists(probe))
+	{
+		text_print(probe, sizeof(probe), "%s\\default_retail.xbe", path);
+		if (exists(probe))
+			return;
+		text_print(probe, sizeof(probe), "%s\\maps\\ui.map", path);
+		if (exists(probe))
+			return;
+	}
+	text_print(here_folder, sizeof(here_folder), "%s", path);
+}
+
+/* what an in-place build made, taken away (the installer's own files and updater\ stay) */
+static void in_place_clear(char const *folder)
+{
+	static char const *const made[] = {"default_retail.xbe", "default.xbe.new", "opence_release.txt",
+		"opence_showcase.txt", "opence_bots.txt", BUILDING_MARK};
+	static char const *const trees[] = {"maps", "bink"};
+	char path[260];
+	int k;
+	for (k = 0; k < 2; k++)
+	{
+		text_print(path, sizeof(path), "%s\\%s", folder, trees[k]);
+		delete_tree(path, 0);
+		RemoveDirectoryA(path);
+	}
+	for (k = 0; k < (int)(sizeof(made) / sizeof(made[0])); k++)
+	{
+		text_print(path, sizeof(path), "%s\\%s", folder, made[k]);
+		DeleteFileA(path);
+	}
+}
+
+/* after an in-place build: the installer's files the folder needn't keep (its copy and package are in updater\; the
+log, README and notices stay) */
+static void in_place_tidy(char const *folder)
+{
+	static char const *const gone[] = {"opence.oxpk", "opence_old.oxpk", "opence_download.oxpk", "installer_old.xbe",
+		"scan_cache.bin", "installer_last.txt", "installer_settings.txt", "update_continue.txt"};
+	char path[260], copy[260];
+	int k;
+	for (k = 0; k < (int)(sizeof(gone) / sizeof(gone[0])); k++)
+	{
+		text_print(path, sizeof(path), "%s\\%s", folder, gone[k]);
+		DeleteFileA(path);
+	}
+	/* (the installer install() set aside as default_old.xbe: the same as updater\default.xbe) */
+	text_print(path, sizeof(path), "%s\\default_old.xbe", folder);
+	text_print(copy, sizeof(copy), "%s\\" UPDATER_FOLDER "\\default.xbe", folder);
+	if (exists(path) && size_of(path) == size_of(copy))
+		DeleteFileA(path);
+	log_file("in place: the installer's leftovers tidied (it's in updater\\)");
+}
+
+/* the hand-over: this installer's copy, package and settings into here_folder\updater, the note, then that copy
+started. Returns only when it couldn't be */
+static int in_place_handoff(struct halo *source, int campaign)
+{
+	static char const *const settings[] = {"developer.ini", "update_url.txt", "installer_settings.txt"};
+	char updater[240], from[260], to[300], device[300], note[400], own[260];
+	int k;
+	text_print(updater, sizeof(updater), "%s\\" UPDATER_FOLDER, here_folder);
+	CreateDirectoryA(updater, NULL);
+	own_image(own, sizeof(own));
+	text_print(to, sizeof(to), "%s\\default.xbe", updater);
+	if (!from_device(own, from, sizeof(from)) || copy_file(from, to))
+		goto failed;
+	text_print(to, sizeof(to), "%s\\opence.oxpk", updater);
+	if (copy_file(PACKAGE_PATH, to))
+		goto failed;
+	for (k = 0; k < (int)(sizeof(settings) / sizeof(settings[0])); k++)
+	{
+		if (!exists(own_path(settings[k])))
+			continue;
+		text_print(to, sizeof(to), "%s\\%s", updater, settings[k]);
+		copy_file(own_path(settings[k]), to);
+	}
+	text_print(note, sizeof(note), "source %s\r\ncampaign %d\r\n", source->path, campaign);
+	text_print(to, sizeof(to), "%s\\" HERE_NOTE, updater);
+	if (write_checked(to, (unsigned char const *)note, (unsigned long)strlen(note)))
+		goto failed;
+	flush_drive(here_folder);
+	text_print(to, sizeof(to), "%s\\default.xbe", updater);
+	if (!device_of(to, device, sizeof(device)))
+		goto failed;
+	text_print(note, sizeof(note), "in place: building in %s from %s (campaign %d): handing over to %s", here_folder,
+		source->path, campaign, device);
+	log_file(note);
+	launch(device);                    /* (returns only when it couldn't start it) */
+	return 1;
+failed:
+	text_print(note, sizeof(note), "Couldn't write in %s. Is the drive full?", updater);
+	page("Install Halo 1 Unlimited", note);
+	return 1;
+}
+
+static int install_and_done(struct halo *source, char const *folder, int campaign);
+static int buildable(struct halo *h);
+
+/* the updater copy started by the hand-over: the build, into the folder above it */
+static void in_place_main(void)
+{
+	char own[260], folder[220], source[200] = "", text[400], *slash, *at;
+	unsigned long size;
+	unsigned char *note = read_whole(own_path(HERE_NOTE), &size);
+	int campaign = 1, i;
+	struct halo *h = NULL;
+	DeleteFileA(own_path(HERE_NOTE));    /* (once: a build cut short is started again from the folder's installer) */
+	flush_drive(own_path(HERE_NOTE));
+	if (note)
+	{
+		note = realloc(note, size + 1);
+		note[size] = 0;
+		if ((at = strstr((char *)note, "source ")) != NULL)
+		{
+			text_print(source, sizeof(source), "%s", at + 7);
+			source[strcspn(source, "\r\n")] = 0;
+		}
+		if ((at = strstr((char *)note, "campaign ")) != NULL)
+			campaign = atoi(at + 9) != 0;
+		free(note);
+	}
+	own_image(own, sizeof(own));
+	if (!source[0] || !from_device(own, folder, sizeof(folder)))
+		return;
+	for (i = 0; i < 2 && (slash = strrchr(folder, '\\')) != NULL; i++)
+		*slash = 0;                      /* ("...\Halo 1 Unlimited\updater\default.xbe" -> "...\Halo 1 Unlimited") */
+	text_print(text, sizeof(text), "in place: building in %s from %s (campaign %d)", folder, source, campaign);
+	log_file(text);
+	add_halo(source);
+	for (i = 0; i < halo_count; i++)
+		if (!_stricmp(halos[i].path, source))
+			h = &halos[i];
+	if (!h || !buildable(h))
+	{
+		text_print(text, sizeof(text), "The Halo to build from (%s) can't be read now. Start Halo 1 Unlimited's folder "
+			"again to try again.", source);
+		page("Install Halo 1 Unlimited", text);
+		return;
+	}
+	in_place = 1;
+	install_and_done(h, folder, campaign);
+	in_place = 0;
+}
+
 /* the build: 0 when Halo 1 Unlimited is in folder */
 static int own_install(struct halo *source, char const *folder, int campaign)
 {
@@ -5969,7 +6157,12 @@ static int own_install(struct halo *source, char const *folder, int campaign)
 	/* (an unfinished one: emptied) */
 	text_print(path, sizeof(path), "%s\\" BUILDING_MARK, folder);
 	if (GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES)
-		delete_tree(folder, 0);
+	{
+		if (in_place)
+			in_place_clear(folder);      /* (installer 88: only what an earlier build made; never the installer's own) */
+		else
+			delete_tree(folder, 0);
+	}
 	/* (the folders above it too, when they aren't there: own_folder_on's G:\HaloCE for a Halo in F:\HaloCE\...) */
 	for (i = 3; folder[i]; i++)
 	{
@@ -5989,7 +6182,9 @@ static int own_install(struct halo *source, char const *folder, int campaign)
 	}
 	step("Copying Halo's game and menus...");
 	text_print(path, sizeof(path), "%s\\default.xbe", source->path);
-	text_print(to, sizeof(to), "%s\\default.xbe", folder);
+	/* (in place: the folder's default.xbe stays the installer, which a power cut leaves startable, till the game's
+	takes its place: install() makes it from default_retail.xbe and keeps the installer's as default_old.xbe) */
+	text_print(to, sizeof(to), in_place ? "%s\\default_retail.xbe" : "%s\\default.xbe", folder);
 	failed = copy_file(path, to);
 	text_print(path, sizeof(path), "%s\\maps\\ui.map", source->path);
 	text_print(to, sizeof(to), "%s\\maps\\ui.map", folder);
@@ -6032,10 +6227,19 @@ static int own_install(struct halo *source, char const *folder, int campaign)
 	}
 	text_print(path, sizeof(path), "%s\\" BUILDING_MARK, folder);
 	DeleteFileA(path);
+	if (in_place)
+		in_place_tidy(folder);
 	flush_drive(folder);
 	last_install_write(folder);
 	return 0;
 stop:
+	if (in_place)
+	{
+		/* (what was built goes; the installer, and its copy in updater\, stay) */
+		in_place_clear(folder);
+		flush_drive(folder);
+		return 1;
+	}
 	/* (what was built goes: the room's given back, and their Halo is as it was) */
 	delete_tree(folder, 0);
 	RemoveDirectoryA(folder);
@@ -6115,8 +6319,11 @@ static int player_install_flow(void)
 	struct menu_item items[MENU_MOST];
 	struct halo *choice[MENU_MOST];
 	char line[160], folder[200], source_path[160];
-	int n = 0, i, k, failed, campaign = 1, d, drive = -1, stage = 0;
+	int n = 0, i, k, campaign = 1, d, drive = -1, stage = 0;
 	static char const drives[3] = {'F', 'G', 'E'};   /* (E: last: it's the console's smallest) */
+	/* (installer 88: HERE, this installer's own folder, built in place: the first choice when it can be) */
+	enum { HERE = 3 };
+#define DRIVE_LETTER(d) ((d) == HERE ? here_folder[0] : drives[d])
 	for (i = 0; i < halo_count && n < MENU_MOST; i++)
 	{
 		if (!ready(&halos[i]) || halos[i].state != RETAIL || halos[i].unfinished)
@@ -6125,8 +6332,7 @@ static int player_install_flow(void)
 		items[n].disabled = !buildable(&halos[i]);
 		items[n].about = items[n].disabled ? "Some of this Halo's maps are missing or changed: Halo 1 Unlimited needs all "
 			"of Halo's maps to build from. Copy Halo from its disc again." :
-			"Halo 1 Unlimited is built from this Halo, into a folder of its own. This Halo isn't changed: it plays as it "
-			"always has.";
+			"Halo 1 Unlimited is built from this Halo. This Halo isn't changed: it plays as it always has.";
 		choice[n++] = &halos[i];
 	}
 	if (!n)
@@ -6164,8 +6370,8 @@ static int player_install_flow(void)
 		unsigned long long with, without;
 		char intro[240], drive_line[80], campaign_line[80];
 		char const *lines[3];
-		struct menu_item go[3];
-		int r, count = 0, map[3];
+		struct menu_item go[4];
+		int r, count = 0, map[4];
 		if (stage == 0)
 		{
 			r = menu("Choose your Halo", "Halo 1 Unlimited is built from a copy of Halo on your hard drive.", items, n, k);
@@ -6185,25 +6391,44 @@ static int player_install_flow(void)
 		text_print(intro, sizeof(intro), "Halo 1 Unlimited will be built from %s.", line);
 		if (drive < 0)
 		{
-			/* (the one picked first: the first with room for it all, F: and G: before E:) */
+			/* (the one picked first: here, when it can be; else the first with room for it all, F: and G: before E:) */
+			here_look();
+			if (here_folder[0] && drive_free(here_folder[0]) >= without)
+				drive = HERE;
 			for (d = 0; d < 3 && drive < 0; d++)
 				if (drive_free(drives[d]) >= with)
 					drive = d;
 			for (d = 0; d < 3 && drive < 0; d++)
 				if (drive_free(drives[d]) >= without)
 					drive = d;
-			campaign = drive >= 0 && drive_free(drives[drive]) >= with;
+			campaign = drive >= 0 && drive_free(DRIVE_LETTER(drive)) >= with;
 		}
-		if (drive >= 0)
+		if (drive == HERE)
+			text_print(drive_line, sizeof(drive_line), "Install to: here (%s free)", space_text(drive_free(here_folder[0])));
+		else if (drive >= 0)
 			text_print(drive_line, sizeof(drive_line), "Install to: %c: (%s free)", drives[drive],
 				space_text(drive_free(drives[drive])));
 		text_print(campaign_line, sizeof(campaign_line), campaign ? "Campaign: Included (+%s)" :
 			"Campaign: Not included (saves %s)", space_text(with - without));
 		if (stage == 1)
 		{
-			/* the drive: E:, F: and G: as they're there */
+			/* the drive: here first (installer 88), then E:, F: and G: as they're there */
 			static char const order[3] = {'E', 'F', 'G'};
 			int chosen = 0, dd;
+			if (here_folder[0])
+			{
+				static char here_about[300];
+				text_print(go[count].text, sizeof(go[count].text), "Here, in this folder (%s free)",
+					space_text(drive_free(here_folder[0])));
+				go[count].disabled = drive_free(here_folder[0]) < without;
+				text_print(here_about, sizeof(here_about), go[count].disabled ? "There isn't room for Halo 1 Unlimited on "
+					"this drive." : "Halo 1 Unlimited is built into this folder (%s): from then on, starting it starts the "
+					"game, and its installer is in Options.", here_folder);
+				go[count].about = here_about;
+				if (drive == HERE)
+					chosen = count;
+				map[count++] = HERE;
+			}
 			for (dd = 0; dd < 3; dd++)
 			{
 				int at;
@@ -6237,7 +6462,7 @@ static int player_install_flow(void)
 				continue;
 			}
 			drive = map[r];
-			if (drive_free(drives[drive]) < with)
+			if (drive_free(DRIVE_LETTER(drive)) < with)
 				campaign = 0;
 			stage = 2;
 			continue;
@@ -6245,7 +6470,7 @@ static int player_install_flow(void)
 		if (stage == 2)
 		{
 			char question[80];
-			int room = drive_free(drives[drive]) >= with;
+			int room = drive_free(DRIVE_LETTER(drive)) >= with;
 			text_print(question, sizeof(question), "Campaign: Included? (+%s)", space_text(with - without));
 			text_print(go[0].text, sizeof(go[0].text), "Yes");
 			go[0].about = room ? "Halo's campaign is installed too." :
@@ -6272,12 +6497,16 @@ static int player_install_flow(void)
 		{
 			static char summary[300];
 			unsigned long long need = campaign ? with : without;
-			own_folder_on(drives[drive], choice[k]->path, folder, sizeof(folder));
+			if (drive == HERE)
+				text_print(folder, sizeof(folder), "%s", here_folder);
+			else
+				own_folder_on(drives[drive], choice[k]->path, folder, sizeof(folder));
 			text_print(go[0].text, sizeof(go[0].text), "Start install (about 6 minutes, needs %s)", space_text(need));
-			text_print(summary, sizeof(summary), "Installs Halo 1 Unlimited to %s. It will use %s.", folder,
+			text_print(summary, sizeof(summary), drive == HERE ? "Builds Halo 1 Unlimited here, in %s: this folder "
+				"becomes the game. It will use %s." : "Installs Halo 1 Unlimited to %s. It will use %s.", folder,
 				space_text(need));
 			go[0].about = summary;
-			go[0].disabled = drive_free(drives[drive]) < need;
+			go[0].disabled = drive_free(DRIVE_LETTER(drive)) < need;
 			lines[0] = drive_line;
 			lines[1] = campaign_line;
 			r = menu_steps("Install Halo 1 Unlimited", intro, lines, 2, 2, go, 1, 0);
@@ -6291,9 +6520,22 @@ static int player_install_flow(void)
 			break;
 		}
 	}
+	if (drive == HERE)
+		return in_place_handoff(choice[k], campaign);   /* (returns only when the hand-over couldn't happen) */
+#undef DRIVE_LETTER
 	own_folder_on(drives[drive], choice[k]->path, folder, sizeof(folder));
+	return install_and_done(choice[k], folder, campaign);
+}
+
+/* the build, then the done screen (Play now, Remove your original Halo, map packs); the build in place (installer
+88) too */
+static int install_and_done(struct halo *source, char const *folder, int campaign)
+{
+	char source_path[160];
+	int failed, i, k;
+	text_print(source_path, sizeof(source_path), "%s", source->path);
 	task_begin("Installing Halo 1 Unlimited", "Building Halo 1 Unlimited from your Halo...");
-	failed = own_install(choice[k], folder, campaign);
+	failed = own_install(source, folder, campaign);
 	task_end();
 	halo_changed(folder, 1);
 	if (failed)
@@ -7495,20 +7737,6 @@ static int disc_started(void)
 	return !_strnicmp(image, "\\Device\\CdRom", 13);
 }
 
-/* E:'s, F:'s or G:'s path as a device's ("E:\Halo 1 Unlimited" -> "\Device\Harddisk0\Partition1\Halo 1 Unlimited") */
-static int device_of(char const *path, char *device, int size)
-{
-	int i;
-	for (i = 0; i < 3; i++)
-	{
-		if ((path[0] == partitions[i][0] || path[0] == partitions[i][0] + 32) && path[1] == ':')
-		{
-			text_print(device, size, "\\Device\\Harddisk0\\%s%s", partitions[i] + 3, path + 2);
-			return 1;
-		}
-	}
-	return 0;
-}
 
 /* the install's updater folder made the installer's own: this disc's XBE and package copied there, then mounted as
 its folder (own_drive_mount); 0 when it is */
@@ -7530,7 +7758,7 @@ static int disc_home(char const *folder)
 	if (exists(own_path("developer.ini")))
 	{
 		/* (a test disc's: its unsigned package stays usable from the updater folder) */
-		text_print(to, sizeof(to), "%s\developer.ini", updater);
+		text_print(to, sizeof(to), "%s\\developer.ini", updater);
 		copy_file(own_path("developer.ini"), to);
 	}
 	own_drive_mount(device);
@@ -7754,6 +7982,16 @@ int main(void)
 	notices_write();
 	package_read();
 	game_logs = game_asked_for_logs();
+	if (exists(own_path(HERE_NOTE)))
+	{
+		/* (installer 88: an install in place handed over to this copy: built now, into the folder above it) */
+		in_place_main();
+		last_install_read();
+		scan_cache_load(SCAN_CACHE_PATH);
+		find_install();
+		player_main();
+		return 0;
+	}
 	if (disc_started())
 	{
 		/* (installer 87: from a disc, no questions; back here only when the game wasn't started) */
