@@ -5347,7 +5347,7 @@ static boolean network_game_server_handle_client_machines(
 					short machine_index = client_machine->machine_index;
 
 					network_event(
-						"network_game_server_handle_client_message() failed in network_game_server_handle_client_machines()");
+						"server: client message failed (client machines)");
 					if (client_machine->machine_index != NONE &&
 						!network_game_server_drop_client_machine(server, client_machine))
 					{

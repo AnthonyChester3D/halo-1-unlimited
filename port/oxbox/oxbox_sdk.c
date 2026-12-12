@@ -1311,11 +1311,11 @@ char const *oxbox_launch_data;   /* (v1.226: a request for the title started, in
 title ("\\Device\\...\\Halo\\updater;default.xbe" in the launch data page, then a quick reboot). XLaunchNewImage
 ("D:\\updater\\default.xbe") gave it this game's D:, the Halo folder, so it worked on the game's files as its own. Returns
 only when it couldn't. launch (v1.181, OPTIONS > INSTALLER: oxbox_menus.c): another XBE started that way instead,
-"\\Device\\...\\folder;name.xbe" */
+"\\Device\\...\\folder;name.xbe". The game's own path: oxbox_entry.c's, the kernel's XeImageFileName or, when a
+kernel doesn't give it (v1.303: a Stellar console's), D:'s folder: a launch named in full doesn't need it */
 void oxbox_launch_title(char const *launch)
 {
-	typedef struct { unsigned short Length, MaximumLength; char *Buffer; } oxbox_ansi_string;
-	oxbox_ansi_string *image = (oxbox_ansi_string *)oxbox_kernel_export(326);       /* XeImageFileName */
+	extern char oxbox_image_path[];
 	unsigned char **launch_page = (unsigned char **)oxbox_kernel_export(164);       /* LaunchDataPage */
 	void *(WINAPI *allocate)(unsigned long) = (void *(WINAPI *)(unsigned long))oxbox_kernel_export(165);
 	void (WINAPI *persist)(void *, unsigned long, int) = (void (WINAPI *)(void *, unsigned long, int))oxbox_kernel_export(178);
@@ -1324,19 +1324,18 @@ void oxbox_launch_title(char const *launch)
 	const unsigned char *certificate = *(const unsigned char *const *)(header + 0x118);
 	char folder[300], *slash, *semicolon;
 	unsigned char *page;
-	int length;
 
-	if (!image || !image->Buffer || !launch_page || !allocate || !persist || !reboot)
+	if (!launch_page || !allocate || !persist || !reboot)
 		return;
-	length = image->Length < sizeof(folder) - 1 ? image->Length : sizeof(folder) - 1;
-	memcpy(folder, image->Buffer, length);
-	folder[length] = 0;
+	strcpy(folder, oxbox_image_path);
 	/* (a title a dashboard started: "...\\Halo;default.xbe") */
 	if ((semicolon = strchr(folder, ';')) != NULL)
 		*semicolon = '\\';
-	if (strncmp(folder, "\\Device\\", 8) || (slash = strrchr(folder, '\\')) == NULL)
+	slash = strrchr(folder, '\\');
+	if (!launch && (strncmp(folder, "\\Device\\", 8) || !slash))
 		return;
-	*slash = 0;
+	if (slash)
+		*slash = 0;
 	if (!*launch_page && !(*launch_page = (unsigned char *)allocate(0x1000)))
 		return;
 	page = *launch_page;

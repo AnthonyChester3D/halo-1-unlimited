@@ -1459,7 +1459,7 @@ boolean network_server_close_client_connection(
 			{
 				error(
 					_error_silent,
-					"failed to remove a client endpoint from the server's endpoint set (maybe it was already removed)");
+					"client endpoint not removed (already gone?)");
 			}
 
 			network_connection_delete(server->client_list[client_index]);

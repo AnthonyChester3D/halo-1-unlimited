@@ -629,7 +629,7 @@ void player_profile_save_level_won(
 	{
 		error(
 			_error_silent,
-			"failed to save player's current level as being completed because the player profile was not found");
+			"level completed not saved: no player profile");
 	}
 
 	return;

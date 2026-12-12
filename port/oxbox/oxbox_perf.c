@@ -4792,47 +4792,23 @@ static void sweep_initialize(
 }
 
 /* the watchdog's restart: this XBE again, from its own folder, as a dashboard starts a title (oxbox_sdk.c's
-oxbox_launch_updater: the launch data page, then a quick reboot). Returns only when it couldn't */
+oxbox_launch_title: the launch data page, then a quick reboot; the log written out and the network card and USB
+stopped first). Its path: oxbox_entry.c's (the kernel's, or D:'s folder when a kernel doesn't say: v1.303). Returns
+only when it couldn't */
 static void sweep_restart(
 	void)
 {
-	typedef struct { unsigned short Length, MaximumLength; char *Buffer; } ansi_string;
-	ansi_string *image = (ansi_string *)oxbox_kernel_export(326);                        /* XeImageFileName */
-	unsigned char **launch_page = (unsigned char **)oxbox_kernel_export(164);            /* LaunchDataPage */
-	void *(WINAPI *allocate)(unsigned long) = (void *(WINAPI *)(unsigned long))oxbox_kernel_export(165);
-	void (WINAPI *persist)(void *, unsigned long, int) = (void (WINAPI *)(void *, unsigned long, int))oxbox_kernel_export(178);
-	void (WINAPI *reboot)(int) = (void (WINAPI *)(int))oxbox_kernel_export(49);         /* HalReturnToFirmware */
-	unsigned char const *certificate = *(unsigned char const *const *)((unsigned char const *)0x10000 + 0x118);
-	char folder[300], *slash, *semicolon;
-	unsigned char *page;
-	int length;
+	extern char oxbox_image_path[];
+	void oxbox_launch_title(char const *launch);
+	char path[300], *slash;
 
-	if (!image || !image->Buffer || !launch_page || !allocate || !persist || !reboot)
+	strcpy(path, oxbox_image_path);
+	if (!strchr(path, ';') && (slash = strrchr(path, '\\')) != NULL)
+		*slash = ';';
+	if (strncmp(path, "\\Device\\", 8) || !strchr(path, ';'))
 		return;
-	length = image->Length < sizeof(folder) - 1 ? image->Length : sizeof(folder) - 1;
-	memcpy(folder, image->Buffer, length);
-	folder[length] = 0;
-	if ((semicolon = strchr(folder, ';')) != NULL)
-		*semicolon = '\\';
-	if (strncmp(folder, "\\Device\\", 8) || (slash = strrchr(folder, '\\')) == NULL)
-		return;
-	*slash = 0;
-	if (!*launch_page && !(*launch_page = (unsigned char *)allocate(0x1000)))
-		return;
-	page = *launch_page;
-	persist(page, 0x1000, 1);
-	memset(page, 0, 0x1000);
-	*(unsigned long *)(page + 4) = *(unsigned long const *)(certificate + 8);
-	if (_snprintf((char *)page + 8, 520, "%s;%s", folder, slash + 1) < 0)
-		return;
-	platform_log("perf sweep: restarting %s", (char *)page + 8);
-	oxbox_log_flush();
-	{
-		void oxbox_quiesce_devices(void);   /* (oxbox_entry.c: the network card and USB stopped writing, v1.171) */
-
-		oxbox_quiesce_devices();
-	}
-	reboot(2);
+	platform_log("perf sweep: restarting %s", path);
+	oxbox_launch_title(path);
 }
 
 /* the log's last 16 KB (its ring: the next boot's log replaces oxbox_log.txt) on the end of perf\sweep_hangs.txt, headed

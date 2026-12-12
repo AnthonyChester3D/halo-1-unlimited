@@ -59,7 +59,7 @@ into the next program's memory) */
 #define TITLE "Halo 1 Unlimited installer"
 /* the installer's version: a package carrying a higher one can update it (tools/mkpackage.py reads it from the mark) */
 #ifndef INSTALLER_VERSION
-#define INSTALLER_VERSION 85
+#define INSTALLER_VERSION 86
 #endif
 __attribute__((used)) static struct
 {
@@ -2014,6 +2014,24 @@ static void install_stock_files(struct halo *h, char const *kind, unsigned long 
 			kind, kind, wrote, updated);
 }
 
+/* updater\installer.txt: this installer's place, the game's way back to it (OPTIONS > INSTALLER and SEND LOGS start
+the installer it names). Installer 73 wrote it at Play; installer 86 at every install and update too: a player who
+starts the game from the dashboard (the Stellar console's tester, 2026-12-11) never pressed Play, so the game's
+OPTIONS had no installer to start. Never the install's own updater copy: it has no package beside it, and can't tell
+the install from another */
+static void note_installer(struct halo *h)
+{
+	char own[260], note[260];
+	own_image(own, sizeof(own));
+	text_print(note, sizeof(note), "%s\\" UPDATER_FOLDER "\\", h->device);
+	if (!own[0] || !_strnicmp(own, note, strlen(note)))
+		return;
+	text_print(note, sizeof(note), "%s\\" UPDATER_FOLDER "\\installer.txt", h->path);
+	log_file(write_checked(note, (unsigned char const *)own, (unsigned long)strlen(own)) ?
+		"couldn't write updater\\installer.txt (the game's way back to this installer)" :
+		"updater\\installer.txt: this installer (the game's OPTIONS > INSTALLER starts it)");
+}
+
 /* what the game reads of what's installed (<Halo>\opence_release.txt: the package's release and network version, for
 its look for a newer release), and this installer's copy as the folder's updater (<Halo>\updater\default.xbe), which
 the game starts to update it. Neither is needed to play: a failure is only said */
@@ -2051,6 +2069,7 @@ static void install_updater(struct halo *h)
 	else
 		say("Copied this installer to updater\\default.xbe (the game's updater)");
 	free(data);
+	note_installer(h);
 }
 
 /* the game's own files and folders in a title's storage (E:\TDATA\<title>) */
@@ -2644,19 +2663,9 @@ static void launch(char const *device)
 
 static void launch_halo(struct halo *h)
 {
-	char device[240], own[260], note[260];
+	char device[240];
 	text_print(device, sizeof(device), "%s\\default.xbe", h->device);
-	/* (installer 73: the game's OPTIONS > INSTALLER starts the installer that last started it, this one, which has its
-	package beside it; never the install's own updater copy, which hasn't, and can't tell the install from another) */
-	own_image(own, sizeof(own));
-	text_print(note, sizeof(note), "%s\\" UPDATER_FOLDER "\\", h->device);
-	if (own[0] && _strnicmp(own, note, strlen(note)))
-	{
-		text_print(note, sizeof(note), "%s\\" UPDATER_FOLDER "\\installer.txt", h->path);
-		log_file(write_checked(note, (unsigned char const *)own, (unsigned long)strlen(own)) ?
-			"couldn't write updater\\installer.txt (the game's way back to this installer)" :
-			"updater\\installer.txt: this installer (the game's OPTIONS > INSTALLER starts it)");
-	}
+	note_installer(h);
 	log_file("starting");
 	log_file(device);
 	launch(device);
@@ -7517,6 +7526,13 @@ int main(void)
 	else
 		startup_update_check();
 	find_install();                      /* (v1.142: the drives looked round only when a screen needs them) */
+	{
+		/* (installer 86: started at all, it's the game's way back: a player who starts the game from the dashboard has
+		an INSTALLER and a SEND LOGS that work once this installer has run) */
+		struct halo *h = player_install();
+		if (h)
+			note_installer(h);
+	}
 	player_main();
 	return 0;
 }

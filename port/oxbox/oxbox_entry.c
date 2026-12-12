@@ -569,6 +569,11 @@ void *oxbox_kernel_export(unsigned long ordinal)
 	if (ordinal != 326 && ordinal != 69)
 		return NULL;
 #endif
+#if defined(OXBOX_TEST_NO_IMAGE_NAME)
+	/* (lab: no XeImageFileName either, as the Stellar console's kernel: started by the installer, whose launch sets D:) */
+	if (ordinal == 326)
+		return NULL;
+#endif
 	if (!oxbox_exports_how)
 		exports_find();
 	if (!exports_table || ordinal < 1 || ordinal - 1 >= exports_count || !exports_table[ordinal - 1])
@@ -584,9 +589,10 @@ pointed at the folder in the kernel's XeImageFileName, as XAPI's XapiMapLetterTo
 
 typedef struct { unsigned short length, maximum_length; char *buffer; } oxbox_object_string;
 
-/* d:\ and the XBE's own file name; the path the kernel loaded it from */
+/* d:\ and the XBE's own file name; the path the kernel loaded it from (oxbox_sdk.c's launches and the perf sweep's
+restart start the game's installer, updater or itself from its folder) */
 static char oxbox_image_name[64] = "d:\\";
-static char oxbox_image_path[260];
+char oxbox_image_path[260];
 
 static void map_d_to_image_folder(void)
 {
@@ -601,8 +607,29 @@ static void map_d_to_image_folder(void)
 
 	if (!image || !image->buffer || !create_link || !delete_link)
 	{
-		/* (D: as the launcher set it: an install's XBE is default.xbe) */
+		/* (D: as the launcher set it: an install's XBE is default.xbe, in the folder D:'s link names. v1.303: a Stellar
+		console's kernel gives no XeImageFileName, and OPTIONS > INSTALLER/SEND LOGS and the update's A did nothing.
+		NtOpenSymbolicLinkObject, NtQuerySymbolicLinkObject and NtClose are Halo's own imports) */
+		LONG (WINAPI *open_link)(void **, void *) = oxbox_kernel_export(203);
+		LONG (WINAPI *query_link)(void *, oxbox_object_string *, unsigned long *) = oxbox_kernel_export(215);
+		LONG (WINAPI *close_handle)(void *) = oxbox_kernel_export(187);
+		struct { void *root; oxbox_object_string *name; unsigned long attributes; } attributes = { NULL, &link, 0x40 };
+		void *handle;
+		unsigned long returned;
+
 		strcpy(oxbox_image_name, "d:\\default.xbe");
+		target.length = 0;
+		target.maximum_length = sizeof(oxbox_image_path) - 16;
+		target.buffer = oxbox_image_path;
+		if (open_link && query_link && close_handle && open_link(&handle, &attributes) >= 0)
+		{
+			if (query_link(handle, &target, &returned) < 0 || !target.length)
+				oxbox_image_path[0] = 0;
+			else
+				strcpy(oxbox_image_path + target.length - (oxbox_image_path[target.length - 1] == '\\'), "\\default.xbe");
+			close_handle(handle);
+		}
+		platform_log("D: as set: %s", oxbox_image_path);
 		return;
 	}
 	length = image->length < sizeof(folder) - 2 ? image->length : sizeof(folder) - 2;
