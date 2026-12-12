@@ -59,7 +59,7 @@ into the next program's memory) */
 #define TITLE "Halo 1 Unlimited installer"
 /* the installer's version: a package carrying a higher one can update it (tools/mkpackage.py reads it from the mark) */
 #ifndef INSTALLER_VERSION
-#define INSTALLER_VERSION 86
+#define INSTALLER_VERSION 87
 #endif
 __attribute__((used)) static struct
 {
@@ -136,6 +136,10 @@ static char log_lines[LOG_ROWS][SCREEN_COLUMNS + 1];
 static unsigned long log_colours[LOG_ROWS];
 static int log_count;
 
+/* (installer 87: started from a disc, its folder can't be written: its lines kept here until it has a folder on the
+hard drive, disc_home) */
+static char log_pending[8192];
+
 static void log_file(char const *text)
 {
 	FILE *file = fopen(LOG_PATH, "a");
@@ -143,6 +147,11 @@ static void log_file(char const *text)
 	{
 		fprintf(file, "%s\n", text);
 		fclose(file);
+	}
+	else if (strlen(log_pending) + strlen(text) + 2 < sizeof(log_pending))
+	{
+		strcat(log_pending, text);
+		strcat(log_pending, "\n");
 	}
 }
 
@@ -2024,8 +2033,8 @@ static void note_installer(struct halo *h)
 	char own[260], note[260];
 	own_image(own, sizeof(own));
 	text_print(note, sizeof(note), "%s\\" UPDATER_FOLDER "\\", h->device);
-	if (!own[0] || !_strnicmp(own, note, strlen(note)))
-		return;
+	if (!own[0] || !_strnicmp(own, note, strlen(note)) || !_strnicmp(own, "\\Device\\CdRom", 14))
+		return;                          /* (installer 87: nor a disc, which may not be in the drive next time) */
 	text_print(note, sizeof(note), "%s\\" UPDATER_FOLDER "\\installer.txt", h->path);
 	log_file(write_checked(note, (unsigned char const *)own, (unsigned long)strlen(own)) ?
 		"couldn't write updater\\installer.txt (the game's way back to this installer)" :
@@ -2033,11 +2042,16 @@ static void note_installer(struct halo *h)
 }
 
 /* what the game reads of what's installed (<Halo>\opence_release.txt: the package's release and network version, for
-its look for a newer release), and this installer's copy as the folder's updater (<Halo>\updater\default.xbe), which
-the game starts to update it. Neither is needed to play: a failure is only said */
+its look for a newer release; installer 87: its build too, so a disc's older package never replaces a newer game),
+and this installer's copy as the folder's updater (<Halo>\updater\default.xbe), which the game starts to update it.
+Installer 87: with the package beside it (updater\opence.oxpk), so the copy is a whole installer: the game's OPTIONS >
+INSTALLER and SEND LOGS start it when the installer that made the install is gone, or was a disc. Neither is needed to
+play: a failure is only said */
+static int copy_file(char const *from, char const *to);
+
 static void install_updater(struct halo *h)
 {
-	char path[220], own[260], own_path[260];
+	char path[220], own[260], own_file[260];
 	FILE *file;
 	unsigned char *data;
 	unsigned long size;
@@ -2046,21 +2060,22 @@ static void install_updater(struct halo *h)
 	file = fopen(path, "w");
 	if (file)
 	{
-		fprintf(file, "release %lu\nnetwork %lu\n%s\n", package.release, package.network, package.name);
+		fprintf(file, "release %lu\nnetwork %lu\nbuild %lu\n%s\n", package.release, package.network, package.build,
+			package.name);
 		fclose(file);
 	}
 	else
 		say_in(COLOUR_YELLOW, "  (couldn't write opence_release.txt: the game won't look for updates)");
 	own_image(own, sizeof(own));
 	text_print(path, sizeof(path), "%s\\" UPDATER_FOLDER "\\default.xbe", h->path);
-	if (!from_device(own, own_path, sizeof(own_path)))
+	if (!from_device(own, own_file, sizeof(own_file)))
 	{
 		say_in(COLOUR_YELLOW, "  (this installer isn't on the hard drive: no updater copied)");
 		return;
 	}
-	if (!_stricmp(own_path, path))
+	if (!_stricmp(own_file, path))
 		return;                        /* (this is that folder's updater) */
-	data = read_whole(own_path, &size);
+	data = read_whole(own_file, &size);
 	text_print(path, sizeof(path), "%s\\" UPDATER_FOLDER, h->path);
 	CreateDirectoryA(path, NULL);
 	text_print(path, sizeof(path), "%s\\" UPDATER_FOLDER "\\default.xbe", h->path);
@@ -2069,6 +2084,11 @@ static void install_updater(struct halo *h)
 	else
 		say("Copied this installer to updater\\default.xbe (the game's updater)");
 	free(data);
+	text_print(path, sizeof(path), "%s\\" UPDATER_FOLDER "\\opence.oxpk", h->path);
+	if (copy_file(PACKAGE_PATH, path))
+		say_in(COLOUR_YELLOW, "  (couldn't copy the package to updater\\opence.oxpk: the game's updater can only update)");
+	else
+		log_file("Copied the package to updater\\opence.oxpk (the updater is a whole installer)");
 	note_installer(h);
 }
 
@@ -7451,6 +7471,267 @@ static void developer_read(void)
 	log_file(developer ? "developer.ini: developer = 1" : "developer.ini: no developer = 1");
 }
 
+/* ---- installer 87: started from a disc ----
+
+A disc image in xemu's Load Disc, or a BIOS's ISO loader (StellarOS, Cerbios): the installer is on the disc drive,
+where nothing can be written. Players who play that way press as little as they can, so it asks nothing:
+- Halo 1 Unlimited on the hard drive: brought up to this disc's package when that's newer (never to an older one),
+  then started.
+- None: one screen, A, and it's built (the first drive with room, F: and G: before E:; the campaign when there's room)
+  from a Halo on the hard drive, or else from the Halo disc the player loads next (xemu: Machine > Load Disc); then
+  started.
+Its own copy and package go into the install's updater folder first, its own folder from then on (the disc can leave
+the drive, and the build reads the package again after the maps): the game's way back to a whole installer. A disc
+swapped while it runs is read once the old disc's volume is let go (IoDismountVolumeByName, after the tray's state
+changes: without it the kernel kept the first disc's folders, xemu, 2026-12-11) */
+
+#define DISC_DRIVE_DEVICE "\\Device\\CdRom0"
+#define DISC_SOURCE "R:"                  /* (the disc drive as a Halo to build from) */
+
+static int disc_started(void)
+{
+	char image[260];
+	kernel_image(image, sizeof(image));
+	return !_strnicmp(image, "\\Device\\CdRom", 13);
+}
+
+/* E:'s, F:'s or G:'s path as a device's ("E:\Halo 1 Unlimited" -> "\Device\Harddisk0\Partition1\Halo 1 Unlimited") */
+static int device_of(char const *path, char *device, int size)
+{
+	int i;
+	for (i = 0; i < 3; i++)
+	{
+		if ((path[0] == partitions[i][0] || path[0] == partitions[i][0] + 32) && path[1] == ':')
+		{
+			text_print(device, size, "\\Device\\Harddisk0\\%s%s", partitions[i] + 3, path + 2);
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/* the install's updater folder made the installer's own: this disc's XBE and package copied there, then mounted as
+its folder (own_drive_mount); 0 when it is */
+static int disc_home(char const *folder)
+{
+	char updater[260], device[300], to[300], image[260], *name;
+	FILE *file;
+	text_print(updater, sizeof(updater), "%s\\" UPDATER_FOLDER, folder);
+	CreateDirectoryA(folder, NULL);
+	CreateDirectoryA(updater, NULL);
+	kernel_image(image, sizeof(image));
+	name = strrchr(image, '\\');
+	text_print(to, sizeof(to), "%s\\default.xbe", updater);
+	if (!name || copy_file(own_path(name + 1), to))
+		return 1;
+	text_print(to, sizeof(to), "%s\\opence.oxpk", updater);
+	if (copy_file(PACKAGE_PATH, to) || !device_of(updater, device, sizeof(device)))
+		return 1;
+	if (exists(own_path("developer.ini")))
+	{
+		/* (a test disc's: its unsigned package stays usable from the updater folder) */
+		text_print(to, sizeof(to), "%s\developer.ini", updater);
+		copy_file(own_path("developer.ini"), to);
+	}
+	own_drive_mount(device);
+	if (own_drive != 'H')
+		return 1;
+	flush_drive(folder);
+	if (log_pending[0] && (file = fopen(LOG_PATH, "a")) != NULL)
+	{
+		fputs(log_pending, file);
+		fclose(file);
+	}
+	log_pending[0] = 0;
+	text_print(to, sizeof(to), "(from a disc: its copy and package in %s, its folder from now)", updater);
+	log_file(to);
+	return 0;
+}
+
+/* the release and build installed (opence_release.txt; installers before 87 wrote no build line: the name's "v1.N",
+else 0) */
+static void disc_installed(struct halo const *h, unsigned long *release, unsigned long *build)
+{
+	char path[240], text[512], *at;
+	FILE *file;
+	size_t n;
+	*release = *build = 0;
+	text_print(path, sizeof(path), "%s\\opence_release.txt", h->path);
+	if ((file = fopen(path, "r")) == NULL)
+		return;
+	n = fread(text, 1, sizeof(text) - 1, file);
+	fclose(file);
+	text[n] = 0;
+	if ((at = strstr(text, "release ")) != NULL)
+		*release = strtoul(at + 8, NULL, 10);
+	if ((at = strstr(text, "build ")) != NULL)
+		*build = strtoul(at + 6, NULL, 10);
+	else if ((at = strstr(text, " v1.")) != NULL)
+		*build = strtoul(at + 4, NULL, 10);
+}
+
+/* this disc's package is newer than what's installed */
+static int disc_newer(struct halo const *h)
+{
+	unsigned long release, build;
+	if (h->up_to_date)
+		return 0;
+	disc_installed(h, &release, &build);
+	if (package.release && release && package.release != release)
+		return package.release > release;
+	return package.build > build;
+}
+
+/* the Halo disc, once the player has loaded it (NULL: B) */
+static struct halo *disc_wait_halo(void)
+{
+	static char cdrom[] = DISC_DRIVE_DEVICE;
+	ANSI_STRING name = {sizeof(cdrom) - 1, sizeof(cdrom), cdrom};
+	ULONG tray = 0, changes = 0, seen = 0;
+	char const *note = NULL, *shown = "";
+	int i, first = 1;
+	nxMountDrive(DISC_SOURCE[0], DISC_DRIVE_DEVICE "\\");
+	HalReadSMCTrayState(&tray, &seen);
+	log_file("waiting for the Halo disc");
+	screen_spinner(0);                 /* (it waits for the player: nothing's being worked on; and "B: cancel" shows) */
+	for (;;)
+	{
+		if (poll_input() == B)
+		{
+			log_file("the Halo disc: B");
+			screen_spinner(1);
+			return NULL;
+		}
+		HalReadSMCTrayState(&tray, &changes);
+		if ((tray & 0x70) == 0x60 && (first || changes != seen))
+		{
+			int moved = !first;
+			char line[200];
+			first = 0;
+			seen = changes;
+			IoDismountVolumeByName(&name);
+			halo_changed(DISC_SOURCE, 0);
+			for (i = 0; i < halo_count && _stricmp(halos[i].path, DISC_SOURCE); i++)
+				;
+			text_print(line, sizeof(line), "the disc drive (tray %lu, %lu changes): %s", tray, changes,
+				i == halo_count ? "not Halo" : buildable(&halos[i]) ? "a retail Halo" : "a Halo it can't build from");
+			log_file(line);
+			if (i < halo_count && buildable(&halos[i]))
+			{
+				screen_spinner(1);
+				return &halos[i];
+			}
+			if (moved)
+				note = i < halo_count ? "That's Halo, but not a retail Halo with all of its maps as they came. Load "
+					"another copy." : "That disc isn't Halo. Load your Halo disc.";
+		}
+		if (note != shown)
+		{
+			char text[700];
+			shown = note;
+			text_print(text, sizeof(text), "Now load your Halo disc.\n\nIn xemu: Machine > Load Disc..., then pick your "
+				"Halo disc image.\nOn an Xbox: put your Halo disc in the drive.\n\nHalo 1 Unlimited is built from it onto "
+				"the hard drive (about 6 minutes). After that, the Halo disc isn't needed.%s%s", note ? "\n\n" : "",
+				note ? note : "");
+			player_heading("Install Halo 1 Unlimited");
+			wrapped(MENU_TOP, 1, SCREEN_COLUMNS - 2, SCREEN_ROWS - MENU_TOP - 2, COLOUR_WHITE, text);
+			screen_text(SCREEN_ROWS - 1, SCREEN_COLUMNS - 9, COLOUR_DIM, "B: cancel");
+			screen_show();
+		}
+		Sleep(250);
+	}
+}
+
+/* started from a disc: returns only when it didn't start the game (B, or a problem: the installer's menus then) */
+static void disc_main(void)
+{
+	static char const drives[3] = {'F', 'G', 'E'};   /* (E: last: it's the console's smallest) */
+	unsigned long long need_all = stockmaps_build_need(1) + (200ull << 20), need_some = stockmaps_build_need(0) + (120ull << 20);
+	struct halo *h, *source = NULL;
+	char folder[200], text[400];
+	int i, d, drive = -1, campaign, failed;
+	log_file("started from a disc: no questions (installer 87)");
+	heading("Looking for Halo 1 Unlimited and Halo on the hard drive...");
+	find_halos();
+	if ((h = player_install()) != NULL)
+	{
+		if (disc_newer(h))
+		{
+			if (disc_home(h->path))
+			{
+				text_print(text, sizeof(text), "Couldn't write in %s. Is the drive full?", h->path);
+				page("Updating Halo 1 Unlimited", text);
+				return;
+			}
+			task_begin("Updating Halo 1 Unlimited", "Updating Halo 1 Unlimited from the disc (about a minute)...");
+			failed = install(h);
+			if (!failed)
+				step("Done: Halo 1 Unlimited v1.%lu is installed.", package.build);
+			task_end();
+			look_again(h);
+			if (failed)
+			{
+				task_wait();
+				return;
+			}
+		}
+		launch_halo(h);
+		return;
+	}
+	if (page_keys("Install Halo 1 Unlimited", "Halo 1 Unlimited isn't on this Xbox's hard drive yet.\n\nIt's built from your "
+		"own Halo, onto the hard drive, in about 6 minutes, and then it starts. Your Halo isn't changed.\n\nPress A to "
+		"install it.", "B: the installer's menu    A: install") != A)
+		return;
+	for (i = 0; i < halo_count && !source; i++)
+		if (halos[i].state == RETAIL && buildable(&halos[i]))
+			source = &halos[i];
+	for (d = 0; d < 3 && drive < 0; d++)
+		if (drive_free(drives[d]) >= need_all)
+			drive = d;
+	for (d = 0; d < 3 && drive < 0; d++)
+		if (drive_free(drives[d]) >= need_some)
+			drive = d;
+	if (drive < 0)
+	{
+		text_print(text, sizeof(text), "There isn't room on the hard drive for Halo 1 Unlimited: it needs about %s "
+			"(%s with the campaign) on E:, F: or G:.", space_text(need_some), space_text(need_all));
+		page("Install Halo 1 Unlimited", text);
+		return;
+	}
+	own_folder_on(drives[drive], source ? source->path : DISC_SOURCE, folder, sizeof(folder));
+	if (disc_home(folder))
+	{
+		text_print(text, sizeof(text), "Couldn't write in %s. Is the drive full?", folder);
+		page("Install Halo 1 Unlimited", text);
+		return;
+	}
+	if (!source && (source = disc_wait_halo()) == NULL)
+	{
+		/* (B: nothing left behind) */
+		own_drive = 'D';
+		delete_tree(folder, 0);
+		RemoveDirectoryA(folder);
+		flush_drive(folder);
+		return;
+	}
+	campaign = drive_free(drives[drive]) >= own_need(source, 1);
+	text_print(text, sizeof(text), "from a disc: building from %s into %s (campaign %s)", source->path, folder,
+		campaign ? "included" : "left out: no room");
+	log_file(text);
+	task_begin("Installing Halo 1 Unlimited", "Building Halo 1 Unlimited from your Halo...");
+	failed = own_install(source, folder, campaign);
+	task_end();
+	if (failed)
+		own_drive = 'D';                 /* (own_install took the folder away, its updater with it) */
+	halo_changed(folder, 1);
+	if (failed || (h = player_install()) == NULL)
+	{
+		task_wait();
+		return;
+	}
+	launch_halo(h);
+}
+
 int main(void)
 {
 	int game_logs;
@@ -7473,6 +7754,17 @@ int main(void)
 	notices_write();
 	package_read();
 	game_logs = game_asked_for_logs();
+	if (disc_started())
+	{
+		/* (installer 87: from a disc, no questions; back here only when the game wasn't started) */
+		if (package_ok)
+			disc_main();
+		last_install_read();
+		scan_cache_load(SCAN_CACHE_PATH);
+		find_install();
+		player_main();
+		return 0;
+	}
 	if (exists(AUTO_PATH))
 		auto_update();
 	{

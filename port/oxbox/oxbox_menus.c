@@ -1277,8 +1277,21 @@ static void options_start_installer(void)
 	file = check[0] ? fopen(check, "rb") : NULL;
 	if (!file || (slash = strrchr(path, '\\')) == NULL)
 	{
+		FILE *package = fopen("D:\\updater\\opence.oxpk", "rb");
+
 		if (file)
 			fclose(file);
+		/* (v1.304: no installer named, or it's gone: the install's own updater copy, when it has its package beside it
+		(installer 87 and later put it there): a whole installer, the one a disc's install has) */
+		if (package)
+		{
+			fclose(package);
+			platform_log("options: starting the install's updater (%s)", length ? path : "no updater\\installer.txt");
+			oxbox_launch_title(NULL);
+			platform_log("options: the installer didn't start");
+			display_error_text_deferred(L"The installer didn't\r\nstart.", NONE);
+			return;
+		}
 		platform_log("options: no installer to start (%s): start Halo 1 Unlimited from the installer once",
 			length ? path : "no updater\\installer.txt");
 		/* (v1.303: said on screen too; A on it did nothing a player could see. Installer 86 writes installer.txt whenever
