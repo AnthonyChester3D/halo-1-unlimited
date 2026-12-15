@@ -340,7 +340,13 @@ size and last write: a file that changed is read again. Before, the index was bu
 scan, folder by folder: 890 folder maps' listings again and 512 files read took 9.8 s on Llama's console, three to five times a
 session, on whichever thread asked (internet play's went silent for it), and it stopped at 512 links. */
 
+/* (v1.307: a disc's game keeps it in T:) */
+#if defined(HALO_XBOX_TARGET)
+extern int oxbox_disc;
+#define LINK_MEMORY_PATH (oxbox_disc ? "T:\\links_scan.bin" : "d:\\links_scan.bin")
+#else
 #define LINK_MEMORY_PATH "d:\\links_scan.bin"
+#endif
 
 void hmp_links_scan_begin(void)
 {

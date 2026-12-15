@@ -829,6 +829,11 @@ void oxbox_boot_frame(int game_map)
 	oxbox_boot_done = 1;
 	platform_log("boot: %s: the network and the rest start now (%lu KB free)", game_map ? "a map is loading" :
 		oxbox_boot_movie_seen ? "the intro is over" : "no intro in 60 seconds", free_kb());
+	{
+		void oxbox_disc_update_started(void);   /* (v1.307: a disc's update that got this far isn't failing) */
+
+		oxbox_disc_update_started();
+	}
 	oxbox_ram_load();
 	oxbox_boot_step = "the network starts";
 	{
@@ -885,9 +890,12 @@ volatile long oxbox_update_found_build = 0;
 #endif
 
 #define OXBOX_UPDATE_URL "https://github.com/AnthonyChester3D/halo-1-unlimited/releases/latest/download/opence.oxpk"
-#define OXBOX_RELEASE_PATH "D:\\opence_release.txt"
+/* (v1.307: a disc's game: the update's word in T:\\update when that's what runs; the note for the updater in
+T:\\update\\updater, the folder the installer started from a disc makes its own) */
+extern int oxbox_disc;
+#define OXBOX_RELEASE_PATH (oxbox_disc == 2 ? "T:\\update\\opence_release.txt" : "D:\\opence_release.txt")
 #define OXBOX_UPDATER_PATH "D:\\updater\\default.xbe"
-#define OXBOX_UPDATER_NOTE "D:\\updater\\auto_update.txt"
+#define OXBOX_UPDATER_NOTE (oxbox_disc ? "T:\\update\\updater\\auto_update.txt" : "D:\\updater\\auto_update.txt")
 #define OXBOX_TEST_URL_PATH "D:\\update_url.txt"
 
 static struct
@@ -1477,7 +1485,8 @@ void oxbox_update_answer(int ok)
 	}
 	else if (!oxbox_update.updater_missing)
 	{
-		HANDLE note = CreateFileA(OXBOX_UPDATER_NOTE, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+		HANDLE note = (oxbox_disc ? (CreateDirectoryA("T:\\update", NULL), CreateDirectoryA("T:\\update\\updater", NULL)) : 0,
+			CreateFileA(OXBOX_UPDATER_NOTE, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL));
 		char text[96];
 		DWORD put = 0;
 		int size = halo_linux_snprintf(text, sizeof(text), "update this Halo folder to release %ld, then start it\r\n",

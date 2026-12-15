@@ -80,15 +80,29 @@ int NTAPI GetDiskFreeSpaceExA(const char *root, LARGE_INTEGER *available, LARGE_
 /* (the library's key: installer/library_keys.txt's "library c611a9717069945a c4718d4f...") */
 #define LIBRARY_KEY_ID "c611a9717069945a"
 #define LIBRARY_KEY "c4718d4f5bbb57202108d77d4715f5a54dfdccf3cd6b5a8320fbb73d6856151c"
-#define LIBRARY_MAPS "D:\\maps"
+/* (v1.307: a disc's game: the hard drive's folder for the maps added to it, oxbox_disc_home's maps; its pictures in T:) */
+extern int oxbox_disc;
+extern char oxbox_disc_home[];
+static char const *library_maps(void)
+{
+	static char path[80];
+
+	if (!oxbox_disc)
+		return "D:\\maps";
+	if (!path[0])
+		halo_linux_snprintf(path, sizeof(path), "%smaps", oxbox_disc_home);
+	return path;
+}
 #define LIBRARY_MARK "library.oxl"
 #define LIBRARY_PACK_MARK "library_pack.oxl"
-#define LIBRARY_PICTURES_FOLDER "D:\\updater"
-#define LIBRARY_PICTURES LIBRARY_PICTURES_FOLDER "\\library_pictures.bin"
+#define LIBRARY_PICTURES_FOLDER (oxbox_disc ? "T:" : "D:\\updater")
+#define LIBRARY_PICTURES (oxbox_disc ? "T:\\library_pictures.bin" : "D:\\updater\\library_pictures.bin")
+#define LIBRARY_PICTURES_DOWNLOAD (oxbox_disc ? "T:\\library_pictures.bin.hmp_dl" : "D:\\updater\\library_pictures.bin.hmp_dl")
 /* (v1.260: which folder maps it has pictures of, kept beside it for the games lists without this section: system
 link's, and ONLINE PLAY's before the catalog is in. oxbox_menus.c reads it: "OXLI", u32 1, u32 the pictures file's
 size, u32 count, then count x {u32 folder hash, item hash, cut folder hash, picture}: struct library_picture's) */
-#define LIBRARY_PICTURES_INDEX LIBRARY_PICTURES_FOLDER "\\library_pictures.idx"
+#define LIBRARY_PICTURES_INDEX (oxbox_disc ? "T:\\library_pictures.idx" : "D:\\updater\\library_pictures.idx")
+#define LIBRARY_PICTURES_INDEX_NEW (oxbox_disc ? "T:\\library_pictures.idx.new" : "D:\\updater\\library_pictures.idx.new")
 
 enum
 {
@@ -1179,7 +1193,7 @@ static int library_pictures_kept(void)
 /* the pictures here: the index of the folder maps they're of, for oxbox_menus.c */
 static void library_pictures_index(void)
 {
-	HANDLE file = CreateFileA(LIBRARY_PICTURES_INDEX ".new", LIB_GENERIC_WRITE, 0, NULL, LIB_CREATE_ALWAYS,
+	HANDLE file = CreateFileA(LIBRARY_PICTURES_INDEX_NEW, LIB_GENERIC_WRITE, 0, NULL, LIB_CREATE_ALWAYS,
 		LIB_FILE_ATTRIBUTE_NORMAL, NULL);
 	unsigned long words[4];
 	DWORD wrote = 0;
@@ -1203,8 +1217,8 @@ static void library_pictures_index(void)
 	}
 	CloseHandle(file);
 	DeleteFileA(LIBRARY_PICTURES_INDEX);
-	if (!good || !MoveFileA(LIBRARY_PICTURES_INDEX ".new", LIBRARY_PICTURES_INDEX))
-		DeleteFileA(LIBRARY_PICTURES_INDEX ".new");
+	if (!good || !MoveFileA(LIBRARY_PICTURES_INDEX_NEW, LIBRARY_PICTURES_INDEX))
+		DeleteFileA(LIBRARY_PICTURES_INDEX_NEW);
 }
 
 /* the catalog read: its pictures file looked for (here: the pictures shown at once; else got after the masters') */
@@ -1236,13 +1250,13 @@ static void library_pictures_get(volatile long *stop)
 	library.pictures_state = PICTURES_NOT;
 	CreateDirectoryA(LIBRARY_PICTURES_FOLDER, NULL);
 	failed = library_fetch_file(library.pictures_file, library.pictures_size, library.pictures_sha256,
-		LIBRARY_PICTURES ".hmp_dl", stop, 0);
+		LIBRARY_PICTURES_DOWNLOAD, stop, 0);
 	if (!failed)
 	{
 		DeleteFileA(LIBRARY_PICTURES);
-		failed = MoveFileA(LIBRARY_PICTURES ".hmp_dl", LIBRARY_PICTURES) ? 0 : 1;
+		failed = MoveFileA(LIBRARY_PICTURES_DOWNLOAD, LIBRARY_PICTURES) ? 0 : 1;
 		if (failed)
-			DeleteFileA(LIBRARY_PICTURES ".hmp_dl");
+			DeleteFileA(LIBRARY_PICTURES_DOWNLOAD);
 	}
 	if (failed)
 	{
@@ -1341,10 +1355,10 @@ static int library_shared_here(struct library_map const *pack, char const *folde
 		return 1;
 	if (pack->shared_file[0])
 	{
-		halo_linux_snprintf(path, sizeof(path), LIBRARY_MAPS "\\%s\\%s", folder_name, pack->shared_file);
+		halo_linux_snprintf(path, sizeof(path), "%s\\%s\\%s", library_maps(), folder_name, pack->shared_file);
 		return GetFileAttributesA(path) != LIB_NO_ATTRIBUTES;
 	}
-	halo_linux_snprintf(path, sizeof(path), LIBRARY_MAPS "\\%s\\" LIBRARY_PACK_MARK, folder_name);
+	halo_linux_snprintf(path, sizeof(path), "%s\\%s\\" LIBRARY_PACK_MARK, library_maps(), folder_name);
 	return GetFileAttributesA(path) != LIB_NO_ATTRIBUTES;
 }
 
@@ -1356,7 +1370,7 @@ static int library_get_shared(struct library_map const *pack, char const *folder
 	HANDLE handle;
 	int failed = 0;
 
-	halo_linux_snprintf(folder, sizeof(folder), LIBRARY_MAPS "\\%s", folder_name);
+	halo_linux_snprintf(folder, sizeof(folder), "%s\\%s", library_maps(), folder_name);
 	CreateDirectoryA(folder, NULL);
 	halo_linux_snprintf(zip, sizeof(zip), "%s\\shared.hmp_dl.zip", folder);
 	halo_linux_snprintf(fresh, sizeof(fresh), "%s\\shared.hmp_dl", folder);
@@ -1424,24 +1438,24 @@ static DWORD NTAPI library_download_thread(PVOID parameter)
 		/* (v1.257: a lobby's, where map sharing would have put it: "pack/folder" or "folder") */
 		char const *slash = strchr(library.dest, '/');
 
-		halo_linux_snprintf(final, sizeof(final), LIBRARY_MAPS "\\%s", library.dest);
+		halo_linux_snprintf(final, sizeof(final), "%s\\%s", library_maps(), library.dest);
 		for (k = 0; final[k]; k++)
 			if (final[k] == '/')
 				final[k] = '\\';
-		halo_linux_snprintf(parent, sizeof(parent), LIBRARY_MAPS "\\%.*s", slash ? (int)(slash - library.dest) : 0,
+		halo_linux_snprintf(parent, sizeof(parent), "%s\\%.*s", library_maps(), slash ? (int)(slash - library.dest) : 0,
 			library.dest);
 		if (!slash)
-			strcpy(parent, LIBRARY_MAPS);
-		strcpy(pack_folder, slash ? parent + sizeof(LIBRARY_MAPS) : "");
+			strcpy(parent, library_maps());
+		strcpy(pack_folder, slash ? parent + strlen(library_maps()) + 1 : "");
 	}
 	else if (pack)
 	{
-		halo_linux_snprintf(parent, sizeof(parent), LIBRARY_MAPS "\\%s", pack->item);
+		halo_linux_snprintf(parent, sizeof(parent), "%s\\%s", library_maps(), pack->item);
 		halo_linux_snprintf(final, sizeof(final), "%s\\%s", parent, m->item);
 	}
 	else
 	{
-		halo_linux_snprintf(parent, sizeof(parent), LIBRARY_MAPS "\\Library");
+		halo_linux_snprintf(parent, sizeof(parent), "%s\\Library", library_maps());
 		halo_linux_snprintf(final, sizeof(final), "%s\\%s", parent, m->item);
 	}
 	if (!library.dest[0] && pack)
@@ -1455,9 +1469,16 @@ static DWORD NTAPI library_download_thread(PVOID parameter)
 	need = (m->size >> 20) + (m->unpacked >> 20) + 2 + (!shared_here ? (pack->size >> 20) + (pack->unpacked >> 20) : 0);
 	library.total = m->size + (!shared_here ? pack->size : 0);
 	library.done = 0;
-	if (GetDiskFreeSpaceExA("D:\\", &available, &total, &free_bytes) && (unsigned long)(available.QuadPart >> 20) < need)
+	k = 0;
 	{
-		halo_linux_snprintf(library.error, sizeof(library.error), "D: needs %lu MB free for it", need);
+		char drive[4] = { library_maps()[0], ':', '\\', 0 };   /* (D:, or a disc's hard drive folder's) */
+
+		if (GetDiskFreeSpaceExA(drive, &available, &total, &free_bytes) && (unsigned long)(available.QuadPart >> 20) < need)
+			k = -1;
+	}
+	if (k == -1)
+	{
+		halo_linux_snprintf(library.error, sizeof(library.error), "%c: needs %lu MB free for it", library_maps()[0], need);
 		goto failed;
 	}
 	if (!shared_here && library_get_shared(pack, pack_folder))

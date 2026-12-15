@@ -657,6 +657,218 @@ static void map_d_to_image_folder(void)
 	platform_log("D: is %s (status %08lx); the XBE: %s", folder, (unsigned long)status, oxbox_image_path);
 }
 
+/* ---------- the game on a disc (v1.307): a DVD the player burned of their install, or an ISO loader's image of it,
+which D: can't write. What the game keeps then goes on the hard drive: small files in T: (its storage, E:\TDATA\
+4c4a4855), the maps the player adds (the library, map sharing) in a folder of its own, oxbox_disc_home. An update can't
+change the disc either: the installer builds it into T:\update (default.xbe, opence_release.txt, its own copy in
+updater\), and the disc's XBE starts it as a retail game starts its title update from TDATA; that XBE then points D: at
+the disc. oxbox_disc: 0 the game's folder is on a hard drive; 1 started from a disc; 2 the update, started from T:\update,
+with the disc as D: */
+int oxbox_disc;
+char oxbox_disc_home[64];   /* (with its last backslash: "F:\Halo 1 Unlimited disc\"; "" off a disc) */
+
+#ifndef OXBOX_BUILD_NUMBER
+#define OXBOX_BUILD_NUMBER 0
+#endif
+#define DISC_UPDATE_DEVICE "\\Device\\Harddisk0\\Partition1\\TDATA\\4c4a4855\\update\\"
+#define DISC_DRIVE_DEVICE "\\Device\\CdRom0\\"
+#define DISC_UPDATE_TRIES 2   /* (an update that didn't reach the menus this many times running: the disc's own is played) */
+#ifndef INVALID_FILE_ATTRIBUTES
+#define INVALID_FILE_ATTRIBUTES ((DWORD)-1)
+#endif
+int halo_linux_snprintf(char *buffer, size_t count, const char *format, ...);
+
+/* a file's "word N" number (opence_release.txt's "build 307", "data 1"): `otherwise` when the file or the word isn't
+there; *present: whether the file is */
+static unsigned long release_number(char const *path, char const *word, unsigned long otherwise, int *present)
+{
+	HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+	char text[512], *at;
+	unsigned long got = 0, n = strlen(word);
+
+	if (present)
+		*present = file != INVALID_HANDLE_VALUE;
+	if (file == INVALID_HANDLE_VALUE)
+		return otherwise;
+	if (!ReadFile(file, text, sizeof(text) - 1, &got, NULL))
+		got = 0;
+	CloseHandle(file);
+	text[got] = 0;
+	for (at = text; (at = strstr(at, word)) != NULL; at += n)
+		if ((at == text || at[-1] == '\n') && at[n] == ' ')
+			return strtoul(at + n + 1, NULL, 10);
+	return otherwise;
+}
+
+/* D: pointed at another folder (a device path with its last backslash) */
+static LONG relink_d(char *target)
+{
+	LONG (WINAPI *create_link)(oxbox_object_string *, oxbox_object_string *) = oxbox_kernel_export(67);
+	LONG (WINAPI *delete_link)(oxbox_object_string *) = oxbox_kernel_export(69);
+	static char link_name[] = "\\??\\D:";
+	oxbox_object_string link = { sizeof(link_name) - 1, sizeof(link_name), link_name };
+	oxbox_object_string to = { (unsigned short)strlen(target), (unsigned short)(strlen(target) + 1), target };
+
+	if (!create_link || !delete_link)
+		return -1;
+	delete_link(&link);
+	return create_link(&link, &to);
+}
+
+/* where the game was started from: a disc, the update a disc's XBE started (then D: becomes the disc, when it's a Halo
+1 Unlimited disc), or a hard drive */
+static void disc_detect(void)
+{
+	static char disc[] = DISC_DRIVE_DEVICE, update[] = DISC_UPDATE_DEVICE;
+	int _strnicmp(const char *a, const char *b, size_t count);
+
+	if (!_strnicmp(oxbox_image_path, "\\Device\\CdRom", 13))
+	{
+		oxbox_disc = 1;
+		platform_log("disc: started from a disc: what the game keeps goes on the hard drive");
+		return;
+	}
+	if (_strnicmp(oxbox_image_path, update, sizeof(update) - 1))
+		return;
+	/* (the update: the disc in the drive as D:, if it's Halo 1 Unlimited's; its own file read through T:) */
+	if (relink_d(disc) >= 0 && GetFileAttributesA("d:\\default_retail.xbe") != INVALID_FILE_ATTRIBUTES &&
+		GetFileAttributesA("d:\\maps\\ui.map") != INVALID_FILE_ATTRIBUTES)
+	{
+		oxbox_disc = 2;
+		strcpy(oxbox_image_name, "T:\\update\\default.xbe");
+		platform_log("disc: the update in T:\\update, with the disc as D:");
+		return;
+	}
+	relink_d(update);
+	platform_log("disc: started from T:\\update, but the drive has no Halo 1 Unlimited disc in it");
+}
+
+/* the hard drive's folder for the maps the player adds to a disc's game: T:\disc_home.txt's, else F: or G:, whichever
+has the most room (2 GB at least), else the game's storage on E: (room there is precious: Halo's own saves and cache
+share it); the installer uses the same folder (it reads disc_home.txt) */
+static void disc_home_choose(void)
+{
+	static char const drives[2] = { 'F', 'G' };
+	char home[64], line[80];
+	HANDLE file = CreateFileA("T:\\disc_home.txt", GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
+		NULL);
+	unsigned long got = 0, attributes, best = 0;
+	int k, said = 0;
+
+	home[0] = 0;
+	if (file != INVALID_HANDLE_VALUE)
+	{
+		if (!ReadFile(file, home, sizeof(home) - 1, &got, NULL))
+			got = 0;
+		CloseHandle(file);
+		home[got] = 0;
+		home[strcspn(home, "\r\n")] = 0;
+		attributes = home[0] ? GetFileAttributesA(home) : INVALID_FILE_ATTRIBUTES;
+		if (strlen(home) < 4 || strlen(home) > 40 || home[1] != ':' || attributes == INVALID_FILE_ATTRIBUTES ||
+			!(attributes & FILE_ATTRIBUTE_DIRECTORY))
+			home[0] = 0;
+	}
+	if (!home[0])
+	{
+		for (k = 0; k < 2; k++)
+		{
+			ULARGE_INTEGER avail, total, free_total;
+			char root[4] = { drives[k], ':', '\\', 0 };
+			unsigned long mb;
+
+			if (!GetDiskFreeSpaceExA(root, &avail, &total, &free_total))
+				continue;
+			mb = (unsigned long)(free_total.QuadPart >> 20);
+			if (mb >= 2048 && mb > best)
+			{
+				best = mb;
+				strcpy(home, "F:\\Halo 1 Unlimited disc");
+				home[0] = drives[k];
+			}
+		}
+		if (!home[0] || (!CreateDirectoryA(home, NULL) && GetFileAttributesA(home) == INVALID_FILE_ATTRIBUTES))
+			strcpy(home, "E:\\TDATA\\4c4a4855");
+		file = CreateFileA("T:\\disc_home.txt", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+		if (file != INVALID_HANDLE_VALUE)
+		{
+			unsigned long put;
+
+			strcpy(line, home);
+			strcat(line, "\r\n");
+			WriteFile(file, line, strlen(line), &put, NULL);
+			CloseHandle(file);
+		}
+		said = 1;
+	}
+	strcpy(oxbox_disc_home, home);
+	strcat(oxbox_disc_home, "\\");
+	strcpy(line, oxbox_disc_home);
+	strcat(line, "maps");
+	CreateDirectoryA(line, NULL);
+	platform_log("disc: the maps added to it are in %s%s", line, said ? " (chosen now)" : "");
+}
+
+/* started from the disc: its update in T:\update when there's one newer than the disc's own XBE, made for this disc's
+data (opence_release.txt's "data N": the stock maps' kind, 1 when it's not said), and not failing; returns only when
+the disc's own is played */
+static void disc_update_handover(void)
+{
+	void oxbox_launch_title(char const *launch);
+	unsigned long build, data, disc_data, tries;
+	int present;
+	HANDLE file;
+	char text[16];
+
+	build = release_number("T:\\update\\opence_release.txt", "build", 0, &present);
+	if (!present)
+		return;
+	data = release_number("T:\\update\\opence_release.txt", "data", 1, NULL);
+	disc_data = release_number("d:\\opence_release.txt", "data", 1, NULL);
+	if (build <= OXBOX_BUILD_NUMBER)
+	{
+		platform_log("disc: T:\\update has v1.%lu, no newer than this disc's v1.%d: the disc's is played", build,
+			OXBOX_BUILD_NUMBER);
+		return;
+	}
+	if (data > disc_data)
+	{
+		platform_log("disc: T:\\update's v1.%lu needs a disc made by a newer installer (data %lu, this disc's %lu)", build,
+			data, disc_data);
+		return;
+	}
+	if (GetFileAttributesA("T:\\update\\default.xbe") == INVALID_FILE_ATTRIBUTES)
+	{
+		platform_log("disc: T:\\update has no default.xbe");
+		return;
+	}
+	tries = release_number("T:\\update\\starting.txt", "tries", 0, NULL);
+	if (tries >= DISC_UPDATE_TRIES)
+	{
+		platform_log("disc: T:\\update's v1.%lu didn't reach the menus %lu times running: this disc's v1.%d is played "
+			"(the installer's Update tries it again)", build, tries, OXBOX_BUILD_NUMBER);
+		return;
+	}
+	file = CreateFileA("T:\\update\\starting.txt", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+	if (file != INVALID_HANDLE_VALUE)
+	{
+		unsigned long put;
+		int n = halo_linux_snprintf(text, sizeof(text), "tries %lu\r\n", tries + 1);
+
+		WriteFile(file, text, (unsigned long)n, &put, NULL);
+		CloseHandle(file);
+	}
+	platform_log("disc: starting the update in T:\\update (v1.%lu; this disc's v1.%d)", build, OXBOX_BUILD_NUMBER);
+	oxbox_launch_title("\\Device\\Harddisk0\\Partition1\\TDATA\\4c4a4855\\update;default.xbe");
+	platform_log("disc: the update didn't start: this disc's is played");
+}
+
+/* the update reached the menus: it's not counted as failing (oxbox_sdk.c's boot release) */
+void oxbox_disc_update_started(void)
+{
+	if (oxbox_disc == 2)
+		DeleteFileA("T:\\update\\starting.txt");
+}
+
 /* E:, F: and G: are the hard drive's partitions (1, 6 and 7), as the dashboards and the installer name them: a map
 pack the installer imported is played where it is, from another Halo's folder on one of them (port/linux/game/
 hmp_maps.c's map.link). A letter already there is left as it is */
@@ -705,6 +917,9 @@ int oxbox_installed_on_e(void)
 {
 	int _strnicmp(const char *a, const char *b, size_t count);
 
+	/* (on a disc: where the maps it downloads go, oxbox_disc_home) */
+	if (oxbox_disc)
+		return oxbox_disc_home[0] == 'E' || oxbox_disc_home[0] == 'e';
 	return !_strnicmp(oxbox_image_path, "\\Device\\Harddisk0\\Partition1\\", 29);
 }
 
@@ -1307,6 +1522,13 @@ int oxbox_entry(int argc, char **argv, char **envp)
 #endif
 	map_d_to_image_folder();
 	map_hard_drive_letters();
+	disc_detect();
+	if (oxbox_disc)
+	{
+		disc_home_choose();
+		if (oxbox_disc == 1)
+			disc_update_handover();
+	}
 	GlobalMemoryStatus(&memory);
 	platform_log("OpenCE on the Xbox (proof of concept): image %p-%p, bss %p-%p",
 		__oxbox_image_start, __oxbox_image_end, __oxbox_bss_start, __oxbox_bss_end);

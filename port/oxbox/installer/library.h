@@ -105,6 +105,8 @@ void library_settle(struct library const *library, char const *maps);
 
 /* each item's state, from the folders in maps (the install's "F:\Games\H1U\maps") */
 void library_states(struct library *library, char const *maps);
+/* (installer 89) a game disc's: its own maps (also, read only) and the hard drive's folder for the ones added (maps) */
+void library_states_both(struct library *library, char const *maps, char const *also);
 
 /* downloads an item and puts it in its folder (library_folder: in place of what's there; a copy of a map put in
 maps\<item>\ by hand is deleted once it's in), checked as it comes; 0 when it's in,

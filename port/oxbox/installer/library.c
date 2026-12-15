@@ -554,7 +554,8 @@ static int shared_present(struct library_item const *pack, char const *maps)
 	return 1;
 }
 
-void library_states(struct library *library, char const *maps)
+/* each item's state from the folders in maps (pack aggregates: pack_states) */
+static void states_in(struct library *library, char const *maps)
 {
 	int i;
 	/* (format 2's packs' shared parts first: a pack's map needs its pack's) */
@@ -608,6 +609,12 @@ void library_states(struct library *library, char const *maps)
 		else
 			item->state = !_stricmp(group, item->group) ? LIBRARY_UPDATE : LIBRARY_SWAP;
 	}
+}
+
+/* (a format 2 pack: from its maps' states) */
+static void pack_states(struct library *library)
+{
+	int i;
 	/* (a format 2 pack: none of it here, all of it as the library has it, some to update, or some of it) */
 	for (i = 0; i < library->count; i++)
 	{
@@ -634,6 +641,52 @@ void library_states(struct library *library, char const *maps)
 		else
 			pack->state = LIBRARY_PARTIAL;
 	}
+}
+
+void library_states(struct library *library, char const *maps)
+{
+	library_states_both(library, maps, NULL);
+}
+
+/* (installer 89) a game disc: its own maps (also: the disc's, read only) and the hard drive's folder for the ones the
+player adds (maps): an item's state is the hard drive's, or the disc's when the hard drive hasn't it */
+void library_states_both(struct library *library, char const *maps, char const *also)
+{
+	unsigned char *disc = also && library->count ? malloc((size_t)library->count * 2) : NULL;
+	int i;
+	if (disc)
+	{
+		states_in(library, also);
+		for (i = 0; i < library->count; i++)
+		{
+			disc[2 * i] = (unsigned char)library->items[i].state;
+			disc[2 * i + 1] = (unsigned char)library->items[i].shared_in;
+		}
+	}
+	states_in(library, maps);
+	if (disc)
+	{
+		for (i = 0; i < library->count; i++)
+		{
+			struct library_item *item = &library->items[i];
+			if (item->pack && library->format >= 2)
+				item->shared_in |= disc[2 * i + 1];
+			else if (item->state == LIBRARY_NEW && disc[2 * i] != LIBRARY_NEW)
+				item->state = disc[2 * i];
+		}
+		free(disc);
+		/* (each pack's maps here, counted again from the states as they are now) */
+		for (i = 0; i < library->count; i++)
+			if (library->items[i].pack && library->format >= 2)
+				library->items[i].members_in = 0;
+		for (i = 0; i < library->count; i++)
+		{
+			struct library_item const *item = &library->items[i];
+			if (item->pack_of[0] && item->pack_index >= 0 && item->state != LIBRARY_NEW)
+				library->items[item->pack_index].members_in++;
+		}
+	}
+	pack_states(library);
 }
 
 /* a folder and what's in it (a map's folder: one level of folders in it at most, two to be safe) */

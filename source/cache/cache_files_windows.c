@@ -2657,8 +2657,18 @@ static boolean cache_files_shared_open(
 			continue;
 		if (shared_lookup.files[k].unpacked)
 		{
+			unsigned long flags = FILE_FLAG_NO_BUFFERING | FILE_FLAG_OVERLAPPED;
+#if defined(HALO_XBOX_TARGET)
+			/* oxbox (v1.307): the game on a disc (oxbox_entry.c), its shared file on it: read through the file system's
+			cache. A disc's sectors are 2048 bytes and the game reads in 512s: an unbuffered read failed, and the read
+			was asked again for ever (the level never finished loading) */
+			extern int oxbox_disc;
+
+			if (oxbox_disc && (shared_lookup.files[k].path[0] | 0x20) == 'd')
+				flags = FILE_FLAG_OVERLAPPED;
+#endif
 			shared_open_file[k] = CreateFileA(shared_lookup.files[k].path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
-				FILE_FLAG_NO_BUFFERING | FILE_FLAG_OVERLAPPED, NULL);
+				flags, NULL);
 			if (shared_open_file[k] != INVALID_HANDLE_VALUE)
 			{
 				shared_open_length[k] = shared_lookup.files[k].length;
