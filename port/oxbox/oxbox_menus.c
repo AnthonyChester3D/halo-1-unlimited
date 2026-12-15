@@ -1234,7 +1234,7 @@ static void options_start_installer(void)
 		void oxbox_launch_title(char const *launch);
 		void display_error_text_deferred(wchar_t const *text, short local_player_index);   /* (interface/ui_widget.c) */
 
-		platform_log("options: starting the %s's installer", oxbox_disc == 2 ? "update" : "disc");
+		platform_log("options: the %s installer", oxbox_disc == 2 ? "update's" : "disc's");
 		oxbox_launch_title(NULL);
 		platform_log("options: the installer didn't start");
 		display_error_text_deferred(L"The installer didn't\r\nstart.", NONE);

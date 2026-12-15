@@ -197,6 +197,16 @@ symbols in this file:
 
 /* ---------- constants */
 
+#if defined(HALO_XBOX_TARGET)
+/* oxbox (v1.308): the seventh cache file's copy known to be whole (shared_cache_note_write) */
+#define SHARED_CACHE_NOTE "T:\\shared_cache.txt"
+struct cached_map_file;
+static void shared_cache_note_write(struct cached_map_file *map_file);
+/* (stdcall, as XAPI's own: no header here has it, and undeclared it's called as cdecl: the caller then takes its
+argument off the stack a second time, v1.211's crash in hmp_maps.c) */
+int __stdcall FlushFileBuffers(void *file);
+#endif
+
 enum
 {
 	MAXIMUM_SIMULTANEOUS_CACHE_REQUESTS = 512,
@@ -763,6 +773,10 @@ boolean cache_files_precache_map_begin(
 			}
 			buffer = texture_cache_steal_memory(buffer_size);
 			map_file = cached_map_file_get(map_file_index);
+#if defined(HALO_XBOX_TARGET)
+			if (map_file_index == SHARED_CACHE_FILE_INDEX)
+				DeleteFileA(SHARED_CACHE_NOTE);
+#endif
 
 			memset(
 				&map_file->header,
@@ -836,6 +850,10 @@ void cache_files_precache_map_end(
 	texture_cache_return_memory();
 	cached_map_file_set_modification_date(cache_file_globals.copying_to_map_file_index);
 	cached_map_file_read_header(cache_file_globals.copying_to_map_file_index);
+#if defined(HALO_XBOX_TARGET)
+	if (cache_file_globals.copying_to_map_file_index == SHARED_CACHE_FILE_INDEX)
+		shared_cache_note_write(cached_map_file_get(SHARED_CACHE_FILE_INDEX));
+#endif
 	/* oxbox: a folder map's slot is found by its key ("+Precipice"), whatever name the map has inside (Halo
 	Universal's cache identity) */
 	if (cache_file_globals.copying_to_map_file_name[0] == '+' || cache_file_globals.copying_to_map_file_name[0] == '*')
@@ -1334,6 +1352,49 @@ static void shared_drive_empty(char const *folder, int depth)
 
 static boolean shared_cache_file_ready;
 
+/* (v1.308) the seventh cache file's copy known to be whole: every other copy goes at a launch (a copy cut short kept
+a whole header over missing data), and this one is stock.shared copied off a disc (233 MB at a DVD's speed). Once
+the copy is flushed, T:\shared_cache.txt names it, its checksum and length; a copy into it deletes that first */
+
+static boolean shared_cache_note_matches(
+	struct cache_file_header const *header)
+{
+	char text[96], *end;
+	unsigned long got = 0;
+	size_t n = strlen(header->name);
+	HANDLE file = CreateFileA(SHARED_CACHE_NOTE, GENERIC_READ, 1 /* FILE_SHARE_READ */, NULL, OPEN_EXISTING, 0, NULL);
+
+	if (file == INVALID_HANDLE_VALUE)
+		return FALSE;
+	if (!ReadFile(file, text, sizeof(text) - 1, &got, NULL))
+		got = 0;
+	CloseHandle(file);
+	text[got] = 0;
+	if (!n || n >= sizeof(header->name) || _strnicmp(text, header->name, n) || text[n] != ' ' ||
+		strtoul(text + n + 1, &end, 16) != header->checksum || strtol(end, NULL, 10) != header->file_length)
+		return FALSE;
+	return TRUE;
+}
+
+static void shared_cache_note_write(
+	struct cached_map_file *map_file)
+{
+	char text[96];
+	unsigned long put = 0;
+	HANDLE file;
+
+	if (!map_file->header.name[0] || memchr(map_file->header.name, 0, sizeof(map_file->header.name)) == NULL)
+		return;
+	FlushFileBuffers(map_file->file);
+	file = CreateFileA(SHARED_CACHE_NOTE, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+	if (file == INVALID_HANDLE_VALUE)
+		return;
+	sprintf(text, "%s %08lx %ld\r\n", map_file->header.name, map_file->header.checksum, map_file->header.file_length);
+	WriteFile(file, text, strlen(text), &put, NULL);
+	FlushFileBuffers(file);
+	CloseHandle(file);
+}
+
 static int oxbox_shared_cache_drive(unsigned long size)
 {
 	static int known, ready;
@@ -1561,6 +1622,11 @@ static void cache_files_open_cache_files(
 			fresh the first time a launch loads it. */
 			(void)cache_map_name;
 			(void)dvd_header;
+			if (map_file_index == SHARED_CACHE_FILE_INDEX && shared_cache_note_matches(&map_file->header))
+			{
+				platform_log("shared: cache006 kept %s", map_file->header.name);
+				continue;
+			}
 #else
 			if (cache_file_read_header_from_dvd(cache_map_name, &dvd_header) &&
 				map_file->header.checksum == dvd_header.checksum &&
@@ -2321,6 +2387,20 @@ static short cached_map_files_find_map(
 			return map_file_index;
 		}
 	}
+#if defined(HALO_XBOX_TARGET)
+	/* oxbox (v1.308): a shared file's slot ("*stock") is named by its key in memory once copied
+	(cache_files_precache_map_end), but its header on the disk keeps the shared file's own name ("stock"): after a
+	boot that's what's read. Found by it too (shared_cached checks its checksum and length): stock.shared copied off a
+	disc (233 MB) was copied again at every boot */
+	if (map_name[0] == '*' && map_name[1])
+	{
+		for (map_file_index = 0; map_file_index < NUMBER_OF_CACHED_MAP_FILES; map_file_index++)
+		{
+			if (_stricmp(map_name + 1, cached_map_file_get(map_file_index)->header.name) == 0)
+				return map_file_index;
+		}
+	}
+#endif
 
 	return NONE;
 }
@@ -2539,6 +2619,23 @@ static boolean shared_reference_get(
 		{
 			shared_lookup.files[k].unpacked = shared_stored_unpacked(shared_lookup.files[k].path,
 				shared_lookup.files[k].checksum, shared_lookup.files[k].length);
+#if defined(HALO_XBOX_TARGET)
+			/* oxbox (v1.308): the game on a disc (oxbox_entry.c), stock.shared on it: copied once to the second cache
+			drive's cache file (cache006, 688 MB) and read there, as the retail game copied its maps off the disc to the
+			hard drive: read in place, a disc's drive seeks for each texture and sound as they're played (the cache copy
+			copies a file stored unpacked as it is). Without that drive it's read in place (buffered: the campaign's
+			two cache files stay for the level being left and the next) */
+			{
+				extern int oxbox_disc;
+
+				if (shared_lookup.files[k].unpacked && k == 1 && oxbox_disc && shared_cache_file_ready &&
+					(shared_lookup.files[k].path[0] | 0x20) == 'd' &&
+					shared_lookup.files[k].length < SHARED_CACHE_FILE_MAXIMUM_SIZE)
+				{
+					shared_lookup.files[k].unpacked = FALSE;
+				}
+			}
+#endif
 		}
 		shared_lookup.has = TRUE;
 	}

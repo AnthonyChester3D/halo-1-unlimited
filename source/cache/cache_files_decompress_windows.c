@@ -290,6 +290,12 @@ enum decompressor_timer
 
 /* ---------- structures */
 
+#if defined(HALO_XBOX_TARGET)
+/* oxbox (v1.308): the copy running is of a file stored unpacked, copied as it is (the copy's own structure keeps the
+retail game's size: a static of its own) */
+static boolean cache_copy_raw;
+#endif
+
 struct cache_file_header
 {
 	unsigned long header_signature;
@@ -1639,6 +1645,26 @@ static void cache_copy_run_decompression(
 		if (self->write_requests_pending > 1)
 			decompressor_timer_start(_decompressor_timer_zlib_during_write_file);
 
+#if defined(HALO_XBOX_TARGET)
+		/* oxbox (v1.308): a file stored unpacked, its bytes as they are, through the same buffers (a read buffer's
+		last is the file's end: no more than the header says is taken) */
+		if (cache_copy_raw)
+		{
+			uLong want = (uLong)(self->header.size - sizeof(self->header)) - zlib_stream->total_out;
+			uInt n = zlib_stream->avail_in < zlib_stream->avail_out ? zlib_stream->avail_in : zlib_stream->avail_out;
+
+			if ((uLong)n > want)
+				n = (uInt)want;
+			csmemcpy(zlib_stream->next_out, zlib_stream->next_in, n);
+			zlib_stream->next_in += n;
+			zlib_stream->avail_in -= n;
+			zlib_stream->next_out += n;
+			zlib_stream->avail_out -= n;
+			zlib_stream->total_out += n;
+			zlib_result = zlib_stream->total_out == (uLong)(self->header.size - sizeof(self->header)) ? Z_STREAM_END : Z_OK;
+		}
+		else
+#endif
 		zlib_result = inflate(zlib_stream, 0);
 
 		decompressor_timer_stop(_decompressor_timer_zlib);
@@ -1763,6 +1789,17 @@ static unsigned long __stdcall simple_cache_copy_thread(
 			{
 				boolean keep_going = TRUE;
 
+#if defined(HALO_XBOX_TARGET)
+				/* oxbox (v1.308): a file whose size is its length is stored unpacked (stock.shared copied off a disc,
+				cache_files_windows.c): copied as it is. A packed one is always shorter */
+				cache_copy_raw = self->read_file_size == self->header.size;
+				if (cache_copy_raw)
+				{
+					extern void platform_log(char const *format, ...);
+
+					platform_log("cache copy: %s unpacked: copied as is", self->src_name);
+				}
+#endif
 				self->write_bytes_left = self->header.size - sizeof(self->header);
 				self->async_write_bytes_left = self->write_bytes_left;
 
