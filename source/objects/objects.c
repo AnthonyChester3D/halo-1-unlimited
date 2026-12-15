@@ -200,6 +200,12 @@ static void attachments_delete(long object_index);
 static void object_create_attachments(long object_index);
 static void object_delete_attachments(long object_index);
 static void object_delete_recursive(long object_index, boolean delete_siblings);
+/* (port, v1.309: the servers' (a release Xbox's assert is logged and the game goes on; a server's halts it)) */
+#if defined(HALO_XBOX_TARGET)
+#define objects_release_game_engine_flags(object_index) ((void)0)
+#else
+static void __attribute__((noinline, cold)) objects_release_game_engine_flags(long object_index);
+#endif
 static void object_compute_function_values(long object_index);
 static void object_compute_change_colors(long object_index);
 static void object_model_nodes_error(long model_index, struct model const *model);
@@ -1884,6 +1890,7 @@ void object_delete(
 {
 	if (!network_objects_may_delete(object_index))
 		return;
+	objects_release_game_engine_flags(object_index);
 	object_delete_initial_recursive(object_index, FALSE);
 
 	return;
@@ -4325,6 +4332,7 @@ void object_delete_immediately(
 {
 	if (!network_objects_may_delete(object_index))
 		return;
+	objects_release_game_engine_flags(object_index);
 	object_delete_initial_recursive(object_index, FALSE);
 	object_delete_recursive(object_index, FALSE);
 
@@ -4411,6 +4419,36 @@ static boolean object_holds_game_engine_flag(
 
 	return FALSE;
 }
+
+#if !defined(HALO_XBOX_TARGET)
+/* port (v1.309): an object about to be deleted puts down any CTF flag or Oddball ball a unit in it holds (its riders'
+too), which only the game engine may delete: dropped where it is (units.c's unit_drop_game_engine_flags), the game
+engine sees to it as to any dropped flag. Not on a client of the distributed netcode, which deletes the host's objects
+on its word and lets go of a flag first (network_objects.c). A server's only: on an Xbox the assert is logged in a
+release build, and the game goes on; a server halts */
+static void __attribute__((noinline, cold)) objects_release_game_engine_flags(
+	long object_index)
+{
+	void unit_drop_game_engine_flags(long unit_index);
+	struct object_datum *object;
+	long child_index;
+
+	if (!game_engine_running() || network_objects_client_deleting() || !object_holds_game_engine_flag(object_index))
+		return;
+	object = object_get(object_index);
+	if (TEST_FLAG(_object_mask_unit, object->object.type))
+		unit_drop_game_engine_flags(object_index);
+	/* (a unit seated in it, or attached: the child list as it is now that flags have left it) */
+	for (child_index = object_get(object_index)->object.first_child_object_index; child_index != NONE;
+		child_index = object_get(child_index)->object.next_object_index)
+	{
+		if (TEST_FLAG(_object_mask_unit, object_get(child_index)->object.type))
+			objects_release_game_engine_flags(child_index);
+	}
+
+	return;
+}
+#endif
 
 void objects_garbage_collection(
 	void)
@@ -5090,6 +5128,7 @@ void objects_update(
 					{
 						if (TEST_FLAG(object_header->datum->object.flags, _object_deleted_when_deactivated_bit))
 						{
+							objects_release_game_engine_flags(i);
 							object_delete_initial_recursive(i, FALSE);
 						}
 						else
@@ -5568,6 +5607,8 @@ void objects_update(
 
 			if (TEST_FLAG(object_header->flags, _object_header_being_deleted_bit))
 			{
+				/* (port, v1.309: a flag picked up since it was marked: put down, not deleted with it) */
+				objects_release_game_engine_flags(DATUM_INDEX_NEW(i, object_header->identifier));
 				object_delete_recursive(DATUM_INDEX_NEW(i, object_header->identifier), FALSE);
 			}
 		}

@@ -7833,6 +7833,37 @@ boolean unit_drop_current_weapon(
 	return result;
 }
 
+#if !defined(HALO_XBOX_TARGET)
+/* port (v1.309): a CTF flag or Oddball ball the unit holds, in its hand or its inventory, put down where it is, as a
+dropped weapon is (unit_drop_item): the unit is about to be deleted (objects.c's objects_release_game_engine_flags).
+Only the game engine may delete a flag: a training server deleting a dead carrier's body, or a bot that picked the
+flag up in the tick its unit was marked for deletion (a game ending), halted (objects.c's and weapons.c's asserts) */
+void __attribute__((noinline, cold)) unit_drop_game_engine_flags(
+	long unit_index)
+{
+	short slot;
+
+	for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+	{
+		struct unit_datum *unit = unit_get(unit_index);
+		long weapon_index = unit->unit.weapon_object_indices[slot];
+
+		if (weapon_index == NONE || !weapon_is_flag(weapon_index) || infection_can_delete_skull(weapon_index))
+			continue;
+		unit_drop_item(unit_index, weapon_index);
+		unit = unit_get(unit_index);
+		unit->unit.weapon_object_indices[slot] = NONE;
+		if (unit->unit.current_weapon_index == slot)
+			unit->unit.current_weapon_index = NONE;
+		if (unit->unit.desired_weapon_index == slot)
+			unit->unit.desired_weapon_index = NONE;
+		error(_error_silent, "units: %s put its flag down: it's being deleted", tag_get_name(unit->definition_index));
+	}
+
+	return;
+}
+#endif
+
 /* port: a swap's weapon out: the one the player chose, though the weapon
 in hand is still being put away for it (a network player's choice gets to
 the host before the switch is done), not that one, their backup */
