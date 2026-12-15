@@ -1215,7 +1215,7 @@ boolean synchronize_metadata_display_name_with_profile_name(
 					{
 						if (XDeleteSaveGame(root_path, game_display_name))
 						{
-							error(_error_silent, "XDeleteSaveGame() failed to delete empty saved game metadata in rename_metadata_display_name()");
+							error(_error_silent, "XDeleteSaveGame() failed (rename_metadata_display_name)");
 						}
 					}
 				}
