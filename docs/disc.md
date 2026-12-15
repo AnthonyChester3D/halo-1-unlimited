@@ -29,8 +29,17 @@ disc's update (below). D: can't be written then, so:
   (`hmp_maps.c` roots: 0 the disc's `d:\maps`, 1 the visits, under the hard drive folder, 2 the hard drive folder's
   maps). A map in two folders is one entry, the newer copy's: everything on a disc has the disc's one date, so a newer
   copy on the hard drive wins.
-- A shared file on the disc that's read where it is (`stock.shared`) is opened buffered: the disc's sectors are 2048
-  bytes and the game reads in 512s, which an unbuffered read refused (the level never finished loading).
+- `stock.shared` isn't read from the disc as the game plays (v1.308): the first map that draws on it copies it, once,
+  to the hard drive's cache, the second cache drive's `q:\cache006.map` (688 MB; `oxbox_shared_cache_drive`), as the
+  retail game copied its maps off the disc, and textures and sounds are read from there. The cache copy copies a file
+  stored unpacked as it is (its size is its header's length: `cache_copy_raw`). Every other cache file is thrown away
+  at a launch (a copy cut short kept a whole header over missing data); this one is kept when `T:\shared_cache.txt`
+  says it's whole: written once its copy is flushed (its name, checksum and length), deleted when a copy into it
+  starts. A shared file's slot is found by its plain name too ("stock" for "*stock": the key is only in memory). In
+  xemu the copy of 233 MB took about 3 s; off a DVD it's a minute or two, once.
+- Without a second cache drive, and for a pack's shared file stored unpacked on the disc, it's read where it is,
+  opened buffered: the disc's sectors are 2048 bytes and the game reads in 512s, which an unbuffered read refused (the
+  level never finished loading).
 
 ## Updates
 
@@ -65,8 +74,8 @@ Started from a game disc's `updater` folder, or from `T:\update\updater` with th
 
 ## What hasn't been tried
 
-The xemu lab (`~/h1u-lab/r307`) played maps from the disc and from the hard drive folder, took a newer update from a
+The xemu lab (`~/h1u-lab/r307`, `r308`) played maps from the disc (and, v1.308, from the copy, kept across a reboot) and from the hard drive folder, took a newer update from a
 test server into `T:\update` and started it from the disc, fell back to the disc's game after two failed tries,
 listed the disc's maps in Manage Installed Maps, and made an image identical to mkxiso.py's. Not yet on a console:
-a burned DVD (its texture reads seek the drive), ISO loaders (whether they keep the image across the quick reboot the
+a burned DVD (the first copy's time), ISO loaders (whether they keep the image across the quick reboot the
 update and the installer use), the library and map sharing on a disc, and the F:/G: choice.

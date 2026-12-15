@@ -486,7 +486,7 @@ static void exports_find(void)
 	before it. Only once the log has its writer; never on a kernel whose header gives the table) */
 	if (log_writer)
 	{
-		platform_log("kernel: header %08lx %08lx %08lx %08lx, 3c %lx, PE %lx, exports %lx: %lu %lu %lx, %lu agree: searching",
+		platform_log("kernel: hdr %08lx %08lx %08lx %08lx 3c %lx PE %lx exp %lx: %lu %lu %lx, %lu agree",
 			exports_header[0],
 			exports_header[1], exports_header[2], exports_header[3], exports_header[15], exports_header_facts[0],
 			exports_header_facts[1], exports_header_facts[2], exports_header_facts[3], exports_header_facts[4],
@@ -725,7 +725,7 @@ static void disc_detect(void)
 	if (!_strnicmp(oxbox_image_path, "\\Device\\CdRom", 13))
 	{
 		oxbox_disc = 1;
-		platform_log("disc: started from a disc: what the game keeps goes on the hard drive");
+		platform_log("disc: started from a disc");
 		return;
 	}
 	if (_strnicmp(oxbox_image_path, update, sizeof(update) - 1))
@@ -736,11 +736,11 @@ static void disc_detect(void)
 	{
 		oxbox_disc = 2;
 		strcpy(oxbox_image_name, "T:\\update\\default.xbe");
-		platform_log("disc: the update in T:\\update, with the disc as D:");
+		platform_log("disc: the update, the disc as D:");
 		return;
 	}
 	relink_d(update);
-	platform_log("disc: started from T:\\update, but the drive has no Halo 1 Unlimited disc in it");
+	platform_log("disc: no H1U disc for T:\\update");
 }
 
 /* the hard drive's folder for the maps the player adds to a disc's game: T:\disc_home.txt's, else F: or G:, whichever
@@ -805,7 +805,7 @@ static void disc_home_choose(void)
 	strcpy(line, oxbox_disc_home);
 	strcat(line, "maps");
 	CreateDirectoryA(line, NULL);
-	platform_log("disc: the maps added to it are in %s%s", line, said ? " (chosen now)" : "");
+	platform_log("disc: maps added go in %s%s", line, said ? " (new)" : "");
 }
 
 /* started from the disc: its update in T:\update when there's one newer than the disc's own XBE, made for this disc's
@@ -826,26 +826,24 @@ static void disc_update_handover(void)
 	disc_data = release_number("d:\\opence_release.txt", "data", 1, NULL);
 	if (build <= OXBOX_BUILD_NUMBER)
 	{
-		platform_log("disc: T:\\update has v1.%lu, no newer than this disc's v1.%d: the disc's is played", build,
-			OXBOX_BUILD_NUMBER);
+		platform_log("disc: T:\\update's v1.%lu not newer than v1.%d", build, OXBOX_BUILD_NUMBER);
 		return;
 	}
 	if (data > disc_data)
 	{
-		platform_log("disc: T:\\update's v1.%lu needs a disc made by a newer installer (data %lu, this disc's %lu)", build,
-			data, disc_data);
+		platform_log("disc: T:\\update needs data %lu > %lu", data, disc_data);
 		return;
 	}
 	if (GetFileAttributesA("T:\\update\\default.xbe") == INVALID_FILE_ATTRIBUTES)
 	{
-		platform_log("disc: T:\\update has no default.xbe");
+		platform_log("disc: T:\\update: no XBE");
 		return;
 	}
 	tries = release_number("T:\\update\\starting.txt", "tries", 0, NULL);
 	if (tries >= DISC_UPDATE_TRIES)
 	{
-		platform_log("disc: T:\\update's v1.%lu didn't reach the menus %lu times running: this disc's v1.%d is played "
-			"(the installer's Update tries it again)", build, tries, OXBOX_BUILD_NUMBER);
+		platform_log("disc: T:\\update's v1.%lu failed %lu times: the disc's v1.%d", build, tries,
+			OXBOX_BUILD_NUMBER);
 		return;
 	}
 	file = CreateFileA("T:\\update\\starting.txt", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
@@ -857,9 +855,9 @@ static void disc_update_handover(void)
 		WriteFile(file, text, (unsigned long)n, &put, NULL);
 		CloseHandle(file);
 	}
-	platform_log("disc: starting the update in T:\\update (v1.%lu; this disc's v1.%d)", build, OXBOX_BUILD_NUMBER);
+	platform_log("disc: starting T:\\update's v1.%lu", build);
 	oxbox_launch_title("\\Device\\Harddisk0\\Partition1\\TDATA\\4c4a4855\\update;default.xbe");
-	platform_log("disc: the update didn't start: this disc's is played");
+	platform_log("disc: the update didn't start");
 }
 
 /* the update reached the menus: it's not counted as failing (oxbox_sdk.c's boot release) */
@@ -1094,7 +1092,7 @@ static void report_system(void)
 			if (OXBOX_THUNKS[index] > high)
 				high = OXBOX_THUNKS[index];
 		}
-		platform_log("kernel: imports %lx-%lx, %lu pages searched, table %p", low, high, exports_pages_searched,
+		platform_log("kernel: imports %lx-%lx, %lu pages, table %p", low, high, exports_pages_searched,
 			exports_table);
 		/* (the imports a BIOS sent elsewhere: those the table found, or the kernel's first 4 MB, doesn't hold) */
 		{
