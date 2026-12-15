@@ -3061,7 +3061,7 @@ static boolean network_game_client_process_messages(
 			message_packet_size,
 			&source_address)))
 		{
-			network_event("network_game_client_handle_message() failed in network_game_client_process_incoming_messages()");
+			network_event("client: a message wasn't handled");
 		}
 
 		message_packet_size = sizeof(message_packet);
@@ -3190,7 +3190,7 @@ static boolean network_game_client_idle_searching(
 		}
 		else if (!(success = network_game_client_process_incoming_messages(client)))
 		{
-			network_event("network_game_client_process_incoming_messages() failed in network_game_client_idle_searching()");
+			network_event("client: incoming messages failed (searching)");
 		}
 		else if (now - client->last_broadcast_search_time > 2000)
 		{
@@ -3229,7 +3229,7 @@ static boolean network_game_client_idle_searching(
 					}
 					else
 					{
-						network_event("network_game_client_write() failed while sending a message_client_broadcast_game_search message");
+						network_event("client: broadcast game search not sent");
 					}
 				}
 				else
@@ -3593,7 +3593,7 @@ static boolean network_game_client_idle_postgame(
 		}
 		else if (!(success = network_game_client_process_incoming_messages(client)))
 		{
-			network_event("network_game_client_process_incoming_messages() failed in network_game_client_idle_postgame()");
+			network_event("client: incoming messages failed (postgame)");
 		}
 #if defined(HALO_XBOX_TARGET)
 		network_game_client_log_stream_silence(client, "carnage report");

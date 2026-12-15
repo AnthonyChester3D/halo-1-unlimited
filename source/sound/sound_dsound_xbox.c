@@ -1626,7 +1626,7 @@ static void dsound_set_paused(
 			{
 				error(
 					_error_silent,
-					"DirectSound: you're screwed if you try to save and quit -- the devil.");
+					"DirectSound: packets left after unpausing");
 
 				channel->packet_count= 0;
 			}
@@ -1667,7 +1667,7 @@ static void dsound_flush(
 		{
 			error(
 				_error_silent,
-				"DirectSound: you're screwed if you try to save and quit -- the devil.");
+				"DirectSound: packets left after unpausing");
 
 			channel->packet_count= 0;
 		}
@@ -1839,6 +1839,23 @@ static boolean dsound_initialize(
 							&image_location,
 							&image_description) : E_FAIL;
 						oxbox_effects_image_free(effects_image);
+						{
+							/* oxbox (v1.310): what the dashboard's audio setting gives DirectSound, and whether the effects
+							program (the reverb, and the step every 3D sound's rear half goes through) reached the chip
+							(a Stellar console on release 11 couldn't read it: grenades behind heard in front) */
+							void platform_log(const char *format, ...);
+							static char const *const basic[]= {"stereo", "mono", "surround"};
+							DWORD speakers= 0;
+
+							IDirectSound_GetSpeakerConfig(dsound_globals.direct_sound, &speakers);
+							platform_log("audio: %s%s%s (%lx), effects %s (%lx)",
+								(speakers&0xFFFF)<3 ? basic[speakers&0xFFFF] : "?",
+								(speakers&0x10000) ? " + Dolby Digital" : "",
+								(speakers&0x20000) ? " + DTS" : "",
+								(unsigned long)speakers,
+								!oxbox_setting_audio_effects ? "off" : !effects_image ? "not read" : result<0 ? "refused" : "sent",
+								(unsigned long)result);
+						}
 #else
 						result= IDirectSound_DownloadEffectsImage(
 							dsound_globals.direct_sound,
