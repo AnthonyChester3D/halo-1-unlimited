@@ -706,7 +706,14 @@ function h1uServerUi(root) {
       h('div', { class: 'h1u-pool-scroll' }, [table]),
       h('p', { class: 'note', text: summary }),
       h('div', { class: 'bar' }, [save, revert])]);
+    // (a tick or a Remove re-draws the tab: the grid and the page stay where they were scrolled, not back at the top)
+    const before = section.querySelector('.h1u-pool-scroll');
+    const kept = before ? [before.scrollTop, before.scrollLeft] : null;
+    const pageX = root.scrollX, pageY = root.scrollY;
     section.replaceChildren(h('div', { class: 'grid' }, [modePanel, columnsPanel, poolPanel]));
+    const after = section.querySelector('.h1u-pool-scroll');
+    if (kept && after) { after.scrollTop = kept[0]; after.scrollLeft = kept[1]; }
+    if (root.scrollX !== pageX || root.scrollY !== pageY) root.scrollTo(pageX, pageY);
   }
 
   async function savePool(api) {
