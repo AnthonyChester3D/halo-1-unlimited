@@ -5287,6 +5287,28 @@ void game_engine_update(
 	{
 		game_engine_update_multiplayer_sound();
 		ENGINE_LAB(0)
+#if defined(HALO_LAB_DELETE_CARRIER)
+		/* (lab only, v1.309: every 20 game seconds the unit holding a flag or ball is deleted, as the purge deletes a
+		carrier's body: the flag must be put down (objects.c's objects_release_game_engine_flags), not halt the game) */
+		if (game_time_get() % 600 == 0)
+		{
+			struct object_iterator lab_iterator;
+
+			object_iterator_new(&lab_iterator, _object_mask_weapon, 0);
+			while (object_iterator_next(&lab_iterator))
+			{
+				long parent = object_get(lab_iterator.index)->object.parent_object_index;
+
+				if (weapon_is_flag(lab_iterator.index) && parent != NONE &&
+					TEST_FLAG(_object_mask_unit, object_get(parent)->object.type))
+				{
+					error(_error_silent, "lab: deleting the flag carrier %08lx", (unsigned long)parent);
+					object_delete(parent);
+					break;
+				}
+			}
+		}
+#endif
 		game_engine_update_purge();
 		ENGINE_LAB(1)
 		game_engine_update_weapons();
