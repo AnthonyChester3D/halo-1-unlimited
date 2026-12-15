@@ -12,3 +12,13 @@ a file the player changed or deleted is left as they left it (`installer/main.c`
 
 mkpackage.py packages every `.txt` in this folder, each named after a map, plain ASCII and at most 64 KB: notes go in
 this `.md` file, not in a `.txt`.
+
+## Training (v1.309)
+
+Since v1.309 each file also carries what bots learned on the laptop's training servers (`server.bot_training`,
+2026-12-09 to 12-12: 120 to 655 bot-hours a map), merged over Halo Map Porter's waypoints the way HMP's own "Train
+bots" keeps training (`tools/bot_trainer/to_hmp.py`, with the map's file as HMP's side and the runner's
+`stock~<map>.txt` as the laptop's). Its `trained <seconds> <games> <facts>` line, over an hour, has an Xbox use the
+file as it is and learn nothing more on that map (`bots.c` BOTS_TRAINED_ENOUGH_SECONDS); servers always learn. Blood
+Gulch's and Sidewinder's training stopped early (each halted a training server twice, fixed after: a dead carrier's
+flag); trained further, their files are merged again the same way.
