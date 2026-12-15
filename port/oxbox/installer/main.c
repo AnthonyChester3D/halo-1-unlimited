@@ -48,6 +48,7 @@ NAS's; with an allow_unsigned line in it, the test packages there (not signed) a
 #include "consolidate.h"
 #include "text.h"
 #include "xiso.h" /* (installer 83: a Halo kept as a disc image, read in place: its file calls) */
+#include "xisowrite.h" /* (installer 89: More..., Make a disc image) */
 
 #include "keys.h"
 #include "notices.h"
@@ -59,7 +60,7 @@ into the next program's memory) */
 #define TITLE "Halo 1 Unlimited installer"
 /* the installer's version: a package carrying a higher one can update it (tools/mkpackage.py reads it from the mark) */
 #ifndef INSTALLER_VERSION
-#define INSTALLER_VERSION 88
+#define INSTALLER_VERSION 89
 #endif
 __attribute__((used)) static struct
 {
@@ -1023,6 +1024,9 @@ struct halo
 	struct stockmaps_look stock;      /* its 13 multiplayer maps: retail, or small ones drawing on stock.shared */
 	int unfinished;                   /* (Halo 1 Unlimited's own folder being built: BUILDING_MARK in it) */
 	int iso;                          /* (installer 83) a disc image read in place (xiso.c): read only, never changed */
+	/* (installer 89) a game disc's (game_disc): where what the installer writes for it goes, its update in the game's
+	storage ("E:\TDATA\4c4a4855\update"), and the hard drive's folder for the maps added to it; "" otherwise */
+	char store[48], maps_home[48];
 	char note[40];
 	char detail[2][SCREEN_COLUMNS + 1];
 };
@@ -1033,6 +1037,48 @@ static int halo_count;
 static char last_install[160]; /* (LAST_PATH's folder: "E:\Games\Halo"; empty when none) */
 
 #define BUILDING_MARK "h1u_building.txt" /* (in Halo 1 Unlimited's own folder while it's built: own_install) */
+
+/* ---- (installer 89) the game on a disc: a disc the player made of their install (Make a disc image), burned or in an
+ISO loader, in the drive, and this installer the disc's own (its updater folder) or the copy the game's storage keeps.
+The disc can't be written: Halo 1 Unlimited's update goes in E:\TDATA\4c4a4855\update (the disc's XBE starts it, as a
+retail game starts its title update from its storage), the maps the player adds in the hard drive's folder for them
+(disc_home.txt there: the game's choice, or this one's: F: or G: with the most room, else the storage), and this
+installer's own files in update\updater. Halo isn't needed: the disc has default_retail.xbe and its maps ---- */
+static int game_disc;
+#define GAME_DISC_DRIVE "R:"
+#define GAME_DISC_DEVICE "\\Device\\CdRom0"
+#define GAME_DISC_STORE "E:\\TDATA\\" OWN_TITLE_FOLDER "\\update"
+#define GAME_DISC_HOME_NOTE "E:\\TDATA\\" OWN_TITLE_FOLDER "\\disc_home.txt"
+#define INSTALL_DATA 1   /* (opence_release.txt's "data N": the kind of stock maps this installer makes, which its game reads) */
+
+/* where an install's own files are written: its folder, or a game disc's update folder */
+static char const *write_root(struct halo const *h) { return h->store[0] ? h->store : h->path; }
+/* the folder whose maps\ the maps added to an install go in: its own, or a game disc's hard drive folder */
+static char const *added_root(struct halo const *h) { return h->maps_home[0] ? h->maps_home : h->path; }
+
+/* a file's "word N" (opence_release.txt's "build 307"): otherwise when it isn't there */
+static unsigned long release_word(char const *path, char const *word, unsigned long otherwise)
+{
+	char text[512], *at;
+	size_t n, length = strlen(word);
+	FILE *file = fopen(path, "r");
+	if (!file)
+		return otherwise;
+	n = fread(text, 1, sizeof(text) - 1, file);
+	fclose(file);
+	text[n] = 0;
+	for (at = text; (at = strstr(at, word)) != NULL; at += length)
+		if ((at == text || at[-1] == '\n') && at[length] == ' ')
+			return strtoul(at + length + 1, NULL, 10);
+	return otherwise;
+}
+
+/* the update in the game's storage is newer than the disc's own game: it's what's installed */
+static int game_disc_update_newer(void)
+{
+	return exists(GAME_DISC_STORE "\\default.xbe") && release_word(GAME_DISC_STORE "\\opence_release.txt", "build", 0) >
+		release_word(GAME_DISC_DRIVE "\\opence_release.txt", "build", 0);
+}
 
 static int ready(struct halo const *h)
 {
@@ -1231,7 +1277,8 @@ static void examine_measure(struct halo *h)
 	struct package_xbe const *main_retail = NULL, *backup_retail = NULL;
 	int main_patched = 0, backup_patched = 0;
 
-	text_print(main, sizeof(main), "%s\\default.xbe", h->path);
+	/* (installer 89: a game disc's game is its update in the storage, when that's newer than the disc's own) */
+	text_print(main, sizeof(main), "%s\\default.xbe", h->store[0] && game_disc_update_newer() ? h->store : h->path);
 	text_print(backup, sizeof(backup), "%s\\default_retail.xbe", h->path);
 	read_head(main, &main_head);
 	read_head(backup, &backup_head);
@@ -1265,6 +1312,10 @@ static void examine_measure(struct halo *h)
 			int zeros = package_pictures(&package, h->retail, at, size, GENERATED_REGIONS);
 			h->up_to_date = !file_sha256(main, at, size, zeros, digest, &made) && made == h->retail->build_size &&
 				!memcmp(digest, h->retail->build_sha256, 32);
+			/* (installer 89: a game disc's update that didn't reach the game's menus twice running isn't started by the
+			disc: Update offered again, which puts it in afresh) */
+			if (h->store[0] && release_word(GAME_DISC_STORE "\\starting.txt", "tries", 0) >= 2)
+				h->up_to_date = 0;
 		}
 	}
 	else
@@ -1390,7 +1441,7 @@ static void examine(struct halo *h)
 	struct halo_facts facts;
 	unsigned long key = examine_key(h->path);
 	char mark[220];
-	if (!examine_fresh && scan_cache_get(h->path, key, &facts, sizeof(facts)) &&
+	if (!examine_fresh && !h->store[0] && scan_cache_get(h->path, key, &facts, sizeof(facts)) &&
 		(!facts.has_retail || (package_ok && package_find(&package, facts.retail_sha256))))
 	{
 		h->state = (int)facts.state;
@@ -1668,6 +1719,68 @@ static void halos_recheck(void)
 	halos_log();
 }
 
+static int write_checked(char const *path, unsigned char const *data, unsigned long size);
+static unsigned long long drive_free(char drive);
+
+/* (installer 89) the game disc as an install (it's the one there is: player_install), added to the list when it isn't in
+it; NULL if the list is full */
+static struct halo *game_disc_halo(void)
+{
+	struct halo *h;
+	FILE *file;
+	int i;
+	for (i = 0; i < halo_count; i++)
+		if (halos[i].store[0])
+			return &halos[i];
+	if (halo_count >= MAX_HALOS)
+		return NULL;
+	h = &halos[halo_count];
+	memset(h, 0, sizeof(*h));
+	text_print(h->path, sizeof(h->path), GAME_DISC_DRIVE);
+	text_print(h->device, sizeof(h->device), GAME_DISC_DEVICE);
+	text_print(h->store, sizeof(h->store), GAME_DISC_STORE);
+	/* (the hard drive's folder for the maps added: the game's choice, else F: or G: with the most room, else the
+	storage; made, and written down for the game) */
+	if ((file = fopen(GAME_DISC_HOME_NOTE, "r")) != NULL)
+	{
+		if (!fgets(h->maps_home, sizeof(h->maps_home), file))
+			h->maps_home[0] = 0;
+		fclose(file);
+		h->maps_home[strcspn(h->maps_home, "\r\n")] = 0;
+		if (strlen(h->maps_home) < 4 || h->maps_home[1] != ':' || !(GetFileAttributesA(h->maps_home) & FILE_ATTRIBUTE_DIRECTORY) ||
+			GetFileAttributesA(h->maps_home) == INVALID_FILE_ATTRIBUTES)
+			h->maps_home[0] = 0;
+	}
+	if (!h->maps_home[0])
+	{
+		static char const drives[2] = {'F', 'G'};
+		unsigned long long best = 0;
+		char line[64];
+		int d;
+		for (d = 0; d < 2; d++)
+		{
+			unsigned long long room = drive_free(drives[d]);
+			if (room >= (2048ull << 20) && room > best)
+			{
+				best = room;
+				text_print(h->maps_home, sizeof(h->maps_home), "%c:\\Halo 1 Unlimited disc", drives[d]);
+			}
+		}
+		if (!h->maps_home[0] || (!CreateDirectoryA(h->maps_home, NULL) && !exists(h->maps_home)))
+			text_print(h->maps_home, sizeof(h->maps_home), "E:\\TDATA\\" OWN_TITLE_FOLDER);
+		text_print(line, sizeof(line), "%s\n", h->maps_home);
+		write_checked(GAME_DISC_HOME_NOTE, (unsigned char const *)line, (unsigned long)strlen(line));
+	}
+	{
+		char maps[80];
+		text_print(maps, sizeof(maps), "%s\\maps", h->maps_home);
+		CreateDirectoryA(maps, NULL);
+	}
+	examine(h);
+	halo_count++;
+	return h;
+}
+
 static void find_halos(void)
 {
 	static int looked;
@@ -1720,6 +1833,11 @@ static void find_install(void)
 	char own[260], *slash, path[260];
 	unsigned long started = GetTickCount();
 	int i;
+	if (game_disc)
+	{
+		game_disc_halo();                /* (installer 89: the disc is the install) */
+		return;
+	}
 	if (halo_count)
 	{
 		halos_recheck();
@@ -2031,6 +2149,8 @@ the install from another */
 static void note_installer(struct halo *h)
 {
 	char own[260], note[260];
+	if (h->store[0])
+		return;                          /* (installer 89: a game disc's game starts the newest installer it has) */
 	own_image(own, sizeof(own));
 	text_print(note, sizeof(note), "%s\\" UPDATER_FOLDER "\\", h->device);
 	if (!own[0] || !_strnicmp(own, note, strlen(note)) || !_strnicmp(own, "\\Device\\CdRom", 14))
@@ -2056,18 +2176,19 @@ static void install_updater(struct halo *h)
 	unsigned char *data;
 	unsigned long size;
 
-	text_print(path, sizeof(path), "%s\\opence_release.txt", h->path);
+	text_print(path, sizeof(path), "%s\\opence_release.txt", write_root(h));
 	file = fopen(path, "w");
 	if (file)
 	{
-		fprintf(file, "release %lu\nnetwork %lu\nbuild %lu\n%s\n", package.release, package.network, package.build,
-			package.name);
+		/* (installer 89: "data N", the kind of stock maps the game reads, for a game disc's update) */
+		fprintf(file, "release %lu\nnetwork %lu\nbuild %lu\ndata %d\n%s\n", package.release, package.network, package.build,
+			INSTALL_DATA, package.name);
 		fclose(file);
 	}
 	else
 		say_in(COLOUR_YELLOW, "  (couldn't write opence_release.txt: the game won't look for updates)");
 	own_image(own, sizeof(own));
-	text_print(path, sizeof(path), "%s\\" UPDATER_FOLDER "\\default.xbe", h->path);
+	text_print(path, sizeof(path), "%s\\" UPDATER_FOLDER "\\default.xbe", write_root(h));
 	if (!from_device(own, own_file, sizeof(own_file)))
 	{
 		say_in(COLOUR_YELLOW, "  (this installer isn't on the hard drive: no updater copied)");
@@ -2076,15 +2197,15 @@ static void install_updater(struct halo *h)
 	if (!_stricmp(own_file, path))
 		return;                        /* (this is that folder's updater) */
 	data = read_whole(own_file, &size);
-	text_print(path, sizeof(path), "%s\\" UPDATER_FOLDER, h->path);
+	text_print(path, sizeof(path), "%s\\" UPDATER_FOLDER, write_root(h));
 	CreateDirectoryA(path, NULL);
-	text_print(path, sizeof(path), "%s\\" UPDATER_FOLDER "\\default.xbe", h->path);
+	text_print(path, sizeof(path), "%s\\" UPDATER_FOLDER "\\default.xbe", write_root(h));
 	if (!data || write_checked(path, data, size))
 		say_in(COLOUR_YELLOW, "  (couldn't copy the installer to updater\\default.xbe: the game can't update itself)");
 	else
 		say("Copied this installer to updater\\default.xbe (the game's updater)");
 	free(data);
-	text_print(path, sizeof(path), "%s\\" UPDATER_FOLDER "\\opence.oxpk", h->path);
+	text_print(path, sizeof(path), "%s\\" UPDATER_FOLDER "\\opence.oxpk", write_root(h));
 	if (copy_file(PACKAGE_PATH, path))
 		say_in(COLOUR_YELLOW, "  (couldn't copy the package to updater\\opence.oxpk: the game's updater can only update)");
 	else
@@ -2226,7 +2347,7 @@ static int kept_pictures_read(struct halo *h, struct kept_pictures const *key)
 	unsigned char *data, sha[32];
 	unsigned long size;
 	int right;
-	text_print(path, sizeof(path), "%s\\" UPDATER_FOLDER "\\pictures.bin", h->path);
+	text_print(path, sizeof(path), "%s\\" UPDATER_FOLDER "\\pictures.bin", write_root(h));
 	if (!(data = read_whole(path, &size)))
 		return 1;
 	right = size == sizeof(*key) + KEPT_PICTURES_SIZE && !memcmp(data, key, offsetof(struct kept_pictures, sha));
@@ -2256,9 +2377,9 @@ static void kept_pictures_write(struct halo *h, struct kept_pictures const *key)
 	memcpy(data + sizeof(*key), pictures, PICTURES_SIZE);
 	memcpy(data + sizeof(*key) + PICTURES_SIZE, header, HEADER_COUNT * HEADER_SIZE);
 	sha256(data + sizeof(*key), KEPT_PICTURES_SIZE, kept->sha);
-	text_print(path, sizeof(path), "%s\\" UPDATER_FOLDER, h->path);
+	text_print(path, sizeof(path), "%s\\" UPDATER_FOLDER, write_root(h));
 	CreateDirectoryA(path, NULL);
-	text_print(path, sizeof(path), "%s\\" UPDATER_FOLDER "\\pictures.bin", h->path);
+	text_print(path, sizeof(path), "%s\\" UPDATER_FOLDER "\\pictures.bin", write_root(h));
 	log_file(write_checked(path, data, sizeof(*key) + KEPT_PICTURES_SIZE) ? "pictures: couldn't keep them in updater\\pictures.bin" :
 		"pictures: kept in updater\\pictures.bin");
 	free(data);
@@ -2275,10 +2396,17 @@ static int install(struct halo *h)
 	struct kept_pictures key;
 	unsigned long started = GetTickCount(), retail_ms, pictures_ms, written_ms, checked_ms;
 
-	text_print(main, sizeof(main), "%s\\default.xbe", h->path);
+	/* (installer 89: a game disc's update is written in the game's storage; what it's made from, read from the disc) */
+	text_print(main, sizeof(main), "%s\\default.xbe", write_root(h));
 	text_print(backup, sizeof(backup), "%s\\default_retail.xbe", h->path);
-	text_print(temp, sizeof(temp), "%s\\default.xbe.new", h->path);
+	text_print(temp, sizeof(temp), "%s\\default.xbe.new", write_root(h));
 	text_print(ui_map, sizeof(ui_map), "%s\\maps\\ui.map", h->path);
+	if (h->store[0])
+	{
+		CreateDirectoryA("E:\\TDATA", NULL);
+		CreateDirectoryA("E:\\TDATA\\" OWN_TITLE_FOLDER, NULL);
+		CreateDirectoryA(h->store, NULL);
+	}
 	text_print(line, sizeof(line), "Installing OpenCE in %s", h->path);
 	heading(line);
 	log_clear();
@@ -2299,7 +2427,22 @@ static int install(struct halo *h)
 		retail_free(&r);
 		return 1;
 	}
-	if (!free_space(h->path, (unsigned long long)h->retail->build_size + r.size + 1024 * 1024))
+	/* (installer 89: a game disc made by an installer whose stock maps this one's game can't read: a new disc is needed) */
+	if (h->store[0])
+	{
+		char release[40];
+		unsigned long disc_data;
+		text_print(release, sizeof(release), "%s\\opence_release.txt", h->path);
+		disc_data = release_word(release, "data", 1);
+		if (disc_data < INSTALL_DATA)
+		{
+			say_in(COLOUR_RED, "This version needs a disc made with it: make a new disc from an install on a hard drive "
+				"(More..., Make a disc image).");
+			retail_free(&r);
+			return 1;
+		}
+	}
+	if (!free_space(write_root(h), (unsigned long long)h->retail->build_size + r.size + 1024 * 1024))
 	{
 		say_in(COLOUR_RED, "Not enough room on the drive (%lu KB needed).", (h->retail->build_size + r.size) / 1024 + 1024);
 		retail_free(&r);
@@ -2392,8 +2535,20 @@ static int install(struct halo *h)
 		say("(The retail XBE is safe in default_retail.xbe.)");
 		return 1;
 	}
-	install_stock_files(h, "showcase", package.showcase_count, package_showcase_file);
-	install_stock_files(h, "bots", package.bots_count, package_bots_file);
+	if (!h->store[0])
+	{
+		install_stock_files(h, "showcase", package.showcase_count, package_showcase_file);
+		install_stock_files(h, "bots", package.bots_count, package_bots_file);
+	}
+	else
+	{
+		/* (a game disc: its stock maps' showcase and bot files stay the disc's; the update starts afresh, not counted as
+		failing before) */
+		char note[80];
+		text_print(note, sizeof(note), "%s\\starting.txt", h->store);
+		DeleteFileA(note);
+		log_file("game disc: the update is in the game's storage; the disc's showcase and bot files stay as they are");
+	}
 	install_updater(h);
 	own_title_folders();
 	downloads_default(h);
@@ -2405,7 +2560,8 @@ static int install(struct halo *h)
 			written_ms - pictures_ms, checked_ms - written_ms, all_ms - checked_ms);
 		log_file(times);
 	}
-	say_in(COLOUR_GREEN, "Done: OpenCE is this folder's default.xbe.");
+	say_in(COLOUR_GREEN, h->store[0] ? "Done: the disc's update is in the game's storage." :
+		"Done: OpenCE is this folder's default.xbe.");
 	return 0;
 }
 
@@ -3774,6 +3930,8 @@ static void map_pack(struct halo *h)
 	stock_maps_folder(stock, sizeof(stock));
 	/* (what's imported goes in that install's own folder, the starred one: never E:'s storage) */
 	text_print(packs_storage, sizeof(packs_storage), "%.*s", stock[0] ? (int)strlen(stock) - 5 : 0, stock);
+	if (game_disc && game_disc_halo())
+		text_print(packs_storage, sizeof(packs_storage), "%s", game_disc_halo()->maps_home);   /* (installer 89: the disc can't be written) */
 	packs_scan(h->path, stock, &scan);
 	if (can_import(h) && !packs_storage[0])
 	{
@@ -3989,6 +4147,12 @@ static void auto_update(void)
 
 	auto_mode = 1;
 	log_file("auto update (the game's updater)");
+	if (game_disc)
+	{
+		/* (installer 89: the game on a disc: its update goes in the game's storage) */
+		h = game_disc_halo();
+		goto found;
+	}
 	/* (its folder: own_folder's, as a file in it) */
 	drive_target(own_drive, own, sizeof(own));
 	if (own[0] && own[strlen(own) - 1] != '\\')
@@ -4007,6 +4171,7 @@ static void auto_update(void)
 			text_print(updater_halo, sizeof(updater_halo), "%s", folder);
 		}
 	}
+found:
 	if (!h)
 	{
 		heading("Updating Halo 1 Unlimited");
@@ -4386,6 +4551,19 @@ static void library_background_fetch(void)
 }
 
 /* the pictures file kept beside the install (its updater folder) */
+/* (installer 89) the library's states: a game disc's maps (read only) and the hard drive's folder's for the ones added */
+static void library_states_here(struct halo const *h, struct library *from, char const *maps)
+{
+	char disc[48];
+	if (!h || !h->maps_home[0])
+	{
+		library_states(from, maps);
+		return;
+	}
+	text_print(disc, sizeof(disc), "%s\\maps", h->path);
+	library_states_both(from, maps, disc);
+}
+
 static void library_pictures_load(struct halo *h)
 {
 	char folder[300], error[256];
@@ -4393,7 +4571,8 @@ static void library_pictures_load(struct halo *h)
 	library_pictures_ok = 0;
 	if (!h || library.format < 2 || !library.pictures_file[0])
 		return;
-	text_print(folder, sizeof(folder), "%s\\updater", h->path);
+	/* (installer 89: a game disc's game reads them from its storage, T:) */
+	text_print(folder, sizeof(folder), h->store[0] ? "E:\\TDATA\\" OWN_TITLE_FOLDER : "%s\\updater", h->path);
 	CreateDirectoryA(folder, NULL);
 	text_print(library_cache, sizeof(library_cache), "%s\\library_pictures.bin", folder);
 	player_heading("Download New Maps");
@@ -4686,8 +4865,8 @@ static int shelf_run(struct halo *h, char const *title)
 	char root[4];
 	int jobs, i, got = 0, failed = 0, used = 0;
 	struct menu_item sure[2] = {{"Start downloading", NULL, 0}, {"Back", NULL, 0}};
-	text_print(maps, sizeof(maps), "%s\\maps", h->path);
-	library_states(&library, maps);
+	text_print(maps, sizeof(maps), "%s\\maps", added_root(h));
+	library_states_here(h, &library, maps);
 	jobs = queue_make(&bytes, &room);
 	if (!jobs)
 	{
@@ -4744,7 +4923,7 @@ static int shelf_run(struct halo *h, char const *title)
 			log_file(text);
 		}
 	}
-	library_states(&library, maps);
+	library_states_here(h, &library, maps);
 	for (i = 0; i < library.count; i++)
 		if (library.items[i].state == LIBRARY_INSTALLED)
 			library.items[i].marked = 0;
@@ -5009,7 +5188,7 @@ static void player_shelf(struct halo *h, int shelf)
 {
 	char maps[200];
 	int sort = SORT_NAME, chosen = 0, first = 0, picture_of = -3, rebuild = 1;
-	text_print(maps, sizeof(maps), "%s\\maps", h->path);
+	text_print(maps, sizeof(maps), "%s\\maps", added_root(h));
 	for (;;)
 	{
 		int r, b, marked = 0, row;
@@ -5017,7 +5196,7 @@ static void player_shelf(struct halo *h, int shelf)
 		char sizes[24], state[12], line[100];
 		if (rebuild)
 		{
-			library_states(&library, maps);
+			library_states_here(h, &library, maps);
 			shelf_build(shelf, sort);
 			rebuild = 0;
 			if (chosen >= shelf_row_count)
@@ -5194,8 +5373,8 @@ static int library_main_note(struct halo *h)
 		from = &library_background;
 	else
 		return -1;
-	text_print(maps, sizeof(maps), "%s\\maps", h->path);
-	library_states(from, maps);
+	text_print(maps, sizeof(maps), "%s\\maps", added_root(h));
+	library_states_here(h, from, maps);
 	{
 		/* (library_updates counts the list in use: the start's own fetch is counted as it would be) */
 		struct library keep = library;
@@ -5219,7 +5398,7 @@ static void player_download(struct halo *h)
 		page("Download New Maps", "The map library has nothing in it yet.");
 		return;
 	}
-	text_print(maps, sizeof(maps), "%s\\maps", h->path);
+	text_print(maps, sizeof(maps), "%s\\maps", added_root(h));
 	library_settle(&library, maps);
 	for (;;)
 	{
@@ -5233,7 +5412,7 @@ static void player_download(struct halo *h)
 			"Maps for system link, online and split screen, each one on its own.",
 			"Custom campaigns, each a whole pack of levels.",
 			"Whole map packs: or get a pack's maps one at a time from Multiplayer Maps."};
-		library_states(&library, maps);
+		library_states_here(h, &library, maps);
 		memset(items, 0, sizeof(items));
 		for (s = 0; s < SHELF_COUNT; s++)
 		{
@@ -5298,6 +5477,7 @@ struct installed
 	unsigned long long bytes;
 	unsigned long plays, order; /* (the game's stats: plays, and when it was last played as a count) */
 	int marked;
+	int on_disc;             /* (installer 89) on a game disc: listed, not deleted */
 };
 
 static struct installed *installed;
@@ -5354,7 +5534,7 @@ static int map_folder(char const *folder)
 	return is;
 }
 
-static void installed_add(char const *maps, char const *folder, char const *pack)
+static void installed_add(char const *maps, char const *folder, char const *pack, int on_disc)
 {
 	struct installed *e;
 	char path[300], info[300], line[100];
@@ -5371,6 +5551,7 @@ static void installed_add(char const *maps, char const *folder, char const *pack
 	memset(e, 0, sizeof(*e));
 	text_print(e->folder, sizeof(e->folder), "%s", folder);
 	text_print(e->pack, sizeof(e->pack), "%s", pack);
+	e->on_disc = on_disc;
 	text_print(path, sizeof(path), "%s\\%s", maps, folder);
 	e->bytes = folder_bytes(path, 1);
 	text_print(e->name, sizeof(e->name), "%s", strrchr(folder, '\\') ? strrchr(folder, '\\') + 1 : folder);
@@ -5427,12 +5608,14 @@ static void installed_stats(void)
 	fclose(file);
 }
 
-static void installed_scan(char const *maps)
+/* (on_disc: a game disc's maps, added to the hard drive's folder's) */
+static void installed_scan(char const *maps, int on_disc)
 {
 	WIN32_FIND_DATAA found, inner;
 	char pattern[300], path[300], sub[300], folder[200];
 	HANDLE find, inside;
-	installed_count = 0;
+	if (!on_disc)
+		installed_count = 0;
 	text_print(pattern, sizeof(pattern), "%s\\*", maps);
 	find = FindFirstFileA(pattern, &found);
 	if (find == INVALID_HANDLE_VALUE)
@@ -5445,7 +5628,7 @@ static void installed_scan(char const *maps)
 		text_print(path, sizeof(path), "%s\\%s", maps, found.cFileName);
 		if (map_folder(path))
 		{
-			installed_add(maps, found.cFileName, "");
+			installed_add(maps, found.cFileName, "", on_disc);
 			continue;
 		}
 		/* (a pack's folder, Library's too: its maps' folders) */
@@ -5463,7 +5646,7 @@ static void installed_scan(char const *maps)
 			if (!map_folder(map))
 				continue;
 			text_print(folder, sizeof(folder), "%s\\%s", found.cFileName, inner.cFileName);
-			installed_add(maps, folder, found.cFileName);
+			installed_add(maps, folder, found.cFileName, on_disc);
 		} while (FindNextFileA(inside, &inner));
 		FindClose(inside);
 	} while (FindNextFileA(find, &found));
@@ -5573,7 +5756,9 @@ static void player_manage(struct halo *h)
 	int chosen = 0, first = 0, picture_of = -3, rescan = 1, *rows = NULL, row_count = 0;
 	if (!h)
 		return;
-	text_print(maps, sizeof(maps), "%s\\maps", h->path);
+	char disc_maps[48];
+	text_print(maps, sizeof(maps), "%s\\maps", added_root(h));
+	text_print(disc_maps, sizeof(disc_maps), "%s\\maps", h->path);
 	for (;;)
 	{
 		int r, b, k, marked = 0;
@@ -5583,7 +5768,9 @@ static void player_manage(struct halo *h)
 			player_heading("Manage Installed Maps");
 			screen_text(MENU_TOP, 1, COLOUR_GREY, "Looking at the maps on this Xbox...");
 			screen_show();
-			installed_scan(maps);
+			installed_scan(maps, 0);
+			if (h->maps_home[0])
+				installed_scan(disc_maps, 1);   /* (installer 89: a game disc's own maps: listed, not deleted) */
 			rescan = 0;
 			chosen = first = 0;
 			picture_of = -3;
@@ -5637,8 +5824,9 @@ static void player_manage(struct halo *h)
 				continue;
 			}
 			screen_text(row, 1, COLOUR_RED, "%c", installed[at].marked ? 'x' : ' ');
-			screen_text(row, 3, first + r == chosen ? COLOUR_WHITE : COLOUR_GREEN, "%-24.24s %7s", installed[at].name,
-				size_text(installed[at].bytes, sizes, sizeof(sizes)));
+			screen_text(row, 3, first + r == chosen ? COLOUR_WHITE : installed[at].on_disc ? COLOUR_GREY : COLOUR_GREEN,
+				"%-24.24s %7s", installed[at].name, installed[at].on_disc ? "disc" : size_text(installed[at].bytes, sizes,
+				sizeof(sizes)));
 			if (first + r == chosen)
 				screen_shade(row, 0, SHELF_PICTURE_COLUMN - 1, COLOUR_BAR);
 		}
@@ -5661,7 +5849,7 @@ static void player_manage(struct halo *h)
 					DWORD got = 0;
 					int ok = 0;
 					picture_of = at;
-					text_print(path, sizeof(path), "%s\\%s\\preview.bin", maps, e->folder);
+					text_print(path, sizeof(path), "%s\\%s\\preview.bin", e->on_disc ? disc_maps : maps, e->folder);
 					file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
 					if (raw && file != INVALID_HANDLE_VALUE)
 						ok = ReadFile(file, raw, LIBRARY_PICTURE_SIZE, &got, NULL) && got == LIBRARY_PICTURE_SIZE &&
@@ -5723,6 +5911,9 @@ static void player_manage(struct halo *h)
 			chosen = first = 0;
 			picture_of = -3;
 		}
+		else if (b == A && rows[chosen] >= 0 && installed[rows[chosen]].on_disc)
+			page("Manage Installed Maps", "That map is on the disc: it can't be deleted. Maps you add go on the hard drive, "
+				"and those can.");
 		else if (b == A && rows[chosen] >= 0)
 			installed[rows[chosen]].marked = !installed[rows[chosen]].marked;
 		else if (b == Y && rows[chosen] >= 0 && installed[rows[chosen]].pack[0])
@@ -5730,10 +5921,10 @@ static void player_manage(struct halo *h)
 			char const *pack = installed[rows[chosen]].pack;
 			int all = 1;
 			for (k = 0; k < installed_count; k++)
-				if (!_stricmp(installed[k].pack, pack) && !installed[k].marked)
+				if (!_stricmp(installed[k].pack, pack) && !installed[k].marked && !installed[k].on_disc)
 					all = 0;
 			for (k = 0; k < installed_count; k++)
-				if (!_stricmp(installed[k].pack, pack))
+				if (!_stricmp(installed[k].pack, pack) && !installed[k].on_disc)
 					installed[k].marked = !all;
 		}
 		else if (b == START && marked)
@@ -5748,7 +5939,7 @@ static void player_manage(struct halo *h)
 				player_heading("Manage Installed Maps");
 				screen_text(MENU_TOP, 1, COLOUR_GREY, "Deleting...");
 				screen_show();
-				installed_delete(h->path);
+				installed_delete(added_root(h));
 				rescan = 1;
 			}
 		}
@@ -5764,6 +5955,8 @@ static void player_manage(struct halo *h)
 static struct halo *player_install(void)
 {
 	int i;
+	if (game_disc)
+		return game_disc_halo();         /* (installer 89: the disc in the drive is the game) */
 	for (i = 0; i < halo_count; i++)
 		if (is_last_install(&halos[i]) && halos[i].state == INSTALLED && !halos[i].unfinished)
 			return &halos[i];
@@ -7017,6 +7210,8 @@ static int packs_look(char *stock, int size)
 		return 0;
 	stock_maps_folder(stock, size);
 	text_print(packs_storage, sizeof(packs_storage), "%.*s", stock[0] ? (int)strlen(stock) - 5 : 0, stock);
+	if (game_disc && game_disc_halo())
+		text_print(packs_storage, sizeof(packs_storage), "%s", game_disc_halo()->maps_home);   /* (installer 89: the disc can't be written) */
 	if (packs_listed)
 		return 1;
 	{
@@ -7404,7 +7599,7 @@ static int send_logs(struct halo *h, int ask)
 	player_heading("Sending your logs");
 	screen_text(MENU_TOP, 1, COLOUR_GREY, "Packing the logs and sending them...");
 	screen_show();
-	if (logs_send(logs_url(), h ? h->path : NULL, LOG_PATH, package_ok ? package.build : 0, INSTALLER_VERSION, developer,
+	if (logs_send(logs_url(), h ? (h->store[0] ? "E:\\TDATA\\" OWN_TITLE_FOLDER : h->path) : NULL, LOG_PATH, package_ok ? package.build : 0, INSTALLER_VERSION, developer,
 		code, &files, &kilobytes, &removed, &left, &stuck, &report, error))
 	{
 		text_print(text, sizeof(text), "logs: not sent: %s", error);
@@ -7453,32 +7648,146 @@ static int game_asked_for_logs(void)
 	return 1;
 }
 
+/* ---- (installer 89) Make a disc image: the install as an Xbox disc image (xisowrite.c: this console's own files left out),
+to burn to a DVD or load with a disc image loader. The game on it (v1.307 and later) keeps what it adds on the hard
+drive, and the installer on it takes updates into the game's storage (game_disc) ---- */
+
+static int image_progress(void *context, unsigned long long done, unsigned long long total)
+{
+	int bar = total ? (int)(done * 40 / total) : 0, i;
+	char line[41];
+	(void)context;
+	for (i = 0; i < 40; i++)
+		line[i] = i < bar ? '#' : '.';
+	line[40] = 0;
+	screen_row(MENU_TOP + 2, COLOUR_BLACK);
+	screen_text(MENU_TOP + 2, 1, COLOUR_WHITE, "[%s] %lu of %lu MB", line, (unsigned long)(done >> 20),
+		(unsigned long)(total >> 20));
+	screen_show();
+	return poll_input() == B;
+}
+
+static void player_disc_image(struct halo *h)
+{
+	static char const drives[3] = {'F', 'G', 'E'};
+	struct menu_item sure[2] = {{"Make it", NULL, 0}, {"Back", NULL, 0}};
+	unsigned long long total, room, best = 0;
+	unsigned long files, started;
+	char error[256], text[1000], base[64], line[300];
+	int d, drive = -1, result;
+	if (!h || h->store[0])
+		return;
+	if (!h->up_to_date || !package_ok)
+	{
+		page("Make a disc image", "Update Halo 1 Unlimited first: the disc image is made of this installer's version, whose "
+			"game can play from a disc.");
+		return;
+	}
+	player_heading("Make a disc image");
+	screen_text(MENU_TOP, 1, COLOUR_GREY, "Looking at Halo 1 Unlimited's files...");
+	screen_show();
+	/* (the disc's installer is this one, with its package: the game on the disc starts it for updates and the rest) */
+	quiet = 1;
+	install_updater(h);
+	quiet = 0;
+	if (xiso_write_measure(h->path, &total, &files, error, sizeof(error)))
+	{
+		text_print(line, sizeof(line), "disc image: %s", error);
+		log_file(line);
+		text_print(text, sizeof(text), "It can't be made: %s.", error);
+		page("Make a disc image", text);
+		return;
+	}
+	for (d = 0; d < 3; d++)
+	{
+		room = drive_free(drives[d]);
+		if (room >= total + (64ull << 20) && room > best)
+		{
+			best = room;
+			drive = d;
+		}
+	}
+	if (drive < 0)
+	{
+		text_print(text, sizeof(text), "There isn't room for it: the disc image is %s, and needs that much free on E:, F: "
+			"or G:.", space_text(total));
+		page("Make a disc image", text);
+		return;
+	}
+	text_print(base, sizeof(base), "%c:\\Halo 1 Unlimited", drives[drive]);
+	/* (too big for a single-layer DVD, or for one file on the hard drive: said first, on a page of its own) */
+	if (total > 4480ull * 1048576ull)
+	{
+		text_print(text, sizeof(text), "The disc image would be %s: bigger than a single-layer DVD (4.3 GB). It needs a "
+			"dual-layer disc, or a disc image loader.%s", space_text(total), total > XISO_SPLIT_SIZE ? "\n\nIt's written in "
+			"two parts, .1.iso and .2.iso: the hard drive can't hold a file that big in one piece." : "");
+		if (page_keys("Make a disc image", text, "B: back    A: continue") != A)
+			return;
+	}
+	text_print(text, sizeof(text), "Halo 1 Unlimited (%lu files, %s) as %s%s on %c:: burn it to a DVD, or load it with a "
+		"disc image loader. From the disc, the game keeps the maps you add and its updates on the hard drive.", files,
+		space_text(total), base + 3, total > XISO_SPLIT_SIZE ? ".1.iso and .2.iso" : ".iso", drives[drive]);
+	if (menu("Make a disc image?", text, sure, 2, 0) != 0)
+		return;
+	player_heading("Making a disc image");
+	screen_text(MENU_TOP, 1, COLOUR_GREY, "Writing %s.iso (B: stop)...", base);
+	screen_show();
+	text_print(line, sizeof(line), "disc image: %s (%lu files, %lu MB) into %s", h->path, files, (unsigned long)(total >> 20),
+		base);
+	log_file(line);
+	started = GetTickCount();
+	result = xiso_write(h->path, base, image_progress, NULL, error, sizeof(error));
+	flush_drive(base);
+	text_print(line, sizeof(line), "disc image: %s in %lu s%s%s", result == XISO_WRITE_CANCELLED ? "stopped" : result ?
+		"failed" : "made", (GetTickCount() - started) / 1000, result && result != XISO_WRITE_CANCELLED ? ": " : "",
+		result && result != XISO_WRITE_CANCELLED ? error : "");
+	log_file(line);
+	if (result == XISO_WRITE_CANCELLED)
+		page("Make a disc image", "Stopped: nothing was left on the hard drive.");
+	else if (result)
+	{
+		text_print(text, sizeof(text), "It couldn't be made: %s.", error);
+		page("Make a disc image", text);
+	}
+	else
+	{
+		text_print(text, sizeof(text), "Done: %s%s is on %c:.\n\nCopy it to a PC (FTP) to burn it, or load it with your "
+			"disc image loader.", base + 3, total > XISO_SPLIT_SIZE ? ".1.iso and .2.iso" : ".iso", drives[drive]);
+		page("Make a disc image", text);
+	}
+}
+
 static void player_more(struct halo *h)
 {
 	/* (Send logs first: a player pressing A over and over lands on it, which asks first, not on Rebuild) */
-	static struct menu_item const all[4] = {
+	static struct menu_item const all[5] = {
 		{"Send logs", "Something went wrong? Send Halo 1 Unlimited's logs to its developers (you choose each time: "
 			"nothing is ever sent otherwise).", 0},
+		{"Make a disc image", "Halo 1 Unlimited as an Xbox disc image, to burn to a DVD or load with a disc image loader.", 0},
 		{"Rebuild original Halo", "Your original Halo, made again exactly as it came from Halo 1 Unlimited's maps, in a "
 			"folder of its own (about half an hour). Halo 1 Unlimited isn't changed.", 0},
 		{"About", NULL, 0},
 		{"Back", NULL, 0}};
-	enum { LOGS, REBUILD, ABOUT, BACK };
-	struct menu_item items[4];
-	int actions[4], k, i, original = 0, count = 0;
+	enum { LOGS, IMAGE, REBUILD, ABOUT, BACK };
+	struct menu_item items[5];
+	int actions[5], k, i, original = 0, count = 0;
 	char about[400];
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < 5; i++)
 	{
 		if (i == LOGS && !logs_url()[0])
 			continue;              /* (no address for them yet: no item) */
+		if (i == IMAGE && (!h || game_disc))
+			continue;              /* (installer 89: of an install on the hard drive) */
 		items[count] = all[i];
-		items[count].disabled = i == REBUILD && !h;
+		items[count].disabled = i == REBUILD && (!h || game_disc);   /* (installer 89: not from a game disc) */
 		actions[count++] = i;
 	}
 	while ((k = menu("More", NULL, items, count, 0)) >= 0 && actions[k] != BACK)
 	{
 		if (actions[k] == LOGS)
 			send_logs(h, 1);
+		else if (actions[k] == IMAGE)
+			player_disc_image(h);
 		else if (actions[k] == REBUILD && h)
 		{
 			struct menu_item sure[2] = {{"Rebuild it", NULL, 0}, {"Back", NULL, 0}};
@@ -7505,8 +7814,9 @@ static void player_more(struct halo *h)
 		}
 		else if (actions[k] == ABOUT)
 		{
-			text_print(about, sizeof(about), "%s\n\nInstaller version %d.\n%s", package_ok ? package.name :
-				"No Halo 1 Unlimited package is beside this installer.", INSTALLER_VERSION, h ? h->path : "");
+			text_print(about, sizeof(about), "%s\n\nInstaller version %d.\n%s%s", package_ok ? package.name :
+				"No Halo 1 Unlimited package is beside this installer.", INSTALLER_VERSION, h ? h->path : "",
+				game_disc && h ? " (Halo 1 Unlimited's disc; what's added is on the hard drive)" : "");
 			page("About", about);
 		}
 	}
@@ -7960,6 +8270,95 @@ static void disc_main(void)
 	launch_halo(h);
 }
 
+/* (installer 89) a package's release and build, from its header (0 when it can't be read) */
+static void package_peek(char const *path, unsigned long *release, unsigned long *build)
+{
+	unsigned char head[128];
+	FILE *file = fopen(path, "rb");
+	*release = *build = 0;
+	if (!file)
+		return;
+	if (fread(head, 1, sizeof(head), file) == sizeof(head) && !memcmp(head, "OXPK", 4) && u32(head + 4) >= 2)
+	{
+		*release = u32(head + 116);
+		*build = u32(head + 124);
+	}
+	fclose(file);
+}
+
+/* (installer 89) started from a game disc's updater folder, or from the copy of it in the game's storage with the disc in
+the drive: game_disc set, and that copy made the newest installer there is (this one copied there when it's newer; the
+newer one there started instead, unless the game asked for the logs), and its folder this one's own (its log, settings,
+package). 0: not a game disc (an installer's disc, or no disc in the drive) */
+#define GAME_DISC_UPDATER_DEVICE "\\Device\\Harddisk0\\Partition1\\TDATA\\" OWN_TITLE_FOLDER "\\update\\updater"
+static int game_disc_start(int game_logs)
+{
+	char own[260], to[200], line[300], *name;
+	int own_is_store;
+	FILE *file;
+	kernel_image(own, sizeof(own));
+	own_is_store = !_strnicmp(own, GAME_DISC_UPDATER_DEVICE "\\", sizeof(GAME_DISC_UPDATER_DEVICE));
+	if (!own_is_store && _strnicmp(own, "\\Device\\CdRom", 13))
+		return 0;
+	nxMountDrive(GAME_DISC_DRIVE[0], GAME_DISC_DEVICE "\\");
+	if (!exists(GAME_DISC_DRIVE "\\maps\\ui.map") || !exists(GAME_DISC_DRIVE "\\default_retail.xbe") ||
+		!exists(GAME_DISC_DRIVE "\\default.xbe"))
+	{
+		if (own_is_store)
+			log_file("game disc: started from the game's storage, but no Halo 1 Unlimited disc is in the drive");
+		return 0;
+	}
+	game_disc = 1;
+	log_file("game disc: Halo 1 Unlimited's disc is in the drive: the game's update and what's added go on the hard drive");
+	CreateDirectoryA("E:\\TDATA", NULL);
+	CreateDirectoryA("E:\\TDATA\\" OWN_TITLE_FOLDER, NULL);
+	CreateDirectoryA(GAME_DISC_STORE, NULL);
+	CreateDirectoryA(GAME_DISC_STORE "\\updater", NULL);
+	if (!own_is_store && (name = strrchr(own, '\\')) != NULL)
+	{
+		unsigned long own_release, own_build, there_release, there_build;
+		package_peek(PACKAGE_PATH, &own_release, &own_build);
+		package_peek(GAME_DISC_STORE "\\updater\\opence.oxpk", &there_release, &there_build);
+		if (exists(GAME_DISC_STORE "\\updater\\default.xbe") && (there_release > own_release ||
+			(there_release == own_release && there_build > own_build)))
+		{
+			if (!game_logs)
+			{
+				text_print(line, sizeof(line), "game disc: the storage's installer is newer (build %lu, this disc's %lu): "
+					"starting it", there_build, own_build);
+				log_file(line);
+				launch(GAME_DISC_UPDATER_DEVICE "\\default.xbe");
+			}
+		}
+		else
+		{
+			/* (this one, the newest: copied there, its package and developer.ini with it) */
+			text_print(to, sizeof(to), "%s\\updater\\default.xbe", GAME_DISC_STORE);
+			if (copy_file(own_path(name + 1), to))
+				log_file("game disc: couldn't copy this installer to the game's storage");
+			text_print(to, sizeof(to), "%s\\updater\\opence.oxpk", GAME_DISC_STORE);
+			if (package_ok && copy_file(PACKAGE_PATH, to))
+				log_file("game disc: couldn't copy the package to the game's storage");
+			if (exists(own_path("developer.ini")))
+			{
+				text_print(to, sizeof(to), "%s\\updater\\developer.ini", GAME_DISC_STORE);
+				copy_file(own_path("developer.ini"), to);
+			}
+		}
+		own_drive_mount(GAME_DISC_UPDATER_DEVICE);
+	}
+	flush_drive("E:\\");
+	if (log_pending[0] && (file = fopen(LOG_PATH, "a")) != NULL)
+	{
+		fputs(log_pending, file);
+		fclose(file);
+	}
+	log_pending[0] = 0;
+	text_print(line, sizeof(line), "game disc: this installer's folder is %c: (the game's storage's update\\updater)", own_drive);
+	log_file(line);
+	return 1;
+}
+
 int main(void)
 {
 	int game_logs;
@@ -7982,7 +8381,8 @@ int main(void)
 	notices_write();
 	package_read();
 	game_logs = game_asked_for_logs();
-	if (exists(own_path(HERE_NOTE)))
+	game_disc_start(game_logs);          /* (installer 89: a game disc's, its update and maps on the hard drive) */
+	if (!game_disc && exists(own_path(HERE_NOTE)))
 	{
 		/* (installer 88: an install in place handed over to this copy: built now, into the folder above it) */
 		in_place_main();
@@ -7992,7 +8392,7 @@ int main(void)
 		player_main();
 		return 0;
 	}
-	if (disc_started())
+	if (!game_disc && disc_started())
 	{
 		/* (installer 87: from a disc, no questions; back here only when the game wasn't started) */
 		if (package_ok)

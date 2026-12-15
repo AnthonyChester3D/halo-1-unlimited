@@ -271,12 +271,17 @@ static char g_p1[128], g_p2[128], g_p3[128];
 
 /* The maps folders: the game's (d:\maps) and T:\maps (E:\TDATA\4c4a4855\maps: the game's own storage on the hard drive),
    where downloads go when the game's can't be written (a disc). Test build 19. */
-static const char *const k_root[2] = { "d:\\maps\\", "d:\\maps\\~visit\\" };   /* (v1.253: a visit, not T:\maps) */
-static const char *const k_root_name[2] = { "maps", "maps\\~visit" };   /* (for the log) */
+/* (v1.307) the game on a disc: D: can't be written, so a third maps folder, the hard drive's folder for it
+   (hmp_maps.c's roots): what it gets goes there (own_root), its visits under it */
+char const *hmp_maps_root_path(short root);
+short hmp_maps_own_root(void);
+#define k_root_dir(r) hmp_maps_root_path((short)(r))
+static const char *const k_root_name[3] = { "maps", "maps\\~visit", "the hard drive's maps" };   /* (for the log) */
+static int own_root(void) { return hmp_maps_own_root(); }
 static int g_dl_root;                       /* where downloads go (decided at the first frame) */
 /* "<root><name>[suffix][\file]" (a pack's map: name = "pack/folder" -> "<root>pack\folder...") */
 static char *mpath(char *buf, int r, const char *name, const char *suffix, const char *file) {
-    char *p = scpy(buf, k_root[r & 1]);
+    char *p = scpy(buf, k_root_dir(r));
     for (; *name; name++) *p++ = *name == '/' ? '\\' : *name;
     *p = 0;
     if (suffix) p = scpy(p, suffix);
@@ -365,10 +370,12 @@ static int maps_writable(void) {
     if (!g_cfg_read) read_config();
     g_writable = 0;
     if (!g_cfg_readonly) {
-        h = CreateFileA("d:\\maps\\hmp_write.tmp", GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0x80, 0);
-        if (h != INVALID_HANDLE) { CloseHandle(h); DeleteFileA("d:\\maps\\hmp_write.tmp"); g_writable = 1; }
+        char test[96];
+        scpy(scpy(test, k_root_dir(own_root())), "hmp_write.tmp");
+        h = CreateFileA(test, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0x80, 0);
+        if (h != INVALID_HANDLE) { CloseHandle(h); DeleteFileA(test); g_writable = 1; }
     }
-    g_dl_root = g_writable ? 0 : 1;
+    g_dl_root = g_writable ? own_root() : 1;
     return g_writable;
 }
 /* a line in the log (oxbox_log.txt), Halo's thread only: %s %d %u %x, %b (a byte in hex), %a (an IPv4 address in
@@ -568,8 +575,8 @@ static char *src_path(char *buf, int r, const char *folder, const char *file) {
 static u32 free_bytes(int r) {
     ULARGE_INTEGER avail, total, tfree;
     if (g_cfg_free_mb) return g_cfg_free_mb << 20;
-    (void)r;
-    if (!GetDiskFreeSpaceExA("d:\\maps\\", &avail, &total, &tfree)) return 0xffffffff;   /* (can't tell: try) */
+    char drive[4] = { k_root_dir(r)[0], ':', '\\', 0 };   /* (the folder's drive: a visits folder may not be made yet) */
+    if (!GetDiskFreeSpaceExA(drive, &avail, &total, &tfree)) return 0xffffffff;   /* (can't tell: try) */
     return avail.HighPart ? 0xffffffff : avail.LowPart;
 }
 /* a map's folder: "folder" or "pack/folder", 30 characters at most */
@@ -1358,7 +1365,7 @@ long hmp_share_default_download_limit_mb(void) {
     u32 free_mb;
     int k;
     maps_writable();
-    if (g_dl_root == 0 && !oxbox_installed_on_e()) return 0;
+    if (g_dl_root == own_root() && !oxbox_installed_on_e()) return 0;
     free_mb = free_bytes(g_dl_root) >> 20;
     for (k = 0; k < 3 && sizes[k] > free_mb / 2; k++) ;
     lg("downloads: KEEP DOWNLOADS UNDER not set: %u MB (%u MB free on E:)", sizes[k], free_mb);
@@ -1483,7 +1490,7 @@ static void cl_give_up(u32 now, int failed, const char *why, int err) {
     if (failed) { g_cl.tries++; g_cl.misses = 0; } else g_cl.misses++;
     /* (a copy whose shared files aren't all here wouldn't load: hmp_share_map_version says none) */
     if ((!failed || g_cl.tries >= 5) && hmp_find_key(g_cl.key) >= 0 && hmp_share_map_version(g_cl.key)) {
-        lg("client: using the copy already in %s\\%s", k_root_name[hmp_root_c(hmp_find_key(g_cl.key)) & 1], g_cl.key + 1);
+        lg("client: using the copy already in %s\\%s", k_root_name[hmp_root_c(hmp_find_key(g_cl.key)) % 3], g_cl.key + 1);
         g_cl.state = CL_OK; g_status_on = 0; return;
     }
     if (g_cl.misses >= GIVE_UP_MISSES || g_cl.tries >= GIVE_UP_TRIES) {
@@ -1722,7 +1729,7 @@ static void tidy_dir(const char *sub, const char *ours) {
     u32 tl[8], th[8];
     int n = 0, k, j, our = slen(ours), kept;
     HANDLE h;
-    if (sub) mpath(g_p3, g_dl_root, sub, 0, "*.*"); else scpy(scpy(g_p3, k_root[g_dl_root]), "*.*");
+    if (sub) mpath(g_p3, g_dl_root, sub, 0, "*.*"); else scpy(scpy(g_p3, k_root_dir(g_dl_root)), "*.*");
     h = FindFirstFileA(g_p3, g_fd);
     if (h == INVALID_HANDLE) return;
     do {
@@ -1970,20 +1977,23 @@ static void cl_reply(u32 now) {
     if ((g_cl.r.status != REP_SENDING && g_cl.r.status != REP_SHARED) || !cl_check_reply()) { cl_give_up(now, 0, "bad reply from the host", 0); return; }
     if (g_cl.upgrade && g_cl.r.status == REP_SENDING && !g_cl.shared_ok) { cl_give_up(now, 0, "the host's isn't small", 0); return; }
     k = g_cl.fetch[0] || g_cl.prefetch ? -1 : hmp_find_key(g_cl.key);  /* (which copy to use and where this goes are settled before a shared file) */
-    if (k >= 0 && hmp_both_c(k)) {                      /* in both maps folders: maybe the other copy is the host's build */
+    if (k >= 0 && hmp_both_c(k)) {                      /* in two maps folders: maybe another copy is the host's build */
         u32 sz, ck;
-        int r2 = !hmp_root_c(k);
-        if (hmp_map_path_c(k, r2, g_p1) && map_identity(g_p1, &sz, &ck) && sz == g_cl.r.map_size && ck == g_cl.r.map_chk &&
-            hmp_use_root_c(k, r2)) {
-            lg("client: the copy in %s is the host's build; using that one", k_root_name[r2]);
-            cl_close(); g_cl.state = CL_OK; g_status_on = 0; return;
+        int r2;
+        for (r2 = 0; r2 < 3; r2++) {
+            if (r2 == hmp_root_c(k) || (r2 == 2 && own_root() != 2)) continue;
+            if (hmp_map_path_c(k, r2, g_p1) && map_identity(g_p1, &sz, &ck) && sz == g_cl.r.map_size && ck == g_cl.r.map_chk &&
+                hmp_use_root_c(k, r2)) {
+                lg("client: the copy in %s is the host's build; using that one", k_root_name[r2]);
+                cl_close(); g_cl.state = CL_OK; g_status_on = 0; return;
+            }
         }
     }
     /* the host's copy is an older version than this console's: never in place of it. It goes in the other maps folder
        (where an older one for another host may be), chosen for this game only; the newer copy is used again once
        the game is left (map_share_update). Asked again from there, so a partial download there resumes */
     if (k >= 0 && !g_cl.visiting) {
-        int other = !hmp_root_c(k);
+        int other = hmp_root_c(k) == 1 ? own_root() : 1;
         g_cl.mine = hmp_maps_version(k);
         /* (v1.253: not newer than ours (an older version, or another build of the same): a visit, in maps\~visit,
            gone when the game is left; only a newer version replaces ours) */
@@ -2002,7 +2012,7 @@ static void cl_reply(u32 now) {
     }
     /* (v1.257) the map library first: a download (not a small copy, a level ahead, an older version's visit, or a pack
        file's turn) into d:\maps asks the library for the host's identity; it holds this console meanwhile */
-    if (!g_cl.lib_tried && !g_cl.upgrade && !g_cl.prefetch && !g_cl.visiting && !g_cl.fetch[0] && g_dl_root == 0 &&
+    if (!g_cl.lib_tried && !g_cl.upgrade && !g_cl.prefetch && !g_cl.visiting && !g_cl.fetch[0] && g_dl_root == own_root() &&
         g_writable && oxbox_library_lobby_possible()) {
         g_cl.lib = 1;
         cl_close(); g_cl.state = CL_START; return;
@@ -2069,7 +2079,12 @@ static void cl_reply(u32 now) {
         else lg("client: downloading %u files, %u bytes%s", g_cl.r.nfiles, g_cl.total, over);
     }
     if (!g_cl.r.start) rm_folder(tmp_dir(g_p1));  /* not resuming: start clean */
-    if (g_dl_root) CreateDirectoryA("d:\\maps\\~visit", 0);
+    if (g_dl_root == 1) {
+        char visits[96];
+        char *e = scpy(visits, k_root_dir(1));
+        e[-1] = 0;                                    /* (without its last backslash) */
+        CreateDirectoryA(visits, 0);
+    }
     if (pack_dir(g_p1, g_dl_root, g_cl.key + 1, 0)) CreateDirectoryA(g_p1, 0);   /* a pack's map: the pack's folder first */
     CreateDirectoryA(tmp_dir(g_p1), 0);
     memset(&g_job, 0, sizeof g_job);
@@ -2341,7 +2356,7 @@ static void cl_library(u32 now) {
         g_shared_seen.t = 0;
         if (cache_files_forget_cached_map(g_cl.key)) lg("client: dropped the old build from Halo's map cache");
         hmp_maps_scan();
-        if (hmp_find_key(g_cl.key) >= 0) hmp_use_root_c(hmp_find_key(g_cl.key), 0);
+        if (hmp_find_key(g_cl.key) >= 0) hmp_use_root_c(hmp_find_key(g_cl.key), own_root());
         lg("client: the map library's %s is in (%u bytes); checking it with the host", g_cl.key, (u32)total);
         hmp_stats_downloaded(g_cl.key, (u32)((total + (1u << 20) - 1) >> 20));
     } else
@@ -2613,7 +2628,7 @@ boolean map_share_download_begin(char const *level_name, unsigned long version, 
     scpy(g_cl.key, level_name);
     g_cl.state = CL_START;
     maps_writable();
-    g_dl_root = g_writable ? 0 : 1;               /* (an older version's download went to the other folder) */
+    g_dl_root = g_writable ? own_root() : 1;      /* (an older version's download went to the other folder) */
     lg("client: the host's map %s (version %x) isn't here; asking the host for it", level_name, (u32)version);
 #if defined(OXBOX_TEST_MEMORY_STEPS)
     { unsigned long oxbox_free_kb(void); lg("memory step: download: start: %u KB free", (u32)oxbox_free_kb()); }
@@ -2701,7 +2716,7 @@ static void upgrade_check(struct network_game_client *client, const char *map) {
     maps_writable();
     i = hmp_find_key(map);
     if (i < 0 || !hmp_map_path_c(i, -1, g_p1) || !map_head_read(g_p1, &m) || m.pack[0] || m.stock[0] ||
-        !pack_file_near(g_p1) || (hmp_root_c(i) == 0 && !g_writable))
+        !pack_file_near(g_p1) || (hmp_root_c(i) != 1 && (hmp_root_c(i) != own_root() || !g_writable)))
         return;
     g_host_addr = host;
     scpy(g_cl.key, map);
@@ -2739,9 +2754,11 @@ static void rm_tree(char *path, int depth) {
 }
 int hmp_share_visits_clear(void) {
     char path[160];
-    DWORD a = GetFileAttributesA("d:\\maps\\~visit");
+    DWORD a;
+    char *e = scpy(path, k_root_dir(1));
+    e[-1] = 0;                                        /* (without its last backslash) */
+    a = GetFileAttributesA(path);
     if (a == 0xffffffff) return 0;
-    scpy(path, "d:\\maps\\~visit");
     rm_tree(path, 3);
     lg("visits: maps\\~visit deleted");
     return 1;
@@ -2775,7 +2792,7 @@ static void prefetch_start(struct network_game_client *client, const char *key, 
     g_cl.prefetch = kind;
     g_cl.state = CL_START;
     maps_writable();
-    g_dl_root = g_writable ? 0 : 1;
+    g_dl_root = g_writable ? own_root() : 1;
 }
 static void prefetch_tick(struct network_game_client *client, const char *map, u32 now) {
     if (ieq(g_pf.map, map)) { memset(&g_pf, 0, sizeof g_pf); scpy(g_pf.map, map); g_pf.since = now; }

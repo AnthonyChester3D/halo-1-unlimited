@@ -1220,8 +1220,30 @@ static boolean vehicle_options_function(struct menu_widget_instance *list, boole
 	return TRUE;
 }
 
+extern int oxbox_disc;   /* (v1.307: 1 the game was started from a disc, 2 its update in T:\\update: oxbox_entry.c) */
+
 /* OPTIONS > INSTALLER's A: the installer that last started the game (above); returns only when it couldn't */
+static void options_start_installer_named(void);
+
 static void options_start_installer(void)
+{
+	/* (v1.307: a disc's game: the newest installer it has, the update's copy in T:\\update\\updater when that's what
+	runs, else the disc's own; the disc's updater\\installer.txt was the install's it was made from, not this console's) */
+	if (oxbox_disc)
+	{
+		void oxbox_launch_title(char const *launch);
+		void display_error_text_deferred(wchar_t const *text, short local_player_index);   /* (interface/ui_widget.c) */
+
+		platform_log("options: starting the %s's installer", oxbox_disc == 2 ? "update" : "disc");
+		oxbox_launch_title(NULL);
+		platform_log("options: the installer didn't start");
+		display_error_text_deferred(L"The installer didn't\r\nstart.", NONE);
+		return;
+	}
+	options_start_installer_named();
+}
+
+static void options_start_installer_named(void)
 {
 	static char const *const partitions[4][2] = { { "\\Device\\Harddisk0\\Partition1\\", "E:\\" },
 		{ "\\Device\\Harddisk0\\Partition2\\", "C:\\" }, { "\\Device\\Harddisk0\\Partition6\\", "F:\\" },
@@ -1586,7 +1608,8 @@ after genres.txt's: the tags' genre bits are their places), then each folder map
 write: hmp_maps.c) and its 20 bytes of tags (byte 7: read). Read as the browser makes its tags (through its hook,
 while this is loaded), each map's entry looked for near its place (maps added or gone move them); written as the
 menus go, when tags were read since */
-#define BROWSE_TAGS_PATH "d:\\browse_tags.bin"
+/* (v1.307: a disc's game keeps these in T:) */
+#define BROWSE_TAGS_PATH (oxbox_disc ? "T:\\browse_tags.bin" : "d:\\browse_tags.bin")
 #define BROWSE_TAGS_MAGIC 0x5442584Ful
 #define BROWSE_TAGS_NEAR 64
 #define BROWSE_GENRES 32
@@ -1792,7 +1815,7 @@ ui.map, and the connection is closed then). */
 
 #define HOST_PICTURE_SLOTS 8                  /* (hmp.h's HMP_MISSING_NAMES) */
 #define HOST_PICTURE_SIZE 16384
-#define HOST_PICTURE_FILE "d:\\hmp_pictures.bin"
+#define HOST_PICTURE_FILE (oxbox_disc ? "T:\\hmp_pictures.bin" : "d:\\hmp_pictures.bin")
 #define HOST_PICTURE_MOST_MS 8000            /* a host that hasn't sent it by then: given up on... */
 #define HOST_PICTURE_AGAIN_MS 15000          /* ...and asked again after this */
 /* (hmp_share.c's: map sharing version 8) */
@@ -1855,8 +1878,8 @@ static struct
 	int index_read;
 } host_picture;
 
-#define LIBRARY_INDEX_FILE "d:\\updater\\library_pictures.idx"
-#define LIBRARY_PICTURES_FILE "d:\\updater\\library_pictures.bin"
+#define LIBRARY_INDEX_FILE (oxbox_disc ? "T:\\library_pictures.idx" : "d:\\updater\\library_pictures.idx")
+#define LIBRARY_PICTURES_FILE (oxbox_disc ? "T:\\library_pictures.bin" : "d:\\updater\\library_pictures.bin")
 #define LIBRARY_INDEX_MOST 4096
 #define LIBRARY_INDEX_AGAIN_MS 10000         /* read again after this: ONLINE PLAY may have made a new one */
 #define LIBRARY_ADVERT_KEY 18                /* (oxbox_library.inc's: a server's linked game's advert key, cut) */

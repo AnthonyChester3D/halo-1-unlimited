@@ -721,7 +721,15 @@ void hmp_browse_scan(long map_count)
 void hmp_browse_forget(long i)
 {
 	if (g.tags && i >= 0 && i < g.tag_count) { g.tags[i].parsed = 0; g.tags[i].genres = 0; g.tags_dirty = TRUE; }
-	else if (!g.tags) DeleteFileA("d:\\browse_tags.bin");   /* (in a game: all read again) */
+	else if (!g.tags)
+	{
+#if defined(HALO_XBOX_TARGET)
+		extern int oxbox_disc;   /* (v1.307: a disc's game keeps it in T:) */
+		DeleteFileA(oxbox_disc ? "T:\\browse_tags.bin" : "d:\\browse_tags.bin");
+#else
+		DeleteFileA("d:\\browse_tags.bin");
+#endif
+	}   /* (in a game: all read again) */
 }
 
 void hmp_browse_apply(void)

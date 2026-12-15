@@ -73,7 +73,16 @@ the list's table and the text caches are the menus' and are freed when a game ma
 #define FAKE_LIBRARY_BASE 0xe000             /* (v1.260: the map library's pictures: FAKE_TAG | FAKE_LIBRARY_BASE + n) */
 #define LIBRARY_PICTURES_PATH "d:\\updater\\library_pictures.bin"   /* (the installer's copy of the library's pictures file) */
 #define FAKE_HOST_BASE (FAKE_LIBRARY_BASE + HMP_LIBRARY_PICTURES)   /* (...then the hosts' pictures, by missing name slot) */
-#define HOST_PICTURES_PATH "d:\\hmp_pictures.bin"   /* (oxbox_menus.c's: 16 KB a missing name's slot) */
+/* (oxbox_menus.c's: 16 KB a missing name's slot; v1.307: a disc's game keeps it in T:) */
+#if defined(HALO_XBOX_TARGET)
+extern int oxbox_disc;
+extern char oxbox_disc_home[];
+#define HOST_PICTURES_PATH (oxbox_disc ? "T:\\hmp_pictures.bin" : "d:\\hmp_pictures.bin")
+#else
+#define oxbox_disc 0
+static char oxbox_disc_home[1];
+#define HOST_PICTURES_PATH "d:\\hmp_pictures.bin"
+#endif
 #define PREVIEW_SLOTS 16                     /* preview bitmaps kept (the 3 cards, the lobby, the game browser) */
 #define NOT_IN_PACK_ORDER 0x7fff
 #define LEVEL_PICTURES_TAG_NAME "ui\\shell\\bitmaps\\mp_map_grafix"
@@ -91,7 +100,7 @@ struct hmp_map
 	unsigned long map_time_low, map_time_high;   /* the .map's last write */
 	short order;                                 /* order.txt: 0 not listed, 1 listed, 2 hidden */
 	short pack_order;                            /* place in its pack's order.txt (NOT_IN_PACK_ORDER) */
-	char root;                                   /* 0 d:\maps, 1 T:\maps */
+	char root;                                   /* 0 d:\maps, 1 maps\~visit, 2 a disc's hard drive folder (maps_roots) */
 	char both;                                   /* a copy in the other too */
 	char picture;                                /* a preview.bin */
 	char series;                                 /* its pack has a series.bin */
@@ -180,8 +189,37 @@ static struct
 } hmp_maps_globals;
 
 /* (v1.253) the second root is a visit: a host's other build for one game, deleted when the game is left and at boot
-(hmp_share.c hmp_share_visits_clear); it was T:\maps, kept for good */
-static char const *const maps_roots[2] = { "d:\\maps\\", "d:\\maps\\~visit\\" };
+(hmp_share.c hmp_share_visits_clear); it was T:\maps, kept for good. (v1.307) The game on a disc: D: can't be written,
+so the visits and the maps the player adds (the library's, map sharing's) go in the hard drive's folder for it
+(oxbox_entry.c's oxbox_disc_home): a third root, its maps\, and the visits under it. A map in two roots is one entry,
+the newer copy's (newer: a disc's files all have its one date) */
+#define MAPS_ROOTS 3
+static char maps_root_paths[MAPS_ROOTS][80];
+
+static char const *root_path(short root)
+{
+	if (!maps_root_paths[0][0])
+	{
+		strcpy(maps_root_paths[0], "d:\\maps\\");
+		if (oxbox_disc && oxbox_disc_home[0])
+		{
+			strcpy(maps_root_paths[1], oxbox_disc_home);
+			strcat(maps_root_paths[1], "maps\\~visit\\");
+			strcpy(maps_root_paths[2], oxbox_disc_home);
+			strcat(maps_root_paths[2], "maps\\");
+		}
+		else
+			strcpy(maps_root_paths[1], "d:\\maps\\~visit\\");
+	}
+	return maps_root_paths[root > 0 && root < MAPS_ROOTS ? root : 0];
+}
+
+/* the maps folders scanned: the game's and the visits', and a disc's hard drive folder */
+static short roots_used(void) { root_path(0); return (short)(maps_root_paths[2][0] ? 3 : 2); }
+char const *hmp_maps_root_path(short root) { return root_path(root); }
+short hmp_maps_roots(void) { return roots_used(); }
+/* where the maps it gets go (map sharing's, the library's): the game's maps folder, or a disc's hard drive folder */
+short hmp_maps_own_root(void) { return (short)(roots_used() == 3 ? 2 : 0); }
 
 /* the stock levels' names, in the list's stock order (the Xbox's 13; event_handler_functions' multiplayer_levels) */
 static char const *const default_stock_levels[HMP_STOCK_LEVELS] =
@@ -246,7 +284,7 @@ static long names_add(char const *s)
 /* "<root><folder>\<file>" for a key ("+folder"; "+pack/folder" -> "<root>pack\folder\<file>") */
 static char *key_path(char *buffer, short root, char const *key, char const *file)
 {
-	char *p = scpy(buffer, maps_roots[root & 1]);
+	char *p = scpy(buffer, root_path(root));
 	char const *k;
 	for (k = key + 1; *k; k++) *p++ = *k == '/' ? '\\' : *k;
 	*p++ = '\\';
@@ -265,7 +303,7 @@ static char *map_path(char *buffer, struct hmp_map const *map)
 /* "<root><pack>\<file>" for a pack's map */
 static char *pack_path(char *buffer, long i, char const *file)
 {
-	char *p = scpy(buffer, maps_roots[hmp_maps_globals.maps[i].root & 1]);
+	char *p = scpy(buffer, root_path(hmp_maps_globals.maps[i].root));
 	char const *k;
 	for (k = MAP_KEY(i) + 1; *k && *k != '/'; k++) *p++ = *k;
 	*p++ = '\\';
@@ -739,7 +777,7 @@ static boolean is_folder(struct _WIN32_FIND_DATAA const *find)
 }
 static char *top_path(char *buffer, short root, char const *top, char const *file)
 {
-	char *p = scpy(buffer, maps_roots[root]);
+	char *p = scpy(buffer, root_path(root));
 	p = scpy(p, top);
 	*p++ = '\\';
 	scpy(p, file);
@@ -763,8 +801,11 @@ static int map_compare(struct hmp_map const *a, struct hmp_map const *b)
 static long count_root(short root)
 {
 	struct _WIN32_FIND_DATAA *find = &hmp_maps_globals.find[0], *inner = &hmp_maps_globals.find[2];
-	HANDLE handle = FindFirstFileA(root ? "d:\\maps\\~visit\\*.*" : "d:\\maps\\*.*", find), handle2;
+	char pattern[96];
+	HANDLE handle, handle2;
 	long n = 0;
+	scpy(scpy(pattern, root_path(root)), "*.*");
+	handle = FindFirstFileA(pattern, find);
 	if (handle == INVALID_FILE) return 0;
 	do
 	{
@@ -784,9 +825,12 @@ static long count_root(short root)
 static void scan_root(short root, long maximum)
 {
 	struct _WIN32_FIND_DATAA *find = &hmp_maps_globals.find[0], *inner = &hmp_maps_globals.find[2];
-	HANDLE handle = FindFirstFileA(root ? "d:\\maps\\~visit\\*.*" : "d:\\maps\\*.*", find), handle2;
+	char pattern[96];
+	HANDLE handle, handle2;
 	long i, first;
 	boolean series;
+	scpy(scpy(pattern, root_path(root)), "*.*");
+	handle = FindFirstFileA(pattern, find);
 	if (handle == INVALID_FILE) return;
 	do
 	{
@@ -1430,7 +1474,7 @@ void hmp_maps_scan(void)
 	hmp_maps_globals.names = NULL;
 	hmp_maps_globals.names_size = hmp_maps_globals.names_capacity = 0;
 	hmp_maps_globals.scan_t = hmp_maps_globals.scan_both = 0;
-	n = count_root(0) + count_root(1);
+	n = count_root(0) + count_root(1) + (roots_used() > 2 ? count_root(2) : 0);
 	if (n > MAXIMUM_FOLDER_MAPS) n = MAXIMUM_FOLDER_MAPS;
 #if defined(OXBOX_CROSSPLAY)
 	hmp_links_scan_begin();
@@ -1441,6 +1485,7 @@ void hmp_maps_scan(void)
 		MEMORY_STEP("scan: table allocated");
 		scan_root(0, n);
 		scan_root(1, n);
+		if (roots_used() > 2) scan_root(2, n);
 		listed = GetTickCount() - start;
 		/* each pack's order.txt (the game's folder's first) */
 		for (i = 0; i < hmp_maps_globals.map_count; i++)
@@ -1454,6 +1499,7 @@ void hmp_maps_scan(void)
 			hmp_maps_globals.pack_position = 0;
 			read_lines(top_path(hmp_maps_globals.picture_path, 0, top, "order.txt"), pack_line);
 			read_lines(top_path(hmp_maps_globals.picture_path, 1, top, "order.txt"), pack_line);
+			if (roots_used() > 2) read_lines(top_path(hmp_maps_globals.picture_path, 2, top, "order.txt"), pack_line);
 			for (j = i; j < hmp_maps_globals.map_count; j++)
 				if (!top_compare(MAP_KEY(j) + 1, MAP_KEY(i) + 1)) hmp_maps_globals.maps[j].mark = 1;
 		}
@@ -1464,7 +1510,7 @@ void hmp_maps_scan(void)
 			for (j = i - 1; j >= 0 && map_compare(&hmp_maps_globals.maps[j], &t) > 0; j--) hmp_maps_globals.maps[j + 1] = hmp_maps_globals.maps[j];
 			hmp_maps_globals.maps[j + 1] = t;
 		}
-		for (i = 0; i < hmp_maps_globals.map_count; i++) if (hmp_maps_globals.maps[i].root) hmp_maps_globals.scan_t++;
+		for (i = 0; i < hmp_maps_globals.map_count; i++) if (hmp_maps_globals.maps[i].root == 1) hmp_maps_globals.scan_t++;
 		/* a map in both folders (side by side now): one entry */
 		for (i = j = 0; i < hmp_maps_globals.map_count; i++)
 		{
@@ -1765,9 +1811,9 @@ void hmp_maps_shared_release(char const *name, char const *key)
 		if (!ieq(other, name)) return;
 	}
 	k = strchr(key, '/');
-	for (root = 0; root < 2; root++)
+	for (root = 0; root < roots_used(); root++)
 	{
-		char *q = scpy(path, maps_roots[root]);
+		char *q = scpy(path, root_path(root));
 		if (k)
 		{
 			memcpy(q, key + 1, k - key - 1);
@@ -1791,7 +1837,7 @@ boolean hmp_maps_delete(char const *key)
 	short root;
 	boolean gone = TRUE;
 	size_t length = key ? strlen(key) : 0;
-	char shared_names[2][32], own_key[MAXIMUM_FOLDER_NAME + 2];
+	char shared_names[MAPS_ROOTS][32], own_key[MAXIMUM_FOLDER_NAME + 2];
 	/* (a map's own folder, never a maps folder itself or a pack: "+x" at least, no empty part, no "..") */
 	if (length < 2 || length > 200 || key[0] != '+' || key[1] == '/' || key[length - 1] == '/' || strstr(key, "//") ||
 		strstr(key, "..") || strchr(key, '\\') || hmp_maps_find(key) == NONE)
@@ -1804,13 +1850,13 @@ boolean hmp_maps_delete(char const *key)
 	key = own_key;
 	cache_files_forget_cached_map(key);              /* (first: a precache may hold the map open) */
 	/* (what its copies draw on, before they go) */
-	for (root = 0; root < 2; root++)
+	for (root = 0; root < MAPS_ROOTS; root++) shared_names[root][0] = 0;
+	for (root = 0; root < roots_used(); root++)
 	{
-		shared_names[root][0] = 0;
 		if (hmp_maps_map_path(hmp_maps_find(key), root, folder, sizeof folder))
 			map_pack_shared(folder, shared_names[root]);
 	}
-	for (root = 0; root < 2; root++)
+	for (root = 0; root < roots_used(); root++)
 	{
 		char *p = key_path(folder, root, key, "");
 		p[-1] = 0;                                   /* (without the last backslash) */
@@ -1823,7 +1869,7 @@ boolean hmp_maps_delete(char const *key)
 		if (GetFileAttributesA(folder) != NO_FILE_ATTRIBUTES) delete_tree(folder, 2);
 		if ((k = strchr(key, '/')) != NULL)          /* a pack's map: the pack too, when no map is left in it */
 		{
-			char *q = scpy(folder, maps_roots[root]);
+			char *q = scpy(folder, root_path(root));
 			memcpy(q, key + 1, k - key - 1);
 			q[k - key - 1] = 0;
 			if (GetFileAttributesA(folder) != NO_FILE_ATTRIBUTES && !has_folder(folder) && delete_tree(folder, 0))
@@ -1831,10 +1877,10 @@ boolean hmp_maps_delete(char const *key)
 		}
 	}
 	cache_files_forget_cached_map(key);
-	if (shared_names[0][0] || shared_names[1][0])
+	if (shared_names[0][0] || shared_names[1][0] || shared_names[2][0])
 	{
 		hmp_maps_scan();
-		for (root = 0; root < 2; root++)
+		for (root = 0; root < MAPS_ROOTS; root++)
 			hmp_maps_shared_release(shared_names[root], key);
 	}
 	return gone;
@@ -2543,7 +2589,9 @@ long hmp_campaigns_count(void)
 			char path[96], *p;
 			long n = key_prefix(key) - 2;
 			ascii_wide(menu->campaign_name[c], 40, key + 1, n);
-			p = scpy(path, "d:\\campaigns\\");
+			/* (v1.307: a disc's hard drive folder's pack: its campaigns folder beside its maps) */
+			p = scpy(path, hmp_maps_globals.maps[i].root == 2 ? oxbox_disc_home : "d:\\");
+			p = scpy(p, "campaigns\\");
 			memcpy(p, key + 1, n);
 			scpy(p + n, "\\campaign.txt");
 			campaign_name_target = menu->campaign_name[c];
@@ -2649,7 +2697,7 @@ A map whose views want more than 16,384 level triangles borrows room for 32,768 
 says so ("# h1u level_triangles <count>", Halo Map Porter's busiest view: a comment to older readers, which refuse a
 showcase.txt with unknown lines), or when it went over on this Xbox before: d:\level_triangles.bin, "OXLT" then up to
 256 maps' identities (FNV-1a of the map's header, u32 each), newest last. */
-#define LEVEL_ROOM_FILE "d:\\level_triangles.bin"
+#define LEVEL_ROOM_FILE (oxbox_disc ? "T:\\level_triangles.bin" : "d:\\level_triangles.bin")
 #define LEVEL_ROOM_MOST 256
 #define LEVEL_ROOM_MAGIC 0x544C584FUL   /* ("OXLT") */
 
