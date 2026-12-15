@@ -1653,14 +1653,34 @@ static void CALLBACK cache_file_read_io_completion_routine(
 {
 	struct cache_file_request *finished_request = (struct cache_file_request *)overlapped;
 
-	match_assert(
-		"c:\\halo\\SOURCE\\cache\\cache_files_windows.c",
-		1387,
-		error_code==ERROR_SUCCESS);
-	match_assert(
-		"c:\\halo\\SOURCE\\cache\\cache_files_windows.c",
-		1388,
-		bytes_transferred==finished_request->size);
+#if !defined(HALO_XBOX_TARGET)
+	/* port (server, v1.309): on the dedicated server a read that failed or came up short is logged, not a halt: it
+	completes as failed (below), and what waits on it sees that. Training servers halted on it four times (12-05 to
+	12-11), each just after a game ended empty and the server loaded the menus again: a read of the match that had
+	ended, a texture's or a sound's, which a server neither draws nor plays */
+	if (halo_server_mode() && (error_code != ERROR_SUCCESS || bytes_transferred != (unsigned long)finished_request->size))
+	{
+		static long reported;
+
+		if (reported++ < 20)
+			error(_error_silent, "cache: a read came back %s: %lu of %ld bytes at %lu (%s), error %lu",
+				error_code != ERROR_SUCCESS ? "failed" : "short", bytes_transferred, finished_request->size,
+				(unsigned long)finished_request->overlapped.Offset,
+				finished_request->shared == 2 ? "stock.shared" : finished_request->shared ? "a pack's shared file" :
+				"the map's cache file", error_code);
+	}
+	else
+#endif
+	{
+		match_assert(
+			"c:\\halo\\SOURCE\\cache\\cache_files_windows.c",
+			1387,
+			error_code==ERROR_SUCCESS);
+		match_assert(
+			"c:\\halo\\SOURCE\\cache\\cache_files_windows.c",
+			1388,
+			bytes_transferred==finished_request->size);
+	}
 	match_assert(
 		"c:\\halo\\SOURCE\\cache\\cache_files_windows.c",
 		1389,
