@@ -96,6 +96,8 @@ collects at once. */
 #define GARBAGE_VISIBLE_DISTANCE 30.0f
 #define GARBAGE_ACTIVE_RETRY_TICKS TICKS_PER_SECOND
 
+static void objects_report_memory(char const *why);
+
 
 // This is dangerous, bungie returns the same value regardless of whether the index is valid
 /* port: an index is 1-4 for the incoming functions and 5-8 for the outgoing
@@ -3814,6 +3816,21 @@ long object_new(
 		}
 	}
 
+#if defined(HALO_XBOX_TARGET)
+	{
+		/* port (v1.312): a co-op client's own object (network_objects.c), once more after room is made */
+		boolean network_objects_own_room(void);
+		static boolean retrying;
+
+		if (object_index==NONE && definition_index!=NONE && !retrying && network_objects_own_room())
+		{
+			retrying = TRUE;
+			object_index = object_new(data);
+			retrying = FALSE;
+			return object_index;
+		}
+	}
+#endif
 	if (object_index==NONE && definition_index!=NONE)
 	{
 		char string[512];
@@ -3822,6 +3839,7 @@ long object_new(
 			tag_name_strip_path(tag_get_name(definition_index)));
 		console_printf(FALSE, "%s", string);
 		error(_error_log, "%s", string);
+		objects_report_memory("full");
 	}
 	
 	return object_index;
@@ -3965,6 +3983,7 @@ int oxbox_biped_part_kind = -1;
 by objects_update; and how many had their lights connected, were at rest, animated or kept their node matrices */
 unsigned long long type_step_cycles[NUMBER_OF_OBJECT_TYPES][8];
 unsigned long type_step_counts[NUMBER_OF_OBJECT_TYPES][6];
+unsigned long actor_skip_lab[2];   /* (lab v1.312: objects_update) */
 static unsigned long long type_step_last;
 #define TYPE_STEP(step) { unsigned long long type_step_now = __builtin_ia32_rdtsc(); \
 	type_step_cycles[object->object.type][step] += type_step_now - type_step_last; type_step_last = type_step_now; }
@@ -4363,6 +4382,54 @@ static boolean objects_garbage_active_due(
 	return garbage_active_retry_time == NONE || now >= garbage_active_retry_time;
 }
 
+/* port (v1.312): what fills the object memory, when it runs short (a garbage collection that couldn't reach its
+target, OUT OF OBJECTS), at most once a minute: each type's objects and KB, then the bodies and the garbage (unseen:
+what a collection could take). Llama's co-op night (Send logs TYGMNQRA, HV2B55A3): the host made no grunts in b40
+for want of room, its clients ran 90-96% used, and nothing said what held it */
+static void objects_report_memory(
+	char const *why)
+{
+	static long reported_time = NONE;
+	static char const names[] = "bipdvehiweapeqipgarbprojscenmachctrllifiplacssce";
+	struct object_header_datum *header = (struct object_header_datum *)object_header_data->data;
+	long counts[NUMBER_OF_OBJECT_TYPES] = {0}, bytes[NUMBER_OF_OBJECT_TYPES] = {0};
+	long dead = 0, dead_bytes = 0, garbage = 0, garbage_bytes = 0, unseen = 0;
+	long now = game_time_get(), i;
+	char line[400];
+	int length;
+	void platform_log(char const *format, ...);
+
+	if (reported_time != NONE && now - reported_time >= 0 && now - reported_time < 60 * TICKS_PER_SECOND)
+		return;
+	reported_time = now;
+	for (i = 0; i < object_header_data->count; i++, header++)
+	{
+		struct object_datum *object = header->datum;
+
+		if (!header->identifier || header->type >= NUMBER_OF_OBJECT_TYPES)
+			continue;
+		counts[header->type]++;
+		bytes[header->type] += header->data_size;
+		if (TEST_FLAG(_object_mask_unit, FLAG(header->type)) && TEST_FLAG(object->object.damage_flags, _object_dead_bit))
+			dead++, dead_bytes += header->data_size;
+		if (TEST_FLAG(object->object.flags, _object_garbage_bit))
+		{
+			garbage++, garbage_bytes += header->data_size;
+			unseen += !object_visible_to_any_player(DATUM_INDEX_NEW(i, header->identifier));
+		}
+	}
+	length = snprintf(line, sizeof(line), "objects (%s): %d, %ld KB free:", why, object_header_data->actual_count,
+		(long)(memory_pool_get_free_size(object_memory_pool) / 1024));
+	for (i = 0; i < NUMBER_OF_OBJECT_TYPES && length > 0 && length < (int)sizeof(line); i++)
+	{
+		if (counts[i])
+			length += snprintf(line + length, sizeof(line) - length, " %.4s %ld/%ld", names + 4 * i, counts[i],
+				bytes[i] / 1024);
+	}
+	platform_log("%s; dead %ld/%ld, garbage %ld/%ld (%ld unseen) KB", line, dead, dead_bytes / 1024, garbage,
+		garbage_bytes / 1024, unseen);
+}
+
 /* port (v1.250): network co-op's bodies, measured on each machine every 30 s (Llama saw old bodies stay in a co-op
 game: whose machine keeps them?) */
 static long objects_garbage_collected_total;
@@ -4708,11 +4775,13 @@ void objects_garbage_collection(
 					if (terminal_shows(_terminal_message_chatter))
 						console_printf(FALSE, "%s", tempbuffer);
 					error(_error_log, "%s", tempbuffer);
+					objects_report_memory("short");
 					update_time = TRUE;
 				}
 				else if (debug_garbage_collection && garbage_should_warn)
 				{
 					error(_error_silent, "garbage collection warning (%s)", warningbuf);
+					objects_report_memory("short");
 					update_time = TRUE;
 				}
 
@@ -5200,6 +5269,21 @@ void objects_update(
 
 					skip_update = absolute >= 0 && absolute < 32 && (far_players_skipped & (1UL << absolute)) != 0;
 				}
+				/* oxbox (v1.312): a co-op client's actors out of its players' sight, every third tick
+				(network_distributed.c) */
+				if (!skip_update && object_header->type == _object_type_biped)
+				{
+					boolean network_distributed_actor_skipped(long unit_index);
+
+					skip_update = network_distributed_actor_skipped(object_index);
+#if defined(OXBOX_TYPE_STEPS)
+					{
+						extern unsigned long actor_skip_lab[2];
+
+						actor_skip_lab[skip_update]++;
+					}
+#endif
+				}
 				/* oxbox (v1.195): a corpse at rest isn't updated. A multiplayer game keeps up to 50 dead bodies (and
 				dropped weapons) per 16 players before it collects them (active_garbage_limit), and each was updated every
 				tick like a live player (animation, damage, functions, lights): 45 to 62 of them cost a 24-player client
@@ -5510,6 +5594,11 @@ void objects_update(
 		if (++type_ticks >= 300)
 		{
 			void platform_log(char const *format, ...);
+
+			/* (lab v1.312: the bipeds network_distributed_actor_skipped looked at, updated and left out) */
+			platform_log("actors lab: a tick: %lu bipeds looked at, %lu left out",
+				(actor_skip_lab[0] + actor_skip_lab[1]) / type_ticks, actor_skip_lab[1] / type_ticks);
+			actor_skip_lab[0] = actor_skip_lab[1] = 0;
 			static char const *const names[NUMBER_OF_OBJECT_TYPES] = { "biped", "vehicle", "weapon", "equipment",
 				"garbage", "projectile", "scenery", "machine", "control", "light fixture", "placeholder", "sound scenery" };
 			long type, step;

@@ -2787,6 +2787,14 @@ boolean vehicle_update(
 			(TEST_FLAG(definition->flags, 3) && vehicle->unit.seat_power[1]!=0.0f) ||
 			(TEST_FLAG(definition->flags, 5) && vehicle->vehicle.slide!=0.0f))
 		{
+			boolean network_objects_vehicle_held(long vehicle_index);
+
+#if !defined(OXBOX_LAB_VEHICLE_WAKE)
+			/* port (v1.312): not a co-op client's copy of an AI-driven vehicle: the host moves it
+			(network_objects.c) */
+			if (network_objects_vehicle_held(vehicle_index))
+				goto woken;
+#endif
 #if defined(OXBOX_VEHICLE_IDLE_WHY)
 			/* lab: who's woken here from rest, and by what (the first 40) */
 			{
@@ -2803,6 +2811,7 @@ boolean vehicle_update(
 			vehicle->object.flags &= ~FLAG(_object_at_rest_bit);
 		}
 	}
+woken:
 
 	match_assert("c:\\halo\\SOURCE\\units\\vehicles.c", 308,
 		global_current_collision_user_depth < MAXIMUM_COLLISION_USER_STACK_DEPTH);

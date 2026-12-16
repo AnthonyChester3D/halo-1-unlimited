@@ -77,6 +77,7 @@ machine (their datum identifiers need not be).
 #include "units/biped_definitions.h"
 #include "units/bipeds.h"
 #include "network_coop.h"
+#include "cutscene/cinematics.h"
 #include "network_distributed.h"
 #include "network_voice.h"
 #include "map_share.h"
@@ -4973,6 +4974,12 @@ a bit for each player (absolute index, the first 32) whose unit skips this tick'
 /* lab: others alive [0], firing [1], unseen and not close [2], skipped [3], ticks [4] */
 static unsigned long far_lab[5];
 #endif
+/* (v1.312: network_distributed_actor_skipped's viewers, this tick's: none outside a co-op client's play) */
+static real_point3d actor_viewers[MAXIMUM_LOCAL_PLAYERS];
+static short actor_viewer_count;
+/* (... the actors' updates it looked at and left out, for network_objects.c's minute line) */
+long network_distributed_actor_updates[2];
+
 unsigned long network_distributed_far_players_skipped(
 	void)
 {
@@ -4989,6 +4996,7 @@ unsigned long network_distributed_far_players_skipped(
 	short player_index;
 	long now;
 
+	actor_viewer_count = 0;
 	if (game_connection() != _game_connection_network_client)
 		return 0;
 	structure_bsp = global_structure_bsp_get();
@@ -5023,6 +5031,13 @@ unsigned long network_distributed_far_players_skipped(
 	}
 	if (!viewer_count)
 		return 0;
+#if !defined(OXBOX_LAB_NO_ACTOR_SKIP)
+	if (network_coop_active() && !cinematic_in_progress())
+	{
+		csmemcpy(actor_viewers, viewers, sizeof(viewers[0]) * viewer_count);
+		actor_viewer_count = viewer_count;
+	}
+#endif
 	for (player_index = 0; player_index < MAXIMUM_TRACKED_PLAYERS && player_index < 32; player_index++)
 	{
 		struct player_datum *player;
@@ -5130,5 +5145,48 @@ unsigned long network_distributed_far_players_skipped(
 	}
 #endif
 	return skipped;
+}
+
+/* objects.c objects_update (v1.312): whether this co-op client leaves an actor's unit (a biped no player has, alive) out
+of this tick's update, as the far players above: not drawn here for half a second, no nearer than CLOSE_PLAYER_DISTANCE
+to any of its players, not firing or throwing, outside a cinematic: updated every third tick. The host runs the actors
+and corrects each unit's place; the client drove every one fully every tick, and on Llama's co-op b40 (Send logs
+HV2B55A3) the bipeds took 20 ms of a slow frame, 50 updates a frame, most of them out of sight */
+boolean network_distributed_actor_skipped(
+	long unit_index)
+{
+	struct unit_datum *unit;
+	real_point3d origin;
+	long now;
+	short index;
+
+	if (!actor_viewer_count)
+		return FALSE;
+	network_distributed_actor_updates[0]++;
+	unit = unit_get(unit_index);
+	if (unit->unit.player_index != NONE || TEST_FLAG(unit->object.damage_flags, _object_dead_bit) ||
+		(unit->unit.control_flags & (FLAG(_unit_control_weapon_primary_trigger_bit) |
+			FLAG(_unit_control_weapon_secondary_trigger_bit) | FLAG(_unit_control_throw_grenade_bit))))
+	{
+		return FALSE;
+	}
+	now = game_time_get();
+	if ((now + DATUM_INDEX_TO_ABSOLUTE_INDEX(unit_index)) % UNSEEN_PLAYER_PERIOD_TICKS == 0 ||
+		(word)((word)now - unit->object.render_flags) <= UNSEEN_PLAYER_TICKS)
+	{
+		return FALSE;
+	}
+	object_get_origin(unit_index, &origin);
+	for (index = 0; index < actor_viewer_count; index++)
+	{
+		real dx = origin.x - actor_viewers[index].x;
+		real dy = origin.y - actor_viewers[index].y;
+		real dz = origin.z - actor_viewers[index].z;
+
+		if (dx * dx + dy * dy + dz * dz < CLOSE_PLAYER_DISTANCE * CLOSE_PLAYER_DISTANCE)
+			return FALSE;
+	}
+	network_distributed_actor_updates[1]++;
+	return TRUE;
 }
 #endif
