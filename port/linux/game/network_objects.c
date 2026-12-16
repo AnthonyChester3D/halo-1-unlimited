@@ -550,6 +550,8 @@ static struct
 	long deletes;
 	long create_failures;
 	long own_objects_removed;
+	/* (oxbox v1.312: its own objects that didn't fit at first: network_objects_own_room) */
+	long own_failures;
 } objects_statistics;
 
 #if defined(HALO_XBOX_TARGET)
@@ -806,6 +808,16 @@ static boolean distributed_vehicle_unsteered(
 	vehicle = unit_get(object_index);
 	return vehicle->unit.driver_object_index == NONE ||
 		unit_get(vehicle->unit.driver_object_index)->unit.player_index == NONE;
+}
+
+/* vehicles.c (v1.312): whether a vehicle its driver's control would wake stays at rest: this co-op client's copy of
+a vehicle no player drives (above). The control comes from the host's actor (network_actors.c), and while the vehicle
+moved it woke it every tick: its whole physics ran, and the host's next word put it where the host had it anyway
+(Llama's co-op on b40, Send logs HV2B55A3: 5 to 10 such updates a frame, about 3 ms each, 15-25 ms a frame) */
+boolean network_objects_vehicle_held(
+	long vehicle_index)
+{
+	return game_connection() == _game_connection_network_client && distributed_vehicle_unsteered(vehicle_index);
 }
 
 /* the object if it is a body (a dead biped), else NULL */
@@ -2723,6 +2735,19 @@ static boolean distributed_client_make_room(
 	return TRUE;
 }
 
+/* objects.c object_new (v1.312): room for an object of this co-op client's own that didn't fit (a projectile its copy
+of a unit fired, a casing): made as for a host's object, above. The memory was 90-96% used on Llama's console through
+b40 in a co-op night (Send logs HV2B55A3), a Wraith's mortar shots never showed there, and the projectile is the
+client's own (only the units are the host's). TRUE: try again */
+boolean network_objects_own_room(
+	void)
+{
+	if (game_connection() != _game_connection_network_client || !network_coop_active() || objects_client_creating)
+		return FALSE;
+	objects_statistics.own_failures++;
+	return distributed_client_make_room();
+}
+
 #if defined(OXBOX_COOP_TEST)
 /* (lab: network_coop.c's debug.coop_test_make_room: the bodies dropped as if the memory were short) */
 void network_objects_lab_make_room(
@@ -4190,11 +4215,14 @@ void network_objects_client_tick(
 	if (game_time_get() % (60 * TICKS_PER_SECOND) == 0)
 	{
 		char pool[64];
+		extern long network_distributed_actor_updates[2];
 
 		objects_diagnostic_pool(pool);
-		platform_log("netobj: client: %ld made, %ld deleted, %ld failed, %ld own gone; %s; %s",
-			objects_statistics.creates, objects_statistics.deletes, objects_statistics.create_failures,
-			objects_statistics.own_objects_removed, objects_client_synchronized ? "synchronized" : "not synchronized", pool);
+		platform_log("netobj: client: %ld made, %ld deleted, %ld failed, %ld own gone, %ld own short; %s; %s; "
+			"actors left out %ld of %ld", objects_statistics.creates, objects_statistics.deletes,
+			objects_statistics.create_failures, objects_statistics.own_objects_removed, objects_statistics.own_failures,
+			objects_client_synchronized ? "synchronized" : "not synchronized", pool, network_distributed_actor_updates[1],
+			network_distributed_actor_updates[0]);
 	}
 #endif
 	distributed_client_ready_picked_up_weapons();
