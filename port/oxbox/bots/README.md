@@ -21,4 +21,5 @@ bots" keeps training (`tools/bot_trainer/to_hmp.py`, with the map's file as HMP'
 `stock~<map>.txt` as the laptop's). Its `trained <seconds> <games> <facts>` line, over an hour, has an Xbox use the
 file as it is and learn nothing more on that map (`bots.c` BOTS_TRAINED_ENOUGH_SECONDS); servers always learn. Blood
 Gulch's and Sidewinder's training stopped early (each halted a training server twice, fixed after: a dead carrier's
-flag); trained further, their files are merged again the same way.
+flag); trained further on the fixed server, their files were merged again the same way for v1.311 (2026-12-15: Blood
+Gulch 567 bot-hours, Sidewinder 746), from the files as HMP made them (before v1.309), so no training counts twice.
