@@ -78,6 +78,13 @@ struct oxbox_perf_hooks
 	perf_sweep_ffa = 1 in a pass of its own: "slayer", free for all, Llama's way to about double the fighting);
 	NULL: the showcase's own choice */
 	char const *sweep_variant;
+	/* (v1.315) split screen: opence.ini perf_sweep_views = 1 in a pass of its own plays it in rounds of 1, 2 and 4
+	views (this round's count); 0: not a split screen round (one view, the showcase's own shots) */
+	long sweep_views;
+	/* (v1.315) a campaign level's saved moment's run: its core file (d:\core\, loaded over the level at its start:
+	oxbox_perf.c) and its local players; NULL and 1 otherwise */
+	char const *sweep_moment;
+	long sweep_moment_players;
 };
 
 /* a map load's steps, each the end of one (game.c, cache_files.c, scenario.c): the copies into the cache (a map, its

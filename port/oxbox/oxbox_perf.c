@@ -2604,6 +2604,16 @@ off lights; v1.203: 3, resting doors, lifts and switches, teleporters): the maps
 perfect are measured again, the slowest first (sweep_next) */
 #define SWEEP_VERSION 12   /* (v1.225 9: vehicles' mass points tested among their neighbours; v1.227 10: 15 bots first; v1.236 11: campaign bodies and dropped weapons at rest skipped; v1.237 12: the level's passes cut into chunks once a frame, light searches' bounds) */
 #define SWEEP_PRIORITY "sweep_priority.txt"     /* (perf\: maps measured first, a key a line) */
+
+/* v1.315, split screen: perf_sweep_views = 1 with perf_sweep_pass N: the pass's maps (perf\sweep_list_p<N>.txt)
+measured with this many local players' views, one round after the other, round r in perf\sweep_p<N+r>.csv (its first
+line says the views), all in one boot; perf_sweep_report.py --compare sets two side by side. A multiplayer map's
+views are the sweep's spawn-point shots (every round: the same views for the one-view round), each view a different
+spawn point; its watching players never spawn (no HUD, no weapon in hand). Its full-bot run has SWEEP_VIEWS_FULL_BOTS
+in every round (16 players at 4 views). A campaign level plays two-player co-op (both players deathless and still,
+their own views) in the 2-view round and is left out of the 4-view round (Halo's campaign has two local players) */
+static long const sweep_view_values[] = { 1, 2, 4 };
+#define SWEEP_VIEWS_FULL_BOTS 12
 #define SWEEP_AGAIN "sweep_again.txt"           /* (v1.296, perf\: maps or packs measured again, a line each) */
 #define SWEEP_AGAIN_MAXIMUM 512                 /* (maps it can put first in one boot: more are still measured again) */
 
@@ -2638,6 +2648,10 @@ static struct
 	char map_key[SWEEP_KEY_LENGTH];             /* (the map's own, which loads it) */
 	boolean solo;
 	long spot, spot_count;                      /* (a campaign level's spot run, from 1, and how many it has; 0 none) */
+	long moment, moment_count;                  /* (v1.315: a campaign level's saved moment's run, from 1, and how many) */
+	char moment_file[24];                       /* (... its core file, d:\core\moment_<n>.bin) */
+	short moment_players;                       /* (... its local players) */
+	long moment_cores;                          /* (... game_state_cores_loaded as the run started: one more, it's in) */
 	short spot_bsp, spot_switches;
 	real_point3d spot_position;
 	real spot_yaw;
@@ -2677,6 +2691,8 @@ static struct
 	long scale;                                 /* (opence.ini res_scale, 1-99: a scaled pass; 0 the normal one) */
 	long pass;                                  /* (opence.ini perf_sweep_pass, 1-99: a pass of its own; 0 the normal one) */
 	boolean ffa;                                /* (opence.ini perf_sweep_ffa: a pass of its own plays free-for-all Slayer) */
+	boolean views_rounds;                       /* (v1.315 perf_sweep_views: the pass played at each sweep_view_values) */
+	long base_pass;                             /* (... the first round's pass; each round the next number) */
 	char results[24], marker[24];               /* (its files in perf\: sweep.csv, sweep_now.txt; sweep_r70.csv...) */
 	long runs_this_boot;                        /* (rows written since this boot: the sweep complete box's text) */
 	/* v1.199, the master table (perf\sweep.csv, no pass): which maps come next (sweep_next) */
@@ -3095,7 +3111,8 @@ static void sweep_append(
 
 		/* (v1.201: and the view the table's rows were measured in) */
 		_snprintf(head, sizeof(head), "# Halo 1 Unlimited perf sweep v1 (port/oxbox/oxbox_perf.c), res_scale 100, "
-			"widescreen %d, lod_widescreen 50\r\n", oxbox_widescreen() ? 1 : 0);
+			"widescreen %d, lod_widescreen 50, views %ld\r\n", oxbox_widescreen() ? 1 : 0,
+			perf_hooks.sweep_views ? perf_hooks.sweep_views : 1L);
 		head[sizeof(head) - 1] = 0;
 		WriteFile(file, head, (unsigned long)strlen(head), &put, NULL);
 		WriteFile(file, sweep_fields, sizeof(sweep_fields) - 1, &put, NULL);
@@ -3358,6 +3375,15 @@ static void sweep_map_info(
 
 		_snprintf(sweep.name + length, sizeof(sweep.name) - length, " at BSP %d (%.1f %.1f %.1f yaw %.2f)",
 			(int)sweep.spot_bsp, sweep.spot_position.x, sweep.spot_position.y, sweep.spot_position.z, sweep.spot_yaw);
+		sweep.name[sizeof(sweep.name) - 1] = 0;
+	}
+	/* (a saved moment, v1.315) */
+	if (sweep.moment)
+	{
+		long length = (long)strlen(sweep.name);
+
+		_snprintf(sweep.name + length, sizeof(sweep.name) - length, " at saved moment %d (%d player%s)",
+			atoi(sweep.moment_file + 7), (int)sweep.moment_players, sweep.moment_players == 1 ? "" : "s");
 		sweep.name[sizeof(sweep.name) - 1] = 0;
 	}
 	strcpy(sweep.origin, sweep.map_key[0] == '+' ? "unknown" : "xbox");
@@ -3935,11 +3961,85 @@ static long sweep_list_find(
 	return listed ? spots : -1;
 }
 
-/* the rows' key: the map's, or "<map key> spot <n>" with that spot's place from the list */
+/* v1.315, saved moments: a bookmark (both sticks) in a campaign game saves the game state as d:\core\moment_<n>.bin
+and a line in d:\core\moments.txt (oxbox_diagnostics.c), "<level key>\tmoment_<n>.bin\t<local players>". Each of a
+level's moments is a run of its own after its normal one, its rows' key "<key> moment <n>": the level loaded with as
+many local players, the moment loaded over it at its first turn (Bungie's core_load_name_at_startup), its players
+deathless and still, cutscenes skipped, the warmup counted from the load. A moment the game refuses (another version
+of the map, or a build whose game state is laid out otherwise: debug.txt's "saved game refused" says which) is written
+"refused". How many moments key has; with want (from 1), that one's file and players in sweep.moment_file/_players */
+static long sweep_moment_find(
+	char const *key,
+	long want)
+{
+	char buffer[1024], line[SWEEP_KEY_LENGTH + 40];
+	long length = 0, moments = 0;
+	unsigned long got, k;
+	boolean more = TRUE;
+	HANDLE file = CreateFileA("d:\\core\\moments.txt", GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
+		FILE_ATTRIBUTE_NORMAL, NULL);
+
+	if (file == INVALID_HANDLE_VALUE)
+		return 0;
+	while (more)
+	{
+		more = ReadFile(file, buffer, sizeof(buffer), &got, NULL) && got;
+		if (!more)
+		{
+			buffer[0] = '\n';
+			got = 1;
+		}
+		for (k = 0; k < got; k++)
+		{
+			if (buffer[k] == '\n' || buffer[k] == '\r')
+			{
+				char *tab, *tab2;
+
+				line[length] = 0;
+				tab = strchr(line, '\t');
+				tab2 = tab ? strchr(tab + 1, '\t') : NULL;
+				if (tab2)
+				{
+					*tab = *tab2 = 0;
+					if (!csstrcasecmp(line, key) && !strncmp(tab + 1, "moment_", 7) &&
+						strlen(tab + 1) < sizeof(sweep.moment_file) && ++moments == want)
+					{
+						strcpy(sweep.moment_file, tab + 1);
+						sweep.moment_players = (short)atoi(tab2 + 1);
+					}
+				}
+				length = 0;
+			}
+			else if (length < (long)sizeof(line) - 1)
+			{
+				line[length++] = buffer[k];
+			}
+		}
+	}
+	CloseHandle(file);
+	return moments;
+}
+
+/* the rows' key: the map's, or "<map key> spot <n>" with that spot's place from the list, or (v1.315) "<map key>
+moment <n>" */
 static void sweep_spot_key(
 	void)
 {
 	strcpy(sweep.key, sweep.map_key);
+	if (sweep.moment)
+	{
+		if ((long)strlen(sweep.map_key) + 12 >= SWEEP_KEY_LENGTH || sweep_moment_find(sweep.map_key, sweep.moment) <
+			sweep.moment || sweep.moment_players < 1 || sweep.moment_players > MAXIMUM_LOCAL_PLAYERS)
+		{
+			platform_log("perf sweep: %s's saved moments left out (its key is too long, or moments.txt changed)",
+				sweep.map_key);
+			sweep.moment = sweep.moment_count = 0;
+			return;
+		}
+		_snprintf(sweep.key, SWEEP_KEY_LENGTH, "%s moment %d", sweep.map_key, atoi(sweep.moment_file + 7));
+		sweep.key[SWEEP_KEY_LENGTH - 1] = 0;
+		return;
+	}
 	if (!sweep.spot)
 		return;
 	if ((long)strlen(sweep.map_key) + 12 >= SWEEP_KEY_LENGTH ||
@@ -4506,6 +4606,8 @@ static boolean sweep_map_ready(
 	if (!sweep_map_key(sweep.cursor, sweep.map_key, &sweep.solo))
 		return FALSE;
 	sweep.spot = sweep.spot_count = 0;
+	sweep.moment = 0;
+	sweep.moment_count = sweep.solo ? sweep_moment_find(sweep.map_key, 0) : 0;
 	if (sweep.scale || sweep.pass)
 	{
 		long spots = sweep_list_find(sweep.map_key, 0, NULL, NULL, NULL);
@@ -4519,6 +4621,9 @@ static boolean sweep_map_ready(
 			sweep.spot = 1;
 		}
 	}
+	/* (v1.315: a campaign level sits out the split screen rounds: its two-player views are its saved moments' own) */
+	if (sweep.solo && perf_hooks.sweep_views)
+		return FALSE;
 	sweep_spot_key();
 	sweep.identity = sweep.map_key[0] == '+' ? sweep_identity(sweep.map_key) : 1;
 	if (sweep.solo)
@@ -4529,7 +4634,7 @@ static boolean sweep_map_ready(
 	else
 	{
 		/* (v1.227: 15 bots on every map, whatever its suggested players: a server can fill any) */
-		sweep.full_bots = SWEEP_FULL_BOTS;
+		sweep.full_bots = perf_hooks.sweep_views ? SWEEP_VIEWS_FULL_BOTS : SWEEP_FULL_BOTS;
 		sweep.needed = sweep.needed_base = (unsigned char)(sweep.pass || sweep.scale ? 7 : 1 << 2);
 	}
 	done = sweep_find(sweep_hash(sweep.key), sweep.identity, FALSE);
@@ -4663,6 +4768,16 @@ static void sweep_initialize(
 		{
 			_snprintf(sweep.results, sizeof(sweep.results), "sweep_p%ld.csv", sweep.pass);
 			_snprintf(sweep.marker, sizeof(sweep.marker), "sweep_now_p%ld.txt", sweep.pass);
+			/* (v1.315: a split screen round, its views for the whole round) */
+			if (sweep.views_rounds)
+			{
+				if (!sweep.base_pass)
+					sweep.base_pass = sweep.pass;
+				perf_hooks.sweep_views = sweep_view_values[sweep.pass - sweep.base_pass];
+				platform_log("perf sweep: split screen round %ld of %ld: %ld view%s (perf_sweep_views)",
+					sweep.pass - sweep.base_pass + 1, (long)NUMBEROF(sweep_view_values), perf_hooks.sweep_views,
+					perf_hooks.sweep_views == 1 ? "" : "s");
+			}
 		}
 		else
 		{
@@ -4676,7 +4791,7 @@ static void sweep_initialize(
 	{
 		char name[24];
 
-		_snprintf(name, sizeof(name), "sweep_list_p%ld.txt", sweep.pass);
+		_snprintf(name, sizeof(name), "sweep_list_p%ld.txt", sweep.base_pass ? sweep.base_pass : sweep.pass);
 		name[sizeof(name) - 1] = 0;
 		sweep_path(path, sizeof(path), name);
 		if (GetFileAttributesA(path) != (DWORD)-1)
@@ -4748,6 +4863,13 @@ static void sweep_initialize(
 				while ((at = strstr(at, " spot ")) != NULL)
 					spot = at++;
 				if (spot && spot[6] >= '1' && spot[6] <= '9' && strspn(spot + 6, "0123456789") == strlen(spot + 6))
+					*spot = 0;
+				/* (v1.315: a saved moment's, "<map key> moment <n>") */
+				spot = NULL;
+				at = sweep.map_key;
+				while ((at = strstr(at, " moment ")) != NULL)
+					spot = at++;
+				if (spot && spot[8] >= '1' && spot[8] <= '9' && strspn(spot + 8, "0123456789") == strlen(spot + 8))
 					*spot = 0;
 			}
 			sweep.run = strtol(tab + 1, NULL, 10);
@@ -4939,10 +5061,18 @@ static long sweep_next(
 			sweep.slow_run = done && done->slow_run != 0xff ? done->slow_run : 0;
 			for (run = 0; run < SWEEP_RUNS && (!(sweep.needed & (1 << run)) || (sweep.have & (1 << run))); run++)
 				;
-			if (run < SWEEP_RUNS || !sweep.spot || sweep.spot >= sweep.spot_count)
+			if (run < SWEEP_RUNS)
 				break;
-			/* (that spot's done: the level's next, v1.168) */
-			sweep.spot++;
+			/* (that spot's done: the level's next, v1.168; then its saved moments, v1.315) */
+			if (sweep.spot && sweep.spot < sweep.spot_count)
+				sweep.spot++;
+			else if (sweep.moment < sweep.moment_count)
+			{
+				sweep.spot = 0;
+				sweep.moment++;
+			}
+			else
+				break;
 			sweep_spot_key();
 			done = sweep_find(sweep_hash(sweep.key), sweep.identity, FALSE);
 			sweep.have = sweep_have(done);
@@ -4976,6 +5106,14 @@ static long sweep_next(
 		sweep.active = TRUE;
 		sweep.spot_ready = sweep.spot_skip = 0.0f;
 		sweep.spot_switches = 0;
+		/* (v1.315: a saved moment's run: the showcase starts the level with its players and it loaded over it) */
+		{
+			extern long game_state_cores_loaded;
+
+			perf_hooks.sweep_moment = sweep.moment ? sweep.moment_file : NULL;
+			perf_hooks.sweep_moment_players = sweep.moment ? sweep.moment_players : 1;
+			sweep.moment_cores = game_state_cores_loaded;
+		}
 		strcpy(key, sweep.map_key);
 		*bots = sweep.bots;
 		platform_log("perf sweep: map %ld of %ld, %s (%s, %s), run %ld: %d bots%s", sweep.cursor + 1, sweep.map_count,
@@ -4983,6 +5121,18 @@ static long sweep_next(
 			run == 4 ? ", drawn at 85% (its slowest run was under 29 fps)" : run == 5 ? ", drawn at 70% (still under 29 at 85%)" : "");
 		return sweep.solo ? _oxbox_sweep_solo : _oxbox_sweep_multiplayer;
 	}
+	/* (v1.315: the next split screen round, its own table: sweep_initialize again on the next pass number) */
+	if (sweep.base_pass && sweep.pass - sweep.base_pass + 1 < (long)NUMBEROF(sweep_view_values))
+	{
+		platform_log("perf sweep: split screen round %ld (%ld view%s) is done (%c:\\perf\\%s); the next: %ld views",
+			sweep.pass - sweep.base_pass + 1, perf_hooks.sweep_views, perf_hooks.sweep_views == 1 ? "" : "s", sweep.drive,
+			sweep.results, sweep_view_values[sweep.pass - sweep.base_pass + 1]);
+		sweep.pass++;
+		sweep.initialized = FALSE;
+		sweep.done_count = 0;
+		return sweep_next(key, size, bots);
+	}
+	perf_hooks.sweep_views = 0;
 	sweep_watch_off();
 	sweep.halted = TRUE;
 	platform_log("perf sweep: every map is done (port/oxbox/tools/perf_sweep_report.py reads %c:\\perf\\%s; sweep version %d)",
@@ -5106,6 +5256,39 @@ static void sweep_spot_end(
 	sweep.spot_ready = 0.0f;
 }
 
+/* v1.315: a saved moment's run's frame: TRUE once the moment is in (the warmup counts from then); cutscenes skipped as
+a press would (every 5 seconds); not in after SWEEP_MOMENT_WAIT_SECONDS: written "refused" */
+#define SWEEP_MOMENT_WAIT_SECONDS 20.0f
+static boolean sweep_moment_frame(
+	float seconds)
+{
+	extern long game_state_cores_loaded;
+
+	if (!game_in_progress())
+		return FALSE;
+	if (cinematic_in_progress() && cinematic_can_be_skipped() && (!sweep.spot_skip || seconds - sweep.spot_skip >= 5.0f))
+	{
+		platform_log("perf sweep: %s: a cutscene skipped, %.1f s in", sweep.key, seconds);
+		sweep.spot_skip = seconds > 0.01f ? seconds : 0.01f;
+		main_skip_cinematic();
+	}
+	if (sweep.spot_ready)
+		return TRUE;
+	if (game_state_cores_loaded != sweep.moment_cores)
+	{
+		sweep.spot_ready = seconds > 0.01f ? seconds : 0.01f;
+		platform_log("perf sweep: %s: %s loaded, %.1f s in", sweep.key, sweep.moment_file, seconds);
+		return TRUE;
+	}
+	if (seconds > SWEEP_MOMENT_WAIT_SECONDS)
+	{
+		platform_log("perf sweep: %s: the game didn't take %s (debug.txt's \"saved game refused\" line says why)", sweep.key,
+			sweep.moment_file);
+		sweep_finish("refused");
+	}
+	return FALSE;
+}
+
 static boolean sweep_frame(
 	float seconds)
 {
@@ -5113,6 +5296,8 @@ static boolean sweep_frame(
 		return TRUE;
 	if (sweep.spot && !sweep_spot_frame(seconds))
 		return FALSE;
+	if (sweep.moment && !sweep_moment_frame(seconds))
+		return sweep.over;
 	if (!sweep.measuring && seconds >= sweep.spot_ready + SWEEP_WARMUP_SECONDS)
 	{
 		struct scenario *scenario = global_scenario_try_and_get();
@@ -6265,6 +6450,8 @@ static void read_settings(
 			sweep.pass = value >= 1 && value <= 99 ? value : 0;
 		else if (!strcmp(name, "perf_sweep_ffa"))
 			sweep.ffa = value != 0;
+		else if (!strcmp(name, "perf_sweep_views"))
+			sweep.views_rounds = value != 0;
 		else if (!strcmp(name, "perf_sweep_redo"))
 			sweep.redo_all = value != 0;
 		else if (!strcmp(name, "perf_sweep_seconds") && value >= 10)

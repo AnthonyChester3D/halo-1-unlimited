@@ -73,9 +73,7 @@ The log (oxbox_log.txt): a line when it starts, each map, and when it ends, and 
 #include "networking/network_game_globals.h"
 #include "networking/network_client_manager.h"
 #include "networking/network_server_manager.h"
-#if defined(OXBOX_TEST_SHOWCASE_SWITCH_TEAM)
 #include "networking/network_game_manager.h"
-#endif
 #include "game/game.h"
 #include "game/game_engine.h"
 #include "game/players.h"
@@ -239,6 +237,13 @@ static struct
 	real map_seconds;
 	boolean camera_valid;
 	struct observer_result camera;
+	/* (v1.315) the perf sweep's split screen round (oxbox_perf.c perf_sweep_views): its views, 1 otherwise; the
+	other views' cameras (local players 1 to 3); a round's maps play the spawn points' shots; the other views'
+	watching players in the lobby */
+	short views;
+	boolean views_round;
+	boolean views_added;
+	struct observer_result view_cameras[MAXIMUM_LOCAL_PLAYERS - 1];
 	/* the maps to show, in order, and the next */
 	short map_count;
 	short map_next;
@@ -641,45 +646,73 @@ static void showcase_view(
 	}
 }
 
-/* the camera, and the fade, for where the shots are */
-static void showcase_camera_update(
-	boolean fade)
+/* a shot's camera t seconds in, for a local player's view; that watching player (who has no unit) where it is: the
+effects and particles made are the ones the local players could see, players.c's combined_pvs_local */
+static void showcase_camera_at(
+	struct showcase_shot const *shot,
+	real t,
+	struct observer_result *camera,
+	short local_player_index)
 {
-	struct showcase_shot const *shot = &showcase_file.shots[showcase.plan[showcase.shot_index]];
 	double view[6], yaw, pitch, fov;
-	real t = showcase.shot_time;
+	long player_index;
 
 	showcase_view(shot, t < 0.0f ? 0.0 : (double)t, view);
 	yaw = view[3] * (M_PI / 180.0);
 	pitch = view[4] * (M_PI / 180.0);
 	/* (a curve can overshoot its keys a little) */
 	fov = view[5] < 5.0 ? 5.0 : view[5] > 170.0 ? 170.0 : view[5];
-	memset(&showcase.camera, 0, sizeof(showcase.camera));
-	showcase.camera.position.x = (real)view[0];
-	showcase.camera.position.y = (real)view[1];
-	showcase.camera.position.z = (real)view[2];
-	showcase.camera.forward.i = (real)(cos(pitch) * cos(yaw));
-	showcase.camera.forward.j = (real)(cos(pitch) * sin(yaw));
-	showcase.camera.forward.k = (real)sin(pitch);
-	showcase.camera.up.i = (real)(-sin(pitch) * cos(yaw));
-	showcase.camera.up.j = (real)(-sin(pitch) * sin(yaw));
-	showcase.camera.up.k = (real)cos(pitch);
-	showcase.camera.field_of_view = DEGREES_TO_RADIANS((real)fov);
-	scenario_location_from_point(&showcase.camera.location, &showcase.camera.position);
-	showcase.camera_valid = TRUE;
-	/* (the watching player, who has no unit, where the camera is: the effects and particles made are the ones the
-	local players could see, players.c's combined_pvs_local) */
+	memset(camera, 0, sizeof(*camera));
+	camera->position.x = (real)view[0];
+	camera->position.y = (real)view[1];
+	camera->position.z = (real)view[2];
+	camera->forward.i = (real)(cos(pitch) * cos(yaw));
+	camera->forward.j = (real)(cos(pitch) * sin(yaw));
+	camera->forward.k = (real)sin(pitch);
+	camera->up.i = (real)(-sin(pitch) * cos(yaw));
+	camera->up.j = (real)(-sin(pitch) * sin(yaw));
+	camera->up.k = (real)cos(pitch);
+	camera->field_of_view = DEGREES_TO_RADIANS((real)fov);
+	scenario_location_from_point(&camera->location, &camera->position);
+	player_index = local_player_get_player_index(local_player_index);
+	if (player_index != NONE && camera->location.cluster_index != NONE)
 	{
-		long player_index = local_player_get_player_index(0);
+		struct player_datum *player = player_get(player_index);
 
-		if (player_index != NONE && showcase.camera.location.cluster_index != NONE)
-		{
-			struct player_datum *player = player_get(player_index);
-
-			if (player->unit_index == NONE)
-				player->cluster_index = showcase.camera.location.cluster_index;
-		}
+		if (player->unit_index == NONE)
+			player->cluster_index = camera->location.cluster_index;
 	}
+}
+
+/* (v1.315) the perf sweep's split screen round: the other views' cameras, each on its own shot (as far round the
+plan as the views spread them: a different spawn point each), as far into it as the first view is into its */
+static SHOWCASE_SWEEP_CODE void showcase_sweep_view_cameras(
+	void)
+{
+	short step = (short)(showcase.plan_count >= showcase.views ? showcase.plan_count / showcase.views : 1);
+	short view;
+
+	for (view = 1; view < showcase.views; view++)
+	{
+		short shot_index = (short)((showcase.shot_index + view * step) % showcase.plan_count);
+		struct showcase_shot const *shot = &showcase_file.shots[showcase.plan[shot_index]];
+		real t = showcase.shot_time < shot->seconds ? showcase.shot_time : shot->seconds;
+
+		showcase_camera_at(shot, t, &showcase.view_cameras[view - 1], view);
+	}
+}
+
+/* the camera, and the fade, for where the shots are */
+static void showcase_camera_update(
+	boolean fade)
+{
+	struct showcase_shot const *shot = &showcase_file.shots[showcase.plan[showcase.shot_index]];
+	real t = showcase.shot_time;
+
+	showcase_camera_at(shot, t, &showcase.camera, 0);
+	showcase.camera_valid = TRUE;
+	if (showcase.views > 1 && showcase.plan_count)
+		showcase_sweep_view_cameras();
 	if (fade)
 	{
 		/* black while it settles; then in over a shot's first `fade` seconds, out over its last (at most half the
@@ -1550,16 +1583,71 @@ static SHOWCASE_SWEEP_CODE void showcase_sweep_outside(
 		showcase.camera_valid = FALSE;
 }
 
+/* (v1.315) the perf sweep's split screen round, if it's one: its views (oxbox_perf.c perf_sweep_views) */
+static SHOWCASE_SWEEP_CODE void showcase_sweep_views_read(
+	void)
+{
+	struct oxbox_perf_hooks *sweep = showcase_sweep();
+	long views = sweep ? sweep->sweep_views : 0;
+
+	showcase.views_round = views > 0;
+	showcase.views = (short)(views < 1 ? 1 : views > MAXIMUM_LOCAL_PLAYERS ? MAXIMUM_LOCAL_PLAYERS : views);
+	if (showcase.views > 1)
+		platform_log("showcase: split screen: %d views", (int)showcase.views);
+}
+
+/* (v1.315) the split screen round's lobby: the other views' watching players (controllers 2 to 4, as their A would
+add them), each asked till the host has it (the client asks at most twice a second) */
+static SHOWCASE_SWEEP_CODE void showcase_sweep_add_views(
+	struct network_game_client *client)
+{
+	struct network_game *game = network_game_client_get_game(client);
+	boolean here[MAXIMUM_LOCAL_PLAYERS];
+	short index, count = 1;
+
+	memset(here, 0, sizeof(here));
+	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	{
+		struct network_player *player = &game->players[index];
+
+		/* (the showcase's game is closed: every player not a bot is this Xbox's) */
+		if (network_player_is_present(player) && !network_player_is_bot(player) &&
+			player->controller_index >= 0 && player->controller_index < MAXIMUM_LOCAL_PLAYERS)
+		{
+			here[player->controller_index] = TRUE;
+		}
+	}
+	for (index = 1; index < showcase.views; index++)
+	{
+		if (here[index])
+			count++;
+		else
+			network_game_client_add_player(client, index);
+	}
+	showcase.views_added = count >= showcase.views;
+}
+
 /* the perf sweep, a campaign level: started as the campaign's new game is (start_new_game), at Normal */
 static SHOWCASE_SWEEP_CODE void showcase_host_solo(
 	void)
 {
+	struct oxbox_perf_hooks *sweep = showcase_sweep();
+
 	showcase.camera_valid = FALSE;
 	showcase.sweep_left_menu = FALSE;
 	showcase.mark_time = 0;
 	showcase_title_read();
 	main_set_difficulty(1);
 	main_set_map_name(showcase.key);
+	/* (v1.315: a saved moment's run: the level with the moment's local players (two-player co-op saved, two views),
+	the moment loaded over it at its start (oxbox_perf.c); every player still and deathless. Put back at the main
+	menu, showcase_sweep_back) */
+	player_spawn_count = 1;
+	if (sweep && sweep->sweep_moment)
+	{
+		player_spawn_count = (short)sweep->sweep_moment_players;
+		main_load_core_name_at_startup(sweep->sweep_moment);
+	}
 	game_connection_set(_game_connection_local);
 	main_menu_switch_to_single_player();
 	showcase_set_state(_showcase_loading);
@@ -1571,6 +1659,11 @@ static void showcase_host(
 {
 	short players = hmp_browse_suggested_players(showcase.key);
 
+	showcase.views = 1;
+	showcase.views_round = FALSE;
+	showcase.views_added = FALSE;
+	if (showcase.sweep_kind)
+		showcase_sweep_views_read();
 	if (showcase.sweep_kind == _oxbox_sweep_solo)
 	{
 		showcase_host_solo();
@@ -1644,6 +1737,7 @@ static SHOWCASE_SWEEP_CODE void showcase_sweep_back(
 	if (sweep)
 		sweep->sweep_ended(_oxbox_sweep_ended_menu);
 	cheat.deathless_player = FALSE;
+	player_spawn_count = 1;
 }
 
 /* back at the main menu with no game: the next map, or the main menu itself */
@@ -2055,6 +2149,9 @@ void showcase_update(
 		/* the watching player, as pressing A in the lobby adds one (the bots come once there's a person) */
 		if (showcase.map_set && !showcase.player_added && showcase.state_seconds >= SHOWCASE_LOBBY_PLAYER_SECONDS)
 			showcase.player_added = network_game_client_add_player(client, 0);
+		/* (v1.315: a split screen round's other views' watching players, controllers 2 to 4) */
+		if (showcase.player_added && showcase.views > 1 && !showcase.views_added)
+			showcase_sweep_add_views(client);
 #if defined(OXBOX_TEST_SHOWCASE_SWITCH_TEAM)
 		/* (test builds: once the bots are in, the teams logged, then the watching player changes team, as a person might
 		in the lobby, and two seconds later the teams logged again: the bots should have evened them out,
@@ -2098,7 +2195,7 @@ void showcase_update(
 #endif
 		/* the start, once the bots are in (or at the latest, bots or not) */
 		if (showcase.player_added && showcase.state_seconds >= SHOWCASE_LOBBY_START_SECONDS &&
-			(network_game_server_bot_count(NULL) >= showcase.bots ||
+			((network_game_server_bot_count(NULL) >= showcase.bots && (showcase.views <= 1 || showcase.views_added)) ||
 				showcase.state_seconds >= SHOWCASE_LOBBY_LONGEST_SECONDS))
 		{
 			network_game_client_request_immediate_start();
@@ -2114,7 +2211,7 @@ void showcase_update(
 		if (game_in_progress() && !main_menu_loaded &&
 			(game_engine_running() || showcase.sweep_kind == _oxbox_sweep_solo))
 		{
-			if (showcase.sweep_kind == _oxbox_sweep_multiplayer && !showcase_file.shot_count)
+			if (showcase.sweep_kind == _oxbox_sweep_multiplayer && (!showcase_file.shot_count || showcase.views_round))
 				showcase_spawn_shots();
 			showcase_plan();
 			showcase.shot_index = 0;
@@ -2289,6 +2386,8 @@ struct observer_result const *showcase_camera(
 	{
 		return camera;
 	}
+	if (local_player_index > 0 && local_player_index < showcase.views)
+		return &showcase.view_cameras[local_player_index - 1];
 	return &showcase.camera;
 }
 

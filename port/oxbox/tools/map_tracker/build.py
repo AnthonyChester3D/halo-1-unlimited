@@ -178,6 +178,10 @@ for line in open(sweep_path, encoding='latin1'):
     if not hdr or len(r) < len(hdr) - 1:     # (rows before v1.199 have no sweep_version column)
         continue
     d = dict(zip(hdr, r))
+    # (v1.315: a campaign level's saved moment, "<key> moment <n>": one of the level's own runs, "m<n>")
+    m = re.match(r'^(.*) moment (\d+)$', d['key'])
+    if m:
+        d = dict(d, key=m.group(1), run='m' + m.group(2))
     if ' spot ' in d['key'] or not d['key'].startswith('+'):
         continue
     if d['status'] == 'again':
@@ -217,7 +221,8 @@ for k, (t, v) in latest.items():
         v = [d for d in v if version(d) == top]
     runs = {}
     for d in v:
-        if d['run'] in ('0', '1', '2', '3') and (d['run'] not in runs or d['utc'] > runs[d['run']]['utc']):   # (3: a campaign level's)
+        if (d['run'] in ('0', '1', '2', '3') or d['run'].startswith('m')) and \
+                (d['run'] not in runs or d['utc'] > runs[d['run']]['utc']):   # (3: a campaign level's; m<n>: its moments)
             runs[d['run']] = d
     bad = [d['status'] for d in runs.values() if d['status'] not in ('ok', 'fail_fps', 'skipped')]
     fps = {d['run']: num(d['avg_fps']) for d in runs.values() if d['status'] in ('ok', 'fail_fps')}

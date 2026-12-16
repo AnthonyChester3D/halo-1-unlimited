@@ -13,6 +13,9 @@
 
 #include "cseries.h"
 #include "game/game.h"
+#include "game/game_engine.h"
+#include "main/main.h"
+#include "interface/ui_widget.h"
 #include "tag_files/tag_files.h"
 #include "game/players.h"
 #include "objects/objects.h"
@@ -23,6 +26,7 @@
 #include "oxbox_showcase.h"
 #endif
 
+#include <stdlib.h>
 #include <string.h>
 #include <xtl.h>
 
@@ -109,9 +113,56 @@ void oxbox_limits_new_map(void)
 
 /* ---------- bookmarks */
 
+/* (v1.315) a bookmark in a campaign game on this Xbox (not a network one): the moment kept for the perf sweep, which
+plays it again (oxbox_perf.c): the whole game state saved as d:\core\moment_<n>.bin (Bungie's core files, at the
+main loop's next turn: main.c) and a line in d:\core\moments.txt, "<the level's key>\tmoment_<n>.bin\t<local
+players>". Its number, 0 when it isn't one */
+static int oxbox_moment_save(void)
+{
+	char const *key = main_get_map_name();
+	char line[96];
+	WIN32_FIND_DATAA find;
+	HANDLE handle;
+	unsigned long put;
+	int number = 0;
+
+	if (!game_in_progress() || main_menu_is_active() || game_connection() != _game_connection_local ||
+		game_engine_running() || !key || !key[0] || strlen(key) > 40)
+	{
+		return 0;
+	}
+	CreateDirectoryA("d:\\core", NULL);
+	/* (one past the highest there) */
+	handle = FindFirstFileA("d:\\core\\moment_*.bin", &find);
+	if (handle != INVALID_HANDLE_VALUE)
+	{
+		do
+		{
+			int n = atoi(find.cFileName + 7);
+
+			if (n > number)
+				number = n;
+		}
+		while (FindNextFileA(handle, &find));
+		CloseHandle(handle);
+	}
+	number++;
+	handle = CreateFileA("d:\\core\\moments.txt", GENERIC_WRITE, 0, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+	if (handle == INVALID_HANDLE_VALUE)
+		return 0;
+	SetFilePointer(handle, 0, NULL, FILE_END);
+	halo_linux_snprintf(line, sizeof(line), "%s\tmoment_%d.bin\t%d\r\n", key, number, (int)local_player_count());
+	WriteFile(handle, line, (unsigned long)strlen(line), &put, NULL);
+	CloseHandle(handle);
+	halo_linux_snprintf(line, sizeof(line), "moment_%d.bin", number);
+	main_save_core_name(line);
+	return number;
+}
+
 static void oxbox_bookmark(void)
 {
 	static int number;
+	int moment;
 	char where[128];
 	MEMORYSTATUS memory;
 	wchar_t message[32];
@@ -121,12 +172,16 @@ static void oxbox_bookmark(void)
 	number++;
 	oxbox_where(where, sizeof(where));
 	GlobalMemoryStatus(&memory);
+	moment = oxbox_moment_save();
 	{
 		extern float oxbox_diagnostics_fps;
-		platform_log("bookmark %d: %s, %.1f frames a second, %lu KB free", number, where, oxbox_diagnostics_fps,
-			(unsigned long)(memory.dwAvailPhys / 1024));
+		platform_log("bookmark %d: %s, %.1f frames a second, %lu KB free%s%d%s", number, where, oxbox_diagnostics_fps,
+			(unsigned long)(memory.dwAvailPhys / 1024), moment ? "; moment " : "", moment, moment ? " saved" : "");
 	}
-	halo_linux_snprintf(ascii, sizeof(ascii), "Bookmark %d", number);
+	if (moment)
+		halo_linux_snprintf(ascii, sizeof(ascii), "Moment %d saved", moment);
+	else
+		halo_linux_snprintf(ascii, sizeof(ascii), "Bookmark %d", number);
 	for (k = 0; ascii[k] && k < 31; k++)
 		message[k] = (wchar_t)ascii[k];
 	message[k] = 0;
@@ -153,6 +208,19 @@ void oxbox_diagnostics_frame(void)
 		second_start = now;
 		frames = 0;
 	}
+#if defined(OXBOX_TEST_MOMENT_SECONDS)
+	/* (lab: a bookmark, so in a campaign game a saved moment, that many seconds of game time into the first game) */
+	{
+		static boolean test_moment_saved;
+
+		if (!test_moment_saved && game_in_progress() && !main_menu_is_active() && !game_engine_running() &&
+			game_time_get() > OXBOX_TEST_MOMENT_SECONDS * 30)
+		{
+			test_moment_saved = TRUE;
+			oxbox_bookmark();
+		}
+	}
+#endif
 	/* (both sticks in on any controller (v1.221; was the first only): when the second of them goes down) */
 	for (pad_index = 0; pad_index < MAXIMUM_GAMEPADS; pad_index++)
 	{
