@@ -40,6 +40,7 @@ an AI unit the same way it kills a player's.
 #include "sound/game_sound.h"
 #include "sound/sound_definitions.h"
 #include "units/units.h"
+#include "units/unit_definitions.h"
 #include "units/unit_control_data.h"
 #include "network_coop.h"
 #include "network_distributed.h"
@@ -252,6 +253,8 @@ static byte host_event_number;
 static struct client_actor client_actors[MAXIMUM_NETWORK_ACTORS];
 #endif
 static short client_actor_count;
+/* client: the last dead copy said to be alive on the host (logged once) */
+static long left_down_said = NONE;
 
 /* ---------- private code */
 
@@ -450,13 +453,29 @@ static boolean actor_state_apply(
 	/* (a body the host's unit got back up from: a Flood combat form that
 	feigned death, which it does only once its body is at rest. Left dead,
 	the ragdoll was dragged about by the host's positions. The host sends
-	only living units.) */
+	only living units.) Only a unit that can feign death gets up (v1.313): after a revert the host's word on a unit
+	that died since the checkpoint can come before the revert's own news, and a marine's or Keyes's body got up
+	into a resurrect state its graph has no animation for (a T-pose, slid about by the host's positions, kept
+	through the revert as living); left dead, the revert throws the body away and the host sends it anew. */
 	if (object_try_and_get_and_verify_type(state->unit_index, _object_mask_unit) &&
+		unit_definition_get(unit_get(state->unit_index)->definition_index)->unit.feign_death_chance > 0.0f &&
 		TEST_FLAG(unit_get(state->unit_index)->object.damage_flags, _object_dead_bit) &&
 		TEST_FLAG(unit_get(state->unit_index)->object.flags, _object_at_rest_bit) &&
 		unit_get(state->unit_index)->unit.player_index == NONE && state->body_vitality > 0)
 	{
 		unit_port_resurrect(state->unit_index);
+	}
+	/* (said once a body: a dead copy at rest the host has alive, left down; a fresh death's last word from the host
+	often comes after it, which isn't said) */
+	else if (object_try_and_get_and_verify_type(state->unit_index, _object_mask_unit) &&
+		TEST_FLAG(unit_get(state->unit_index)->object.damage_flags, _object_dead_bit) &&
+		TEST_FLAG(unit_get(state->unit_index)->object.flags, _object_at_rest_bit) &&
+		state->body_vitality > 0 && state->unit_index != left_down_said)
+	{
+		void platform_log(char const *format, ...);
+
+		left_down_said = state->unit_index;
+		platform_log("co-op: %08lx dead here, alive on the host: left down", state->unit_index);
 	}
 	if (!actor_unit_valid(state->unit_index) ||
 		state->animation_state >= NUMBER_OF_UNIT_ANIMATION_STATES ||

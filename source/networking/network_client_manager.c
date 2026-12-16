@@ -3892,11 +3892,13 @@ void network_game_save_level_won(
 
 	if (level == NONE || machine_index == NONE)
 		return;
-	for (index = 0; index < game->player_count && index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	/* (every slot: a player who left leaves a hole, so a later joiner's slot can be past the count; v1.313) */
+	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
 	{
 		struct network_player const *player = &game->players[index];
 
-		if (player->machine_index == machine_index && player->controller_index >= 0 &&
+		if (network_player_is_present((struct network_player *)player) &&
+			player->machine_index == machine_index && player->controller_index >= 0 &&
 			player->controller_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS)
 		{
 			player_profile_save_level_won(player->controller_index, level, game->difficulty);
