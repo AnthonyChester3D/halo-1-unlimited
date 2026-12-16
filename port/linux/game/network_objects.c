@@ -3403,8 +3403,9 @@ static void distributed_client_apply_inventory(
 		if (wanted_index != NONE &&
 			(!network_objects_client_has(wanted_index) || !object_try_and_get_and_verify_type(wanted_index, _object_mask_weapon)))
 		{
-#if defined(HALO_XBOX_TARGET)
-			/* (oxbox: logged when one of its own players' weapons is still not here a second on) */
+#if defined(HALO_XBOX_TARGET) && defined(OXBOX_LAB_UNARMED)
+			/* (oxbox lab: logged when one of its own players' weapons is still not here a second on; v1.314: lab only,
+			never seen on a console) */
 			if (local)
 			{
 				static long waiting_index = NONE, waiting_since;
@@ -3894,7 +3895,9 @@ void network_objects_client_tick(
 	if (!distributed_checkpoint_ready())
 		return;
 #if defined(HALO_XBOX_TARGET)
-	/* (oxbox: its own players' units holding weapons but none in hand, 3 seconds on and every 30 after: why) */
+#if defined(OXBOX_LAB_UNARMED)
+	/* (oxbox lab: its own players' units holding weapons but none in hand, 3 seconds on and every 30 after: why;
+	v1.314: lab only, never seen on a console) */
 	{
 		static long unarmed_unit[MAXIMUM_LOCAL_PLAYERS], unarmed_since[MAXIMUM_LOCAL_PLAYERS];
 		short local_player_index;
@@ -3961,6 +3964,7 @@ void network_objects_client_tick(
 			}
 		}
 	}
+#endif
 	/* (oxbox: a summary a minute, in the log) */
 	if (game_time_get() % (60 * TICKS_PER_SECOND) == 0)
 	{

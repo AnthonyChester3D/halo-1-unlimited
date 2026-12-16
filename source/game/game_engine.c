@@ -7720,7 +7720,7 @@ void game_engine_variant_cleanup(
 
 		csmemcpy(&cleaned, &original, sizeof(cleaned));
 		csmemcpy(&cleaned, variant, sizeof(cleaned));
-		error(
+		error_where(
 			_error_silent,
 			"NETGAME CODE FAILURE: game_engine_variant_cleanup changed the variant");
 	}
@@ -7951,7 +7951,7 @@ void game_engine_initialize_for_new_map(
 		if (game_engine->initialize_for_new_map &&
 			!game_engine->initialize_for_new_map())
 		{
-			error(
+			error_where(
 				_error_silent,
 				"failed to initialize custome game engine for new map, reverting to default game engine");
 

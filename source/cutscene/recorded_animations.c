@@ -694,7 +694,7 @@ static boolean recorded_animation_play_internal(
 
 				if (!reported)
 				{
-					error(_error_silent, "animation %s can't be played (version %d, unit control version %d, %ld bytes)",
+					error_where(_error_silent, "animation %s can't be played (version %d, unit control version %d, %ld bytes)",
 						animation->name,
 						animation->version,
 						animation->unit_control_data_version,
@@ -781,7 +781,7 @@ static boolean recorded_animation_play_internal(
 				}
 				else
 				{
-					error(_error_silent, "Could not allocate space for a new animation");
+					error_where(_error_silent, "Could not allocate space for a new animation");
 				}
 			}
 			else if (thread)
@@ -798,7 +798,7 @@ static boolean recorded_animation_play_internal(
 						struct recorded_animation_definition)->name;
 				}
 
-				error(
+				error_where(
 					_error_silent,
 					"trying to play %s while %s is playing",
 					animation->name,
@@ -806,12 +806,12 @@ static boolean recorded_animation_play_internal(
 			}
 			else
 			{
-				error(_error_silent, "can't play animation on unit");
+				error_where(_error_silent, "can't play animation on unit");
 			}
 		}
 		else
 		{
-			error(_error_silent, "this animation doesn't exist");
+			error_where(_error_silent, "this animation doesn't exist");
 		}
 	}
 	else

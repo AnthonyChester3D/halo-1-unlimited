@@ -423,7 +423,7 @@ void unit_dialogue_determine_variant(
 			{
 				if (variant_count >= NUMBEROF(variants))
 				{
-					error(_error_silent, "unit_dialogue_determine_variant overflowed variant array");
+					error_where(_error_silent, "unit_dialogue_determine_variant overflowed variant array");
 					break;
 				}
 
@@ -1148,7 +1148,7 @@ static long unit_find_dialogue_variant(
 				if (!reported)
 				{
 					reported = TRUE;
-					error(_error_silent, "unit_find_dialogue_variant overflowed variant array");
+					error_where(_error_silent, "unit_find_dialogue_variant overflowed variant array");
 				}
 				break;
 			}

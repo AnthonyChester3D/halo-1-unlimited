@@ -732,7 +732,7 @@ boolean rasterizer_transparent_geometry_initialize_aux_buffer(
 	else
 	{
 		success = FALSE;
-		error(_error_silent, "### ERROR failed to allocate texcoord stream");
+		error_where(_error_silent, "### ERROR failed to allocate texcoord stream");
 	}
 
 	return success;
@@ -845,7 +845,7 @@ void rasterizer_transparent_geometry_groups_end(
 		}
 
 		if (!success)
-			error(_error_silent, "### ERROR rasterizer_transparent_geometry_groups_begin failed");
+			error_where(_error_silent, "### ERROR rasterizer_transparent_geometry_groups_begin failed");
 	}
 
 	return;
@@ -933,7 +933,7 @@ static void transparent_geometry_layer_draw(
 	}
 	else if (!reported)
 	{
-		error(_error_silent, "### ERROR a transparent shader's extra layers nest too deep; the deeper ones are not drawn");
+		error_where(_error_silent, "### ERROR a transparent shader's extra layers nest too deep; the deeper ones are not drawn");
 		reported = TRUE;
 	}
 
@@ -3528,7 +3528,7 @@ void rasterizer_transparent_geometry_group_draw(
 							continue;
 
 						default:
-							error(_error_silent, "### ERROR unsupported shader type");
+							error_where(_error_silent, "### ERROR unsupported shader type");
 							success = FALSE;
 							continue;
 					}
@@ -3586,7 +3586,7 @@ void rasterizer_transparent_geometry_group_draw(
 		}
 
 		if (!success)
-			error(
+			error_where(
 				_error_silent,
 				"### ERROR rasterizer_transparent_geometry_group_draw failed");
 	}

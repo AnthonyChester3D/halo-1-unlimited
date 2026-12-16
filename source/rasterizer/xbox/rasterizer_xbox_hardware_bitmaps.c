@@ -255,7 +255,7 @@ boolean rasterizer_bitmap_new(
 
 	if (!success)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"### ERROR failed to create bitmap hardware format");
 	}
@@ -375,7 +375,7 @@ static void rasterizer_bitmap_2d_changed(
 			}
 			else
 			{
-				error(
+				error_where(
 					_error_silent,
 					"### ERROR failed to lock surface");
 				success = FALSE;
@@ -384,7 +384,7 @@ static void rasterizer_bitmap_2d_changed(
 
 		if (!success)
 		{
-			error(
+			error_where(
 				_error_silent,
 				"### ERROR failed to change bitmap hardware format");
 		}
@@ -523,7 +523,7 @@ static void rasterizer_bitmap_3d_changed(
 			}
 			else
 			{
-				error(
+				error_where(
 					_error_silent,
 					"### ERROR failed to lock surface");
 				success = FALSE;
@@ -532,7 +532,7 @@ static void rasterizer_bitmap_3d_changed(
 
 		if (!success)
 		{
-			error(
+			error_where(
 				_error_silent,
 				"### ERROR failed to change bitmap hardware format");
 		}
@@ -665,7 +665,7 @@ static void rasterizer_bitmap_cm_changed(
 				}
 				else
 				{
-					error(
+					error_where(
 						_error_silent,
 						"### ERROR failed to lock surface");
 					success = FALSE;
@@ -675,7 +675,7 @@ static void rasterizer_bitmap_cm_changed(
 
 		if (!success)
 		{
-			error(
+			error_where(
 				_error_silent,
 				"### ERROR failed to change bitmap hardware format");
 		}

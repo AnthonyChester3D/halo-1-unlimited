@@ -458,7 +458,7 @@ void bink_playback_initialize(
 			RADSetMemory(bink_alloc, bink_free);
 		oxbox_bink_sections(FALSE);
 		GlobalMemoryStatus(&after);
-		error(_error_silent, "bink self-test: load %d, free %lu KB -> %lu KB loaded -> %lu KB unloaded",
+		error_where(_error_silent, "bink self-test: load %d, free %lu KB -> %lu KB loaded -> %lu KB unloaded",
 			ok, before.dwAvailPhys / 1024, loaded.dwAvailPhys / 1024, after.dwAvailPhys / 1024);
 	}
 #endif
@@ -657,7 +657,7 @@ void bink_playback_start(
 			}
 			if (!sound_initialized)
 			{
-				error(_error_silent, "### ERROR no DirectSound for bink");
+				error_where(_error_silent, "### ERROR no DirectSound for bink");
 			}
 		}
 		if (TEST_FLAG(flags, _bink_playback_eat_up_memory_like_a_goddamn_beaver_bit))

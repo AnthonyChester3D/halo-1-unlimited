@@ -1205,16 +1205,16 @@ static boolean network_game_server_remove_players_of_gone_machine(
 			message = create_network_game_message(_message_server_remove_player_ingame, &remove_player,
 				sizeof(remove_player));
 			if (message && !network_game_server_send_message_to_all_machines(server, message))
-				network_event("some machines missed the quit of a player whose machine had gone");
+				network_event_where("some machines missed the quit of a player whose machine had gone");
 		}
 		if (network_game_remove_player(&server->game, &player))
 			removed = TRUE;
 	}
 	if (removed)
 	{
-		network_event("the players of machine #%ld, which had gone, taken out of the game", machine_index);
+		network_event_where("the players of machine #%ld, which had gone, taken out of the game", machine_index);
 		if (network_game_server_lobby_is_open(server) && !network_game_server_send_game_data_pregame(server))
-			network_event("some machines missed the lobby without the players of a machine that had gone");
+			network_event_where("some machines missed the lobby without the players of a machine that had gone");
 	}
 	return removed;
 }
@@ -1355,7 +1355,7 @@ static boolean network_game_server_machine_may_add_player_ingame(
 	count = network_game_server_ingame_addition_count(network_game_server_client_machine_addresses[machine_index], FALSE);
 	if (count && *count >= MAXIMUM_INGAME_ADDITIONS_PER_ADDRESS)
 	{
-		network_event("client machine #%ld added too many players in game", machine_index);
+		network_event_where("client machine #%ld added too many players in game", machine_index);
 		return FALSE;
 	}
 
@@ -1425,7 +1425,7 @@ struct network_game_server *network_game_server_create(
 
 			if (!network_game_server_reset_to_pregame(server))
 			{
-				error(
+				error_where(
 					_error_silent,
 					"failed to initialize server pregame settings");
 				network_game_server_dispose(server);
@@ -1434,7 +1434,7 @@ struct network_game_server *network_game_server_create(
 		}
 		else
 		{
-			error(
+			error_where(
 				_error_silent,
 				"failed to create the server connection");
 			/* port: nothing to dispose of (the Xbox game disposed of it: its
@@ -1483,7 +1483,7 @@ void network_game_server_dispose(
 		}
 		else
 		{
-			network_event(
+			network_event_where(
 				"failed to create a _message_type_server_graceful_game_exit_pregame message");
 		}
 
@@ -1511,7 +1511,7 @@ void network_game_server_dispose(
 		}
 		else
 		{
-			network_event(
+			network_event_where(
 				"failed to create a _message_type_server_graceful_game_exit_postgame message");
 		}
 
@@ -1528,7 +1528,7 @@ void network_game_server_dispose(
 	SET_FLAG(server->flags, _network_game_server_game_open_bit, FALSE);
 	if (!network_game_server_handle_client_machines(server))
 	{
-		error(
+		error_where(
 			_error_silent,
 			"network_game_server_handle_client_machines() failed inside network_game_server_dispose()");
 	}
@@ -1759,7 +1759,7 @@ boolean network_game_server_idle(
 		if (!network_game_is_splitscreen_local())
 		{
 			display_error_when_main_menu_loaded(_error_network_connection_lost);
-			error(_error_silent, "network connection went down!");
+			error_where(_error_silent, "network connection went down!");
 			success = FALSE;
 			goto exit;
 		}
@@ -1799,7 +1799,7 @@ boolean network_game_server_idle(
 				}
 				else
 				{
-					network_event(
+					network_event_where(
 						"failed to add new client connection to the game");
 					success = network_server_close_client_connection(
 						server->connection,
@@ -1828,20 +1828,20 @@ boolean network_game_server_idle(
 						break;
 
 					default:
-						network_event("unknown server state");
+						network_event_where("unknown server state");
 						success = FALSE;
 						break;
 					}
 				}
 				else
 				{
-					network_event(
+					network_event_where(
 						"network_game_server_handle_client_machines() failed");
 				}
 			}
 			else
 			{
-				network_event(
+				network_event_where(
 					"network_game_server_handle_public_endpoint() failed");
 			}
 		}
@@ -1852,7 +1852,7 @@ boolean network_game_server_idle(
 	}
 	else
 	{
-		network_event("the server's game is invalid");
+		network_event_where("the server's game is invalid");
 	}
 
 exit:
@@ -2076,7 +2076,7 @@ boolean network_game_server_start_network_game(
 				if (map_share_machine_needs_map(machine->machine_index))
 				{
 					network_game_server_map_pending[machine_index] = TRUE;
-					network_event("machine #%d is still downloading the map; the others will not wait",
+					network_event_where("machine #%d is still downloading the map; the others will not wait",
 						machine->machine_index);
 					continue;
 				}
@@ -2088,7 +2088,7 @@ boolean network_game_server_start_network_game(
 					!network_game_server_machine_has_players(server, machine->machine_index))
 				{
 					network_game_server_map_pending[machine_index] = TRUE;
-					network_event("machine #%d has no player yet: it joins once the game is going",
+					network_event_where("machine #%d has no player yet: it joins once the game is going",
 						machine->machine_index);
 					continue;
 				}
@@ -2099,7 +2099,7 @@ boolean network_game_server_start_network_game(
 			if (told)
 				network_event("signalling client machines to begin loading for network game");
 			else
-				network_event("signalling client machines to begin loading for network game (some machines missed it)");
+				network_event_where("signalling client machines to begin loading for network game (some machines missed it)");
 			server->sent_start_game_message = TRUE;
 			csmemcpy(network_game_server_start_players, server->game.players,
 				sizeof(network_game_server_start_players));
@@ -2108,7 +2108,7 @@ boolean network_game_server_start_network_game(
 		else
 		{
 			network_game_server_restore_held_players(server);
-			network_event("failed to signal client machines to begin loading for network game");
+			network_event_where("failed to signal client machines to begin loading for network game");
 		}
 	}
 
@@ -2150,7 +2150,7 @@ static void network_game_server_send_player_quit_messages_ingame(
 			if (message &&
 				!network_game_server_send_message_to_all_machines(server, message))
 			{
-				network_event(
+				network_event_where(
 					"server: send_message_to_all_machines failed (remove_player_request_ingame)");
 			}
 		}
@@ -2180,11 +2180,11 @@ void network_game_server_switch_to_postgame(
 			if (network_game_server_send_message_to_all_machines(server, message))
 				network_event("server sent message_game_over to all clients");
 			else
-				network_event("failed to signal all client machines to switch to postgame");
+				network_event_where("failed to signal all client machines to switch to postgame");
 		}
 		else
 		{
-			network_event("failed to create a _message_type_server_game_over message");
+			network_event_where("failed to create a _message_type_server_game_over message");
 		}
 	}
 
@@ -2210,7 +2210,7 @@ boolean network_game_server_graceful_shutdown(
 				&exit_pregame,
 				sizeof(exit_pregame));
 			if (!message)
-				network_event("failed to create a message_server_graceful_game_exit_pregame");
+				network_event_where("failed to create a message_server_graceful_game_exit_pregame");
 		}
 		break;
 
@@ -2223,7 +2223,7 @@ boolean network_game_server_graceful_shutdown(
 				&exit_postgame,
 				sizeof(exit_postgame));
 			if (!message)
-				network_event("failed to create a message_server_graceful_game_exit_postgame");
+				network_event_where("failed to create a message_server_graceful_game_exit_postgame");
 		}
 		break;
 	}
@@ -2233,12 +2233,12 @@ boolean network_game_server_graceful_shutdown(
 		success = network_game_server_send_message_to_all_machines(server, message);
 		if (success == TRUE)
 		{
-			network_event(
+			network_event_where(
 				"server closing down; all client machines were properly informed");
 		}
 		else
 		{
-			network_event(
+			network_event_where(
 				"server going down, but failed to properly inform all client machines");
 		}
 	}
@@ -2378,7 +2378,7 @@ boolean network_game_server_accept_client_machine_into_game(
 		{
 			if (network_game_server_kicked_addresses[index] == address.address.long_words[0])
 			{
-				network_event("refusing a machine @ %s: dropped from this game for cheating",
+				network_event_where("refusing a machine @ %s: dropped from this game for cheating",
 					transport_address_to_string(&address));
 				network_game_server_refusal_code = _rejection_code_blacklisted_machine;
 				return FALSE;
@@ -2393,7 +2393,7 @@ boolean network_game_server_accept_client_machine_into_game(
 				VALID_INDEX(machine_index, MAXIMUM_NETWORK_MACHINE_COUNT) ?
 					network_game_server_hardware_ids[machine_index] : ""))
 		{
-			network_event("refusing a machine @ %s: banned (bans.txt)", transport_address_to_string(&address));
+			network_event_where("refusing a machine @ %s: banned (bans.txt)", transport_address_to_string(&address));
 			network_game_server_refusal_code = _rejection_code_blacklisted_machine;
 			return FALSE;
 		}
@@ -2403,7 +2403,7 @@ boolean network_game_server_accept_client_machine_into_game(
 				VALID_INDEX(machine_index, MAXIMUM_NETWORK_MACHINE_COUNT) ?
 					network_game_server_hardware_ids[machine_index] : ""))
 		{
-			network_event("refusing a machine @ %s: kicked by a vote", transport_address_to_string(&address));
+			network_event_where("refusing a machine @ %s: kicked by a vote", transport_address_to_string(&address));
 			network_game_server_refusal_code = _rejection_code_blacklisted_machine;
 			return FALSE;
 		}
@@ -2469,7 +2469,7 @@ boolean network_game_server_accept_client_machine_into_game(
 							network_game_server_client_machine_addresses[other_index] == address.address.long_words[0] &&
 							!network_game_server_client_machine_is_local(server, other))
 						{
-							network_event("machine #%ld joined from the address of machine #%ld, which is dropped",
+							network_event_where("machine #%ld joined from the address of machine #%ld, which is dropped",
 								machine_index, other_index);
 							network_game_server_drop_client_machine(server, other);
 						}
@@ -2484,7 +2484,7 @@ boolean network_game_server_accept_client_machine_into_game(
 			}
 			else
 			{
-				network_event(
+				network_event_where(
 					"network_game_add_machine() failed in network_game_server_accept_client_machine_into_game()");
 			}
 		}
@@ -2492,7 +2492,7 @@ boolean network_game_server_accept_client_machine_into_game(
 
 	if (!success)
 	{
-		network_event(
+		network_event_where(
 			"server: no opening for a new machine");
 	}
 
@@ -2515,7 +2515,7 @@ boolean network_game_server_switch_machine_from_postgame_to_pregame(
 {
 	match_assert(NETWORK_SERVER_MANAGER_FILE, 0x547, server && machine);
 
-	network_event(
+	network_event_where(
 		"machine #%d has successfully switched to pregame",
 		machine->machine_index);
 	SET_FLAG(machine->flags, _network_client_machine_level_loaded_bit, FALSE);
@@ -2575,7 +2575,7 @@ void network_game_server_client_machine_game_loading_complete(
 	others would have run out by the start */
 	if (!server->sent_start_game_message)
 	{
-		network_event("ignoring machine #%d's load before the game started", machine->machine_index);
+		network_event_where("ignoring machine #%d's load before the game started", machine->machine_index);
 		return;
 	}
 
@@ -2678,7 +2678,7 @@ static void network_game_server_remove_players_gone_while_loading(
 		message = create_network_game_message(_message_server_remove_player_ingame, &remove_player,
 			sizeof(remove_player));
 		if (message && !network_game_server_send_message_to_all_machines(server, message))
-			network_event("some machines missed the quit of a player gone while the game loaded");
+			network_event_where("some machines missed the quit of a player gone while the game loaded");
 		network_event("a player gone while the game loaded quits (machine #%d / controller #%d)",
 			player->machine_index, player->controller_index);
 	}
@@ -2706,7 +2706,7 @@ void network_game_server_handle_client_update_packet(
 	else if (message_packet->player_count < 0 ||
 		message_packet->player_count > MAXIMUM_PLAYERS_PER_MACHINE)
 	{
-		network_event(
+		network_event_where(
 			"client update packet from machine #%d had a bad player count; ignoring",
 			machine->machine_index);
 	}
@@ -2797,7 +2797,7 @@ boolean network_game_server_add_player_to_game(
 	}
 	else
 	{
-		network_event(
+		network_event_where(
 			"client machine tried to add a player with a non-matching machine identifier");
 		success = FALSE;
 	}
@@ -2985,7 +2985,7 @@ boolean network_game_server_remove_bot(
 		message = create_network_game_message(_message_server_remove_player_ingame, &remove_player,
 			sizeof(remove_player));
 		if (message && !network_game_server_send_message_to_all_machines(server, message))
-			network_event("some machines missed a bot's quit");
+			network_event_where("some machines missed a bot's quit");
 	}
 	else
 	{
@@ -3105,7 +3105,7 @@ void network_game_server_update_ticks(
 					}
 					if (!sent)
 					{
-						network_event(
+						network_event_where(
 							"server failed to send game update message to all machines; client machine may be out of sync");
 					}
 				}
@@ -3155,7 +3155,7 @@ void network_game_server_update_ticks(
 						server,
 						&server->queued_player))
 					{
-						network_event(
+						network_event_where(
 							"server: send_player_joined_info_ingame failed (add_player_request_ingame)");
 					}
 					/* a machine joining the game in progress, its players all in:
@@ -3341,7 +3341,7 @@ static void network_game_server_start_late_joiner(
 		!(message = create_network_game_message(_message_server_begin_game, &begin_game, sizeof(begin_game))) ||
 		!network_game_server_send_message_to_client_machine(server, machine, message))
 	{
-		network_event("failed to start machine #%d in the game in progress", machine->machine_index);
+		network_event_where("failed to start machine #%d in the game in progress", machine->machine_index);
 		return;
 	}
 	/* (its players at the start are told apart from those of an earlier
@@ -3376,9 +3376,9 @@ static void network_game_server_hold_map_fetcher_players(
 			network_game_server_held_players[network_game_server_held_player_count++] = player;
 		}
 		if (!network_game_remove_player(&server->game, &player))
-			network_event("failed to hold a player still downloading the map");
+			network_event_where("failed to hold a player still downloading the map");
 		else
-			network_event("holding a player on machine #%d until the map is downloaded",
+			network_event_where("holding a player on machine #%d until the map is downloaded",
 				player.machine_index);
 	}
 }
@@ -3399,7 +3399,7 @@ static void network_game_server_restore_held_players(
 			continue;
 		}
 		if (!network_game_add_player(&server->game, &player))
-			network_event("failed to put back a player held for a map download");
+			network_event_where("failed to put back a player held for a map download");
 	}
 	network_game_server_held_player_count = 0;
 }
@@ -3454,7 +3454,7 @@ static boolean network_game_server_queue_held_players(
 		}
 		player.player_list_index = NONE;
 		network_game_server_queue_player_for_addition(server, &player);
-		network_event("a player from machine #%ld joins now that the map is downloaded",
+		network_event_where("a player from machine #%ld joins now that the map is downloaded",
 			machine_index);
 		any = TRUE;
 	}
@@ -3539,7 +3539,7 @@ void network_game_server_late_joiner_loaded(
 	if (server->state == _network_game_server_state_ingame &&
 		!TEST_FLAG(machine->flags, _network_client_machine_started_late_bit))
 	{
-		network_event("ignoring machine #%d's load of a game it was not started in", machine->machine_index);
+		network_event_where("ignoring machine #%d's load of a game it was not started in", machine->machine_index);
 		return;
 	}
 	SET_FLAG(machine->flags, _network_client_machine_level_loaded_bit, TRUE);
@@ -3576,7 +3576,7 @@ void network_game_server_late_joiner_loaded(
 				sizeof(remove_player));
 			if (message)
 				network_game_server_send_message_to_client_machine(server, machine, message);
-			network_event("told machine #%d of a player gone while it loaded (machine #%d / controller #%d)",
+			network_event_where("told machine #%d of a player gone while it loaded (machine #%d / controller #%d)",
 				machine->machine_index, player->machine_index, player->controller_index);
 		}
 		/* and those added */
@@ -3593,7 +3593,7 @@ void network_game_server_late_joiner_loaded(
 				sizeof(message_packet));
 			if (message)
 				network_game_server_send_message_to_client_machine(server, machine, message);
-			network_event("told machine #%d of a player added while it loaded (machine #%d / controller #%d)",
+			network_event_where("told machine #%d of a player added while it loaded (machine #%d / controller #%d)",
 				machine->machine_index, player->machine_index, player->controller_index);
 		}
 	}
@@ -3674,13 +3674,13 @@ boolean network_game_server_remove_player_from_game(
 		}
 		else
 		{
-			network_event(
+			network_event_where(
 				"network_game_remove_player() failed in network_game_server_remove_player_from_game()");
 		}
 	}
 	else
 	{
-		network_event(
+		network_event_where(
 			"client machine tried to remove a player with a non-matching machine identifier");
 		success = FALSE;
 	}
@@ -3719,13 +3719,13 @@ boolean network_game_server_adjust_machine_settings(
 		}
 		else
 		{
-			network_event(
+			network_event_where(
 				"network_game_update_machine() failed in network_game_server_adjust_machine_settings()");
 		}
 	}
 	else
 	{
-		network_event(
+		network_event_where(
 			"client machine tried to update itself with a non-matching machine identifier");
 	}
 
@@ -3746,7 +3746,7 @@ void network_game_server_begin_game_start_countdown(
 		server->countdown_state.adjusted_time_this_tick = FALSE;
 		server->countdown_state.active = TRUE;
 		network_game_server_countdown_started(server);
-		network_event("server game start countdown started");
+		network_event_where("server game start countdown started");
 	}
 
 	return;
@@ -4166,7 +4166,7 @@ void network_game_server_change_map_name(
 
 	if (!network_game_server_send_game_data_pregame(server))
 	{
-		network_event(
+		network_event_where(
 			"network_game_server_change_map_name() failed to send updated game settings to clients");
 	}
 
@@ -4186,7 +4186,7 @@ void network_game_server_change_game_variant(
 
 	if (!network_game_server_send_game_data_pregame(server))
 	{
-		network_event(
+		network_event_where(
 			"network_game_server_change_game_variant() failed to send updated game settings to clients");
 	}
 
@@ -4218,7 +4218,7 @@ boolean network_game_server_remove_client_machine_from_game(
 				&server->game,
 				&server->game.machines[i]))
 			{
-				error(
+				error_where(
 					_error_silent,
 					"server: remove_client_machine_from_game couldn't remove the offending machine");
 			}
@@ -4236,7 +4236,7 @@ boolean network_game_server_remove_client_machine_from_game(
 					server->connection,
 					server->client_machines[i].connection))
 				{
-					network_event("server failed to close a client's connection");
+					network_event_where("server failed to close a client's connection");
 				}
 			}
 
@@ -4286,7 +4286,7 @@ boolean network_game_server_remove_client_machine_from_game(
 
 	if (!success)
 	{
-		network_event(
+		network_event_where(
 			"network_game_server_remove_client_machine_from_game() failed to find the specified machine");
 	}
 	else
@@ -4390,7 +4390,7 @@ boolean network_game_server_remove_machine_from_game(
 
 	if (NONE == machine->machine_index)
 	{
-		network_event(
+		network_event_where(
 			"network_game_server_remove_machine_from_game called with a machine_index of NONE");
 	}
 
@@ -4407,7 +4407,7 @@ boolean network_game_server_remove_machine_from_game(
 					&server->client_machines[i]);
 				if (!success)
 				{
-					network_event(
+					network_event_where(
 						"server: couldn't remove a client machine from the game");
 				}
 				break;
@@ -4416,7 +4416,7 @@ boolean network_game_server_remove_machine_from_game(
 
 		if (i == MAXIMUM_NETWORK_MACHINE_COUNT)
 		{
-			network_event(
+			network_event_where(
 				"network_game_server_remove_machine_from_game() failed to find the specified machine");
 		}
 
@@ -4425,7 +4425,7 @@ boolean network_game_server_remove_machine_from_game(
 			success = network_game_remove_machine(&server->game, machine);
 			if (!success)
 			{
-				network_event(
+				network_event_where(
 					"network_game_remove_machine() failed in network_game_server_remove_machine_from_game()");
 			}
 		}
@@ -4439,17 +4439,17 @@ boolean network_game_server_remove_machine_from_game(
 				network_game_server_send_game_data_pregame(server);
 			if (!sent_game_settings)
 			{
-				network_event(
+				network_event_where(
 					"removing a machine: game settings not sent to the others");
 			}
 		}
 	}
 	else
 	{
-		network_event(
+		network_event_where(
 			"removing a machine: not a valid one");
-		network_event("machine name = <not implemented>");
-		network_event("machine index = %x", machine->machine_index);
+		network_event_where("machine name = <not implemented>");
+		network_event_where("machine index = %x", machine->machine_index);
 		network_game_server_dump(server);
 	}
 
@@ -4461,8 +4461,8 @@ static void dump_network_game_data(
 	struct network_game *network_game_data)
 {
 #ifdef DEBUG
-	network_event("%snetwork_game_data", prefix);
-	network_event("%smachine_count %d", prefix, network_game_data->machine_count);
+	network_event_where("%snetwork_game_data", prefix);
+	network_event_where("%smachine_count %d", prefix, network_game_data->machine_count);
 	{
 		long itr;
 		for (itr = 0; itr < MAXIMUM_NETWORK_MACHINE_COUNT; itr++)
@@ -4481,7 +4481,7 @@ static void dump_network_game_data(
 		}
 	}
 
-	network_event("%splayer_count %d", prefix, network_game_data->player_count);
+	network_event_where("%splayer_count %d", prefix, network_game_data->player_count);
 	{
 		long itr;
 		for (itr = 0; itr < MAXIMUM_NETWORK_PLAYER_COUNT; itr++)
@@ -4490,7 +4490,7 @@ static void dump_network_game_data(
 			{
 				continue;
 			}
-			network_event("%splayer %d: machine_index %x controller_index %x team_index %x player_list_index %x",
+			network_event_where("%splayer %d: machine_index %x controller_index %x team_index %x player_list_index %x",
 				prefix,
 				itr,
 				network_game_data->players[itr].machine_index,
@@ -4500,9 +4500,9 @@ static void dump_network_game_data(
 		}
 	}
 
-	network_event("%snetwork_game_random_seed %x", prefix,
+	network_event_where("%snetwork_game_random_seed %x", prefix,
 		network_game_data->random_seed);
-	network_event("%snumber_of_games_played %d", prefix,
+	network_event_where("%snumber_of_games_played %d", prefix,
 		network_game_data->number_of_games_played);
 #endif
 
@@ -4515,13 +4515,13 @@ static void network_game_server_dump(
 #ifdef DEBUG
 	long itr;
 
-	network_event("*************BEGIN*************");
+	network_event_where("*************BEGIN*************");
 	network_event("\tconnection %x", server->connection);
 	network_event("\tstate %x", server->state);
 	network_event("\tflags %x", server->flags);
 	dump_network_game_data("\t", &server->game);
 
-	network_event("client_machines:");
+	network_event_where("client_machines:");
 	for (itr = 0; itr < MAXIMUM_NETWORK_MACHINE_COUNT; itr++)
 	{
 		struct network_game_server_client_machine *client_machine =
@@ -4538,7 +4538,7 @@ static void network_game_server_dump(
 		{
 			continue;
 		}
-		network_event("\tclient %d: connection %x %s last_received_update_sequence_number %d last_heard_time %d machine_index %x flags %x",
+		network_event_where("\tclient %d: connection %x %s last_received_update_sequence_number %d last_heard_time %d machine_index %x flags %x",
 			itr,
 			client_machine->connection,
 			connection_status,
@@ -4548,11 +4548,11 @@ static void network_game_server_dump(
 			client_machine->flags);
 	}
 
-	network_event("\tnext_update_number %d", server->next_update_number);
-	network_event("\ttime_of_last_keep_alive %d", server->time_of_last_keep_alive);
-	network_event("\ttime_of_first_client_loading_completion %d",
+	network_event_where("\tnext_update_number %d", server->next_update_number);
+	network_event_where("\ttime_of_last_keep_alive %d", server->time_of_last_keep_alive);
+	network_event_where("\ttime_of_first_client_loading_completion %d",
 		server->time_of_first_client_loading_completion);
-	network_event("*************END*************");
+	network_event_where("*************END*************");
 #endif
 
 	return;
@@ -5019,7 +5019,7 @@ void network_game_server_port_lock(
 	if (server->state == _network_game_server_state_pregame &&
 		!network_game_server_send_game_data_pregame(server))
 	{
-		network_event("the lock's settings weren't sent");
+		network_event_where("the lock's settings weren't sent");
 	}
 }
 #endif
@@ -5033,7 +5033,7 @@ void network_game_server_port_set_cooperative_friendly_fire(
 		return;
 	server->game.variant_options.friendly_fire = friendly_fire;
 	if (server->state == _network_game_server_state_pregame && !network_game_server_send_game_data_pregame(server))
-		network_event("network_game_server_port_set_cooperative_friendly_fire() failed to send updated game settings to clients");
+		network_event_where("network_game_server_port_set_cooperative_friendly_fire() failed to send updated game settings to clients");
 }
 
 void network_game_server_port_set_cooperative_player_collisions(
@@ -5045,7 +5045,7 @@ void network_game_server_port_set_cooperative_player_collisions(
 		return;
 	SET_FLAG(server->game.cooperative_flags, _network_game_cooperative_no_player_collisions_bit, !player_collisions);
 	if (server->state == _network_game_server_state_pregame && !network_game_server_send_game_data_pregame(server))
-		network_event("network_game_server_port_set_cooperative_player_collisions() failed to send updated game settings to clients");
+		network_event_where("network_game_server_port_set_cooperative_player_collisions() failed to send updated game settings to clients");
 }
 
 /* port: a gametype's PC options: the menus' (player_ui_set_game_variant_options)
@@ -5123,7 +5123,7 @@ static boolean network_game_server_setup_game_from_playlist(
 	}
 	else
 	{
-		error(
+		error_where(
 			_error_silent,
 			"network game setup failed; probably due to a missing playlist");
 	}
@@ -5181,13 +5181,13 @@ static boolean network_game_server_add_new_client(
 					if (!network_game_should_accept_remote_connections() &&
 						client_address.address.ipv4_address != IPV4_LOOPBACK_ADDRESS)
 					{
-						network_event(
+						network_event_where(
 							"remote join refused (not accepting remote connections): '%s'",
 							transport_address_to_string(&client_address));
 					}
 					else if (waiting_count >= MAXIMUM_WAITING_CONNECTIONS_PER_ADDRESS)
 					{
-						network_event(
+						network_event_where(
 							"refusing another connection from %s, which has not joined with those it has",
 							transport_address_to_string(&client_address));
 					}
@@ -5222,7 +5222,7 @@ static boolean network_game_server_add_new_client(
 				}
 				else
 				{
-					network_event(
+					network_event_where(
 						"adding a client: no valid address");
 				}
 
@@ -5232,13 +5232,13 @@ static boolean network_game_server_add_new_client(
 
 		if (i == MAXIMUM_NETWORK_MACHINE_COUNT)
 		{
-			network_event(
+			network_event_where(
 				"failed to find an available machine slot in network_game_server_add_new_client()");
 		}
 	}
 	else
 	{
-		network_event(
+		network_event_where(
 			"network_game_server_add_new_client() failed because the game is closed");
 	}
 
@@ -5268,7 +5268,7 @@ static boolean network_game_server_handle_public_endpoint(
 			datagram_size,
 			&source_address)) == FALSE)
 		{
-			network_event(
+			network_event_where(
 				"network_game_server_handle_datagram() failed in network_game_server_handle_public_endpoint()");
 		}
 
@@ -5309,7 +5309,7 @@ static boolean network_game_server_handle_client_machines(
 			}
 			else
 			{
-				network_event("failed to remove client machine %x from game", machine_index);
+				network_event_where("failed to remove client machine %x from game", machine_index);
 				network_game_server_dump(server);
 			}
 		}
@@ -5361,7 +5361,7 @@ static boolean network_game_server_handle_client_machines(
 					if (client_machine->machine_index != NONE &&
 						!network_game_server_drop_client_machine(server, client_machine))
 					{
-						network_event("failed to remove client machine %x from game", machine_index);
+						network_event_where("failed to remove client machine %x from game", machine_index);
 					}
 					else
 					{
@@ -5378,7 +5378,7 @@ static boolean network_game_server_handle_client_machines(
 
 				network_event("client machine %x timed out", machine_index);
 				if (!network_game_server_drop_client_machine(server, client_machine))
-					network_event("failed to remove client machine %x from game", machine_index);
+					network_event_where("failed to remove client machine %x from game", machine_index);
 			}
 			/* port: one the distributed netcode found cheating, or the host
 			banned or kicked: told, and dropped; its address kept out but
@@ -5402,7 +5402,7 @@ static boolean network_game_server_handle_client_machines(
 				if (message)
 					network_game_server_send_message_to_client_machine(server, client_machine, message);
 				if (!network_game_server_drop_client_machine(server, client_machine))
-					network_event("failed to remove client machine %x from game", machine_index);
+					network_event_where("failed to remove client machine %x from game", machine_index);
 			}
 		}
 		else
@@ -5412,7 +5412,7 @@ static boolean network_game_server_handle_client_machines(
 			if (network_game_server_drop_client_machine(server, client_machine))
 				network_event("client machine %x removed from game", machine_index);
 			else
-				network_event("failed to remove client machine %x from game", machine_index);
+				network_event_where("failed to remove client machine %x from game", machine_index);
 		}
 	}
 
@@ -5444,14 +5444,14 @@ static void network_game_server_send_rejection_message(
 		bytes_written = write_endpoint(endpoint, message, length);
 		if (bytes_written != length)
 		{
-			network_event(
+			network_event_where(
 				"error sending rejection message to client; transport error= '%s'",
 				transport_error_to_string(bytes_written));
 		}
 	}
 	else
 	{
-		network_event(
+		network_event_where(
 			"failed to create a message_server_machine_rejected message");
 	}
 
@@ -5461,7 +5461,7 @@ static void network_game_server_send_rejection_message(
 static void network_game_server_reject_connection_game_is_full(
 	struct transport_endpoint *endpoint)
 {
-	network_event("client connection refused; game is full");
+	network_event_where("client connection refused; game is full");
 	network_game_server_send_rejection_message(
 		endpoint,
 		_rejection_code_game_is_full);
@@ -5768,7 +5768,7 @@ static boolean network_game_server_idle_pregame_tasks(
 			if (client_machine->connection != NULL &&
 				!network_connection_active(client_machine->connection))
 			{
-				network_event("booting dead client machine %d", itr);
+				network_event_where("booting dead client machine %d", itr);
 				network_game_server_remove_client_machine_from_game(
 					server,
 					client_machine);
@@ -5811,7 +5811,7 @@ static boolean network_game_server_idle_pregame_tasks(
 				/* (the game stays open: a machine may join it in progress,
 				network_game_server_start_late_joiner) */
 				if ((success = network_game_server_start_network_game(server)) != TRUE)
-					network_event("network_game_server_start_network_game() failed");
+					network_event_where("network_game_server_start_network_game() failed");
 			}
 			else if ((long)((unsigned long)now -
 				(unsigned long)server->countdown_state.last_countdown_message_time) >
@@ -5852,7 +5852,7 @@ static boolean network_game_server_idle_pregame_tasks(
 					}
 					else
 					{
-						network_event(
+						network_event_where(
 							"failed to send a message_server_pregame_countdown to all clients");
 					}
 				}
@@ -5917,7 +5917,7 @@ static boolean network_game_server_idle_pregame_tasks(
 					char ascii_name[MAXIMUM_MACHINE_NAME_LENGTH];
 					boolean removed;
 
-					network_event(
+					network_event_where(
 						"forcibly removing client system '%s' due to timeout while loading for game",
 						wide_to_ascii(
 							server->game.machines[
@@ -6005,7 +6005,7 @@ boolean network_game_server_reset_to_pregame(
 			if (sent)
 				network_event("server resetting to pregame");
 			else
-				network_event("server resetting to pregame (some machines missed it)");
+				network_event_where("server resetting to pregame (some machines missed it)");
 
 			if (server->game.variant.universal_variant.teams)
 			{
@@ -6047,7 +6047,7 @@ boolean network_game_server_reset_to_pregame(
 				/* (the pregame whatever a machine missed: the machines are in it,
 				and the pregame's flush sends the settings again) */
 				if (!network_game_server_send_game_settings_to_all_machines(server, &server->game, sizeof(server->game)))
-					network_event("some machines missed the game settings; they are sent again in the pregame");
+					network_event_where("some machines missed the game settings; they are sent again in the pregame");
 				server->state = _network_game_server_state_pregame;
 				success = TRUE;
 			}
@@ -6063,18 +6063,18 @@ boolean network_game_server_reset_to_pregame(
 					network_game_server_send_message_to_all_machines(server, message) &&
 					network_game_server_handle_client_machines(server))
 				{
-					network_event("the playlist has ended - server going down");
+					network_event_where("the playlist has ended - server going down");
 				}
 				else
 				{
-					network_event(
+					network_event_where(
 						"the playlist has ended - server going down, but failed to alert client machines");
 				}
 			}
 		}
 		else
 		{
-			network_event("failed to create a _message_type_server_switch_to_pregame message");
+			network_event_where("failed to create a _message_type_server_switch_to_pregame message");
 		}
 	}
 	else

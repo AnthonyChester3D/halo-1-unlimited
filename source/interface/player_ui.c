@@ -447,7 +447,7 @@ boolean player_ui_edit_profile_is_dirty(
 			}
 
 			default:
-				error(_error_silent, "unknown profile type being edited");
+				error_where(_error_silent, "unknown profile type being edited");
 				break;
 		}
 	}
@@ -699,12 +699,12 @@ void player_ui_fast_setup_network_server(
 		dispose_global_network_game_server();
 		dispose_global_network_game_client();
 		network_game_accept_remote_connections(FALSE);
-		error(_error_silent, "failed to initiate a multiplayer game server");
+		error_where(_error_silent, "failed to initiate a multiplayer game server");
 		main_goto_main_menu();
 		return;
 	}
 
-	error(
+	error_where(
 		_error_silent,
 		"network pregame screen not loaded");
 	main_goto_main_menu();
@@ -724,7 +724,7 @@ boolean player_ui_edit_profile_is_default_profile(
 		if (type>=0 && type<=_saved_game_file_type_game_variant)
 			result = TEST_FLAG(player_ui_globals.edit_profile_index, _saved_game_file_index_read_only_bit);
 		else
-			error(_error_silent, "unknown saved game file type being edited");
+			error_where(_error_silent, "unknown saved game file type being edited");
 	}
 
 	return result;
@@ -775,7 +775,7 @@ void player_ui_begin_editing_profile(
 			}
 			else
 			{
-				error(_error_silent, "failed to retrieve player profile #%08lX for editing", profile_index);
+				error_where(_error_silent, "failed to retrieve player profile #%08lX for editing", profile_index);
 				return;
 			}
 			break;
@@ -795,13 +795,13 @@ void player_ui_begin_editing_profile(
 			}
 			else
 			{
-				error(_error_silent, "failed to retrieve playlist profile #%08lX for editing", profile_index);
+				error_where(_error_silent, "failed to retrieve playlist profile #%08lX for editing", profile_index);
 				return;
 			}
 			break;
 
 		default:
-			error(_error_silent, "invalid profile index (#%08lX)", profile_index);
+			error_where(_error_silent, "invalid profile index (#%08lX)", profile_index);
 			return;
 	}
 
@@ -822,12 +822,12 @@ boolean player_ui_save_profile(
 				player_ui_globals.edit_profile_index,
 				_saved_game_file_index_read_only_bit))
 			{
-				error(_error_silent, "### WARNING: saving over a default player profile");
+				error_where(_error_silent, "### WARNING: saving over a default player profile");
 			}
 
 			if (!player_ui_edit_profile_is_dirty())
 			{
-				error(_error_silent, "### WARNING: saving player profile even though it hasn't been changed");
+				error_where(_error_silent, "### WARNING: saving player profile even though it hasn't been changed");
 			}
 
 			player_profile_save(
@@ -857,7 +857,7 @@ boolean player_ui_save_profile(
 		case _saved_game_file_type_game_variant:
 			if (!player_ui_edit_profile_is_dirty())
 			{
-				error(_error_silent, "### WARNING: saving player profile even though it hasn't been changed");
+				error_where(_error_silent, "### WARNING: saving player profile even though it hasn't been changed");
 			}
 
 			if (TEST_FLAG(
@@ -896,12 +896,12 @@ boolean player_ui_save_profile(
 					}
 					else
 					{
-						error(_error_silent, "failed to save renamed profile to disk");
+						error_where(_error_silent, "failed to save renamed profile to disk");
 					}
 				}
 				else
 				{
-					error(
+					error_where(
 						_error_silent,
 						"cannot save over default profiles; must rename and save-as a new profile");
 				}
@@ -924,7 +924,7 @@ boolean player_ui_save_profile(
 			break;
 
 		default:
-			error(_error_silent, "failed to save profile because we are not editing one");
+			error_where(_error_silent, "failed to save profile because we are not editing one");
 			break;
 	}
 
@@ -986,13 +986,13 @@ boolean player_ui_edit_profile_name_is_dirty(
 				break;
 
 			default:
-				error(_error_silent, "unknown saved game file type being edited");
+				error_where(_error_silent, "unknown saved game file type being edited");
 				break;
 		}
 	}
 	else
 	{
-		error(_error_silent, "not currently editing a saved game file");
+		error_where(_error_silent, "not currently editing a saved game file");
 	}
 
 	return result;
@@ -1025,13 +1025,13 @@ boolean player_ui_prompt_user_to_rename_edit_profile(
 				break;
 
 			default:
-				error(_error_silent, "unknown saved game file type being edited");
+				error_where(_error_silent, "unknown saved game file type being edited");
 				break;
 		}
 	}
 	else
 	{
-		error(_error_silent, "not currently editing a saved game file");
+		error_where(_error_silent, "not currently editing a saved game file");
 	}
 
 	return result;

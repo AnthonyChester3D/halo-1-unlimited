@@ -200,7 +200,7 @@ void object_list_add(
 		}
 		else if (!object_lists_full_said)
 		{
-			error(_error_silent, "WARNING: maximum %ss per map (%d) exceeded (said once a map).", object_list_data->name,
+			error_where(_error_silent, "WARNING: maximum %ss per map (%d) exceeded (said once a map).", object_list_data->name,
 				object_list_data->maximum_count);
 			object_lists_full_said = TRUE;
 		}

@@ -451,7 +451,7 @@ void rasterizer_screen_effect_set_video(
 		}
 		else
 		{
-			error(
+			error_where(
 				_error_silent,
 				"### ERROR cinematics failed to set video mode; global bitmaps are not set");
 		}

@@ -1020,7 +1020,7 @@ static void rasterizer_decal_vertices_purge_proc(
 	if (TEST_FLAG(DECAL_GET(decal_index)->flags, _decal_locked_bit) &&
 		!locked_decal_reported)
 	{
-		error(
+		error_where(
 			2,
 			"### ERROR decals: deleting locked decal (#%d, queried=#%d) in rasterizer -- tell Bernie!!",
 			decal_index,
@@ -1030,7 +1030,7 @@ static void rasterizer_decal_vertices_purge_proc(
 	if (TEST_FLAG(DECAL_GET(decal_index)->flags, _decal_permanent_bit) &&
 		!permanent_decal_reported)
 	{
-		error(
+		error_where(
 			2,
 			"### ERROR decals: deleting permanent decal (#%d, queried=#%d) in rasterizer -- tell Bernie!!",
 			decal_index,

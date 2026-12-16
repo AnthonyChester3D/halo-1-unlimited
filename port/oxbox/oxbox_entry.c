@@ -291,7 +291,6 @@ static const unsigned long *exports_table;
 static unsigned long exports_base, exports_count;
 int oxbox_exports_how;
 /* (for the log, when the header didn't give it: the header's first bytes and its export fields, the pages searched) */
-static unsigned long exports_header[16], exports_header_facts[6], exports_pages_searched;
 
 /* an import's address as the loader resolved it (0: not one of them) */
 static unsigned long thunk_address(unsigned long ordinal)
@@ -405,7 +404,6 @@ static int exports_search_page(unsigned long page)
 	const unsigned long *word = (const unsigned long *)page, *end = (const unsigned long *)(page + 0x1000);
 	unsigned long pair;
 
-	exports_pages_searched++;
 	if (log_writer)
 	{
 		platform_log("kernel: reading %08lx", page);
@@ -451,22 +449,14 @@ static void exports_find(void)
 	{
 		unsigned long export_rva = *(const unsigned long *)(base + pe + 0x78);
 
-		exports_header_facts[0] = *(const unsigned long *)(base + pe);
-		exports_header_facts[1] = export_rva;
 		if (export_rva && export_rva < 0x400000 && exports_span_known(0x80010000 + export_rva, 0x20))
 		{
 			const unsigned long *directory = (const unsigned long *)(base + export_rva);
 			const unsigned long *table = (const unsigned long *)(base + directory[7]);
 
-			exports_header_facts[2] = directory[4];
-			exports_header_facts[3] = directory[5];
-			exports_header_facts[4] = directory[7];
 			if (directory[4] == 1 && directory[5] >= EXPORTS_READ && directory[5] < 1024 &&
 				directory[7] < 0x400000 && exports_span_known((unsigned long)table, directory[5] * 4))
 			{
-				unsigned long compared;
-
-				exports_header_facts[5] = exports_agreeing(table, (unsigned long)base, directory[5], &compared);
 #if !defined(OXBOX_TEST_NO_KERNEL_HEADER)
 				if (exports_agree(table, (unsigned long)base, directory[5]))
 				{
@@ -479,19 +469,6 @@ static void exports_find(void)
 #endif
 			}
 		}
-	}
-	for (index = 0; index < 16; index++)
-		exports_header[index] = ((const unsigned long *)base)[index];
-	/* (a console whose kernel stops a read here would end its log on the page being read: each line written out
-	before it. Only once the log has its writer; never on a kernel whose header gives the table) */
-	if (log_writer)
-	{
-		platform_log("kernel: hdr %08lx %08lx %08lx %08lx 3c %lx PE %lx exp %lx: %lu %lu %lx, %lu agree",
-			exports_header[0],
-			exports_header[1], exports_header[2], exports_header[3], exports_header[15], exports_header_facts[0],
-			exports_header_facts[1], exports_header_facts[2], exports_header_facts[3], exports_header_facts[4],
-			exports_header_facts[5]);
-		oxbox_log_flush();
 	}
 	/* (else the table itself: first in the pages known to be mapped, then (v1.302: the Stellar console's wasn't in
 	those 26) in every page the kernel says may be read, from its first to 256 KB past its last import) */
@@ -1081,41 +1058,6 @@ static void report_system(void)
 		version ? version[0] : 0, version ? version[1] : 0, version ? version[2] : 0, version ? version[3] : 0,
 		hardware ? *(const unsigned long *)hardware : 0, hardware ? hardware[4] : 0, hardware ? hardware[5] : 0,
 		oxbox_exports_how == 2 ? " (exports: searched)" : oxbox_exports_how == 3 ? " (exports: imports only)" : "");
-	if (oxbox_exports_how > 1)
-	{
-		unsigned long low = 0xFFFFFFFF, high = 0, index;
-
-		for (index = 0; index < OXBOX_THUNK_COUNT; index++)
-		{
-			if (OXBOX_THUNKS[index] < low)
-				low = OXBOX_THUNKS[index];
-			if (OXBOX_THUNKS[index] > high)
-				high = OXBOX_THUNKS[index];
-		}
-		platform_log("kernel: imports %lx-%lx, %lu pages, table %p", low, high, exports_pages_searched,
-			exports_table);
-		/* (the imports a BIOS sent elsewhere: those the table found, or the kernel's first 4 MB, doesn't hold) */
-		{
-			char text[200];
-			int length = 0, shown = 0;
-
-			for (index = 0; index < OXBOX_THUNK_COUNT && shown < 8 && length < (int)sizeof(text) - 24; index++)
-			{
-				unsigned long ordinal = oxbox_thunk_ordinals[index];
-				int elsewhere = exports_table ? (ordinal - 1 < exports_count &&
-					exports_base + exports_table[ordinal - 1] != OXBOX_THUNKS[index]) :
-					(OXBOX_THUNKS[index] < 0x80010000 || OXBOX_THUNKS[index] >= 0x80400000);
-
-				if (elsewhere)
-				{
-					length += snprintf(text + length, sizeof(text) - length, " %lu@%08lx", ordinal, OXBOX_THUNKS[index]);
-					shown++;
-				}
-			}
-			text[length] = 0;
-			platform_log("kernel: elsewhere:%s", shown ? text : " none");
-		}
-	}
 }
 
 /* ---------- opence.ini (test build 24): settings a player can change without another XBE, read at start-up from the

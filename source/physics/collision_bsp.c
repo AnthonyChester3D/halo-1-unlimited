@@ -1311,7 +1311,7 @@ static boolean collision_bsp3d_enter_node(
 
 	if (!warned_about_collision_bsp_nodes)
 	{
-		error(_error_silent, "a collision bsp's nodes are not a tree of its nodes at most %d deep",
+		error_where(_error_silent, "a collision bsp's nodes are not a tree of its nodes at most %d deep",
 			MAXIMUM_BSP3D_TRAVERSAL_DEPTH);
 		warned_about_collision_bsp_nodes = TRUE;
 	}
@@ -1337,7 +1337,7 @@ static boolean collision_bsp2d_enter_node(
 
 	if (!warned_about_collision_bsp2d_nodes)
 	{
-		error(_error_silent, "a collision bsp's bsp2d nodes are not a tree of its nodes at most %d deep",
+		error_where(_error_silent, "a collision bsp's bsp2d nodes are not a tree of its nodes at most %d deep",
 			MAXIMUM_BSP2D_TRAVERSAL_DEPTH);
 		warned_about_collision_bsp2d_nodes = TRUE;
 	}
@@ -1372,7 +1372,7 @@ static boolean collision_bsp_valid_leaf(
 
 	if (!warned_about_collision_leaf)
 	{
-		error(_error_silent, "collision leaf #%ld is not one of the bsp's %ld, or its references are not the bsp's",
+		error_where(_error_silent, "collision leaf #%ld is not one of the bsp's %ld, or its references are not the bsp's",
 			leaf_index,
 			bsp->leaves.count);
 		warned_about_collision_leaf = TRUE;

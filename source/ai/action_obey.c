@@ -476,7 +476,7 @@ boolean action_obey_command_list_setup(
 				char buffer[256];
 
 				ai_debug_describe_actor(actor_index, NONE, TRUE, buffer, sizeof(buffer));
-				error(
+				error_where(
 					_error_silent,
 					"swarm actor %s cannot execute command list, ran out of swarm caches",
 					buffer);
@@ -1395,7 +1395,7 @@ static void action_obey_command_end(
 						char buffer[512];
 
 						ai_debug_describe_actor(actor_index, NONE, TRUE, buffer, sizeof(buffer));
-						error(
+						error_where(
 							_error_silent,
 							"%s: command list %s entry #%d tried to loop to itself",
 							buffer,

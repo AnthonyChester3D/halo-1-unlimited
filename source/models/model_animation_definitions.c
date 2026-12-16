@@ -528,7 +528,7 @@ byte *animation_get_frame_info(struct animation const *animation, short frame_in
 	{
 		if (model_data_report_once(animation))
 		{
-			error(_error_silent, "### ERROR animation '%.31s' has a bad frame info; it is skipped", animation->name);
+			error_where(_error_silent, "### ERROR animation '%.31s' has a bad frame info; it is skipped", animation->name);
 		}
 		csmemset(no_frame_info, 0, sizeof(no_frame_info));
 		return (byte *)no_frame_info;

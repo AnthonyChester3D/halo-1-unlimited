@@ -125,6 +125,9 @@ int *oxbox_lwip_errno(void);
 #define LWIP_STATS 0
 #endif
 #define LWIP_STATS_DISPLAY 0
-#define LWIP_DEBUG 0
+/* (v1.314: LWIP_DEBUG not defined at all: lwIP asks only whether it is, so defining it as 0 had kept every
+LWIP_ERROR check's message ("tcp_bind: invalid pcb"...) in the image; the checks themselves stay. And no asserts:
+LWIP_PLATFORM_ASSERT handed the message to assert(), which never stopped on it) */
+#define LWIP_NOASSERT
 
 #endif

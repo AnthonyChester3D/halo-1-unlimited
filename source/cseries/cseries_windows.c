@@ -360,7 +360,7 @@ long generic_exception_filter(
 	}
 	else
 	{
-		error(_error_silent, "unknown exception %08lX", exception_code);
+		error_where(_error_silent, "unknown exception %08lX", exception_code);
 	}
 
 	return EXCEPTION_EXECUTE_HANDLER;

@@ -896,7 +896,7 @@ void game_unload(
 		map): its map isn't the one being loaded, so the copy just ends (the damaged disc error ended the game; a
 		map that really can't be read says so when it's loaded) */
 		if (map_status == 2)
-			error(_error_silent, "a map's precache had failed: ended, not needed now");
+			error_where(_error_silent, "a map's precache had failed: ended, not needed now");
 #else
 		if (map_status == 2)
 			display_error_damaged_media();
@@ -995,7 +995,7 @@ void game_precache_new_map(
 		if (!cache_files_precache_in_progress() &&
 			!cache_files_precache_map_begin(map_name, blocking))
 		{
-			error(
+			error_where(
 				_error_silent,
 				"shouldn't be here... map '%s' doesn't exist",
 				map_name);
@@ -1040,7 +1040,7 @@ void game_precache_new_map(
 			once more from the start before the damaged disc error, which sends the console back to the dashboard */
 			if (map_status == _cached_map_file_failed)
 			{
-				error(_error_silent, "copying map '%s' into the cache failed: trying it once more", map_name);
+				error_where(_error_silent, "copying map '%s' into the cache failed: trying it once more", map_name);
 				cache_files_precache_map_end();
 				if (cache_files_precache_map_begin(map_name, blocking))
 				{
@@ -1054,12 +1054,12 @@ void game_precache_new_map(
 						main_present_frame();
 					}
 					while (!map_status);
-					error(_error_silent, "copying map '%s' again %s", map_name,
+					error_where(_error_silent, "copying map '%s' again %s", map_name,
 						map_status == _cached_map_file_failed ? "failed too" : "worked");
 				}
 				else
 				{
-					error(_error_silent, "map '%s' couldn't be copied again", map_name);
+					error_where(_error_silent, "map '%s' couldn't be copied again", map_name);
 					display_error_damaged_media();
 				}
 			}

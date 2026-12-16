@@ -132,21 +132,21 @@ void telnet_console_initialize(
 			}
 			else
 			{
-				error(2, "listen_endpoint() failed on telnet console endpoint");
+				error_where(2, "listen_endpoint() failed on telnet console endpoint");
 				delete_transport_endpoint(telnet_console_globals.listening_endpoint);
 				telnet_console_globals.listening_endpoint = NULL;
 			}
 		}
 		else
 		{
-			error(2, "bind_endpoint() failed on telnet console endpoint");
+			error_where(2, "bind_endpoint() failed on telnet console endpoint");
 			delete_transport_endpoint(telnet_console_globals.listening_endpoint);
 			telnet_console_globals.listening_endpoint = NULL;
 		}
 	}
 	else
 	{
-		error(2, "create_transport_endpoint() failed on telnet console endpoint");
+		error_where(2, "create_transport_endpoint() failed on telnet console endpoint");
 	}
 
 	return;
@@ -251,14 +251,14 @@ void telnet_console_process(
 				if (!process_telnet_client_buffer(buffer, count, telnet_console_globals.clients))
 				{
 					telnet_client_disconnect(telnet_console_globals.clients);
-					error(2, "error processing telnet client");
+					error_where(2, "error processing telnet client");
 				}
 			}
 			else if (count!=_transport_result_operation_would_block)
 			{
 				/* (the client is dropped before error() prints to it) */
 				telnet_client_disconnect(telnet_console_globals.clients);
-				error(2, "connection lost to telnet client ('%s')", transport_error_to_string((short)count));
+				error_where(2, "connection lost to telnet client ('%s')", transport_error_to_string((short)count));
 			}
 		}
 	}
@@ -295,7 +295,7 @@ static boolean telnet_client_write(
 		else
 		{
 			telnet_client_disconnect(client);
-			error(2, "failed to write to telnet client ('%s')",
+			error_where(2, "failed to write to telnet client ('%s')",
 				transport_error_to_string((short)result));
 			return FALSE;
 		}
@@ -391,7 +391,7 @@ static boolean process_telnet_client_buffer(
 					if (telnet_line_is_http(expression))
 					{
 						telnet_client_disconnect(client);
-						error(2, "dropped a telnet client that sent an HTTP request");
+						error_where(2, "dropped a telnet client that sent an HTTP request");
 						return TRUE;
 					}
 					if (hs_compile_and_evaluate(expression))

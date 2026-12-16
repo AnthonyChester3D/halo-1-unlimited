@@ -1119,7 +1119,7 @@ static boolean first_person_weapon_animation_fits(
 	if (!too_many_nodes_reported)
 	{
 		too_many_nodes_reported= TRUE;
-		error(
+		error_where(
 			_error_silent,
 			"first person animation %.32s of %d nodes (the graph has %d) not applied",
 			animation->name,

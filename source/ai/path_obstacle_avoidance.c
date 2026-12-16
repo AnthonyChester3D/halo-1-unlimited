@@ -333,8 +333,8 @@ static boolean heap_verify(
 	{
 		if (heap_cost(path, heap_parent_index(heap_index))>heap_cost(path, heap_index))
 		{
-			error(_error_silent, "heap_verify failed (%s)", message);
-			error(_error_silent, "please give this debug.txt to chucky");
+			error_where(_error_silent, "heap_verify failed (%s)", message);
+			error_where(_error_silent, "please give this debug.txt to chucky");
 			error_heap(path, _error_log);
 
 			return FALSE;
@@ -1046,7 +1046,7 @@ boolean path_avoid_obstacles(
 		{
 			if (debug_obstacle_path_on_failure)
 			{
-				error(_error_silent, "obstacle path failure!");
+				error_where(_error_silent, "obstacle path failure!");
 				debug_obstacle_path_on_failure= FALSE;
 				debug_obstacle_path= TRUE;
 				debug_obstacle_path_start_point= *start_point;

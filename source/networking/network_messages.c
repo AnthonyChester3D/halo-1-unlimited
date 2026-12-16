@@ -689,7 +689,7 @@ void network_event(
 			second_time = now ? now : 1;
 			second_count = 0;
 			if (left_out_count)
-				error(3, "(%ld more network events not logged)", left_out_count);
+				error_where(3, "(%ld more network events not logged)", left_out_count);
 			left_out_count = 0;
 		}
 		if (++second_count > NETWORK_EVENTS_PER_SECOND)
@@ -705,6 +705,10 @@ void network_event(
 
 	/* (formatted already: what it holds, names and addresses from the
 	network among it, is not a format) */
+#if defined(HALO_XBOX_TARGET)
+	/* (counted by where it came from, not as one place: errors.c's limit a map) */
+	error_site_next(__builtin_return_address(0), format);
+#endif
 	error(3, "%s", temporary);
 
 	return;
@@ -890,19 +894,19 @@ void *create_network_game_message(
 		derail the stream (create_message only asserts on it) */
 		if (encoded_message_size.value + sizeof(word) >= HALO_PORT_MAXIMUM_NETWORK_MESSAGE_SIZE)
 		{
-			network_event("create_network_game_message(): the encoded message is too long");
+			network_event_where("create_network_game_message(): the encoded message is too long");
 			message = NULL;
 		}
 		else
 		message = create_message(3, encoded_message, encoded_message_size.value, network_game_message_buffer, sizeof(network_game_message_buffer));
 		if (!message)
 		{
-			network_event("create_message() failed");
+			network_event_where("create_message() failed");
 		}
 	}
 	else
 	{
-		network_event("encode_network_game_message() failed");
+		network_event_where("encode_network_game_message() failed");
 		message = NULL;
 	}
 

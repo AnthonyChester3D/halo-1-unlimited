@@ -184,7 +184,7 @@ boolean rasterizer_vertex_buffer_new(
 	if (!success)
 	{
 		csmemset(vertex_buffer, 0, sizeof(*vertex_buffer));
-		error(_error_silent, "### ERROR failed to create vertex buffer hardware format");
+		error_where(_error_silent, "### ERROR failed to create vertex buffer hardware format");
 	}
 
 	return success;
@@ -243,7 +243,7 @@ boolean rasterizer_triangle_buffer_new(
 	{
 		success = FALSE;
 		csmemset(triangle_buffer, 0, sizeof(*triangle_buffer));
-		error(_error_silent, "### ERROR failed to create triangle buffer hardware format");
+		error_where(_error_silent, "### ERROR failed to create triangle buffer hardware format");
 	}
 	else
 	{
@@ -311,7 +311,7 @@ boolean rasterizer_triangle_buffer_new(
 		else
 		{
 			csmemset(triangle_buffer, 0, sizeof(*triangle_buffer));
-			error(_error_silent, "### ERROR failed to create triangle buffer hardware format");
+			error_where(_error_silent, "### ERROR failed to create triangle buffer hardware format");
 		}
 	}
 

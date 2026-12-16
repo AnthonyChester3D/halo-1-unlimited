@@ -69,6 +69,14 @@ enum network_game_message_type
 void initialize_network_game_packets(
 	void);
 
+#if defined(HALO_XBOX_TARGET)
+/* oxbox (v1.314): as error_where (errors.h): where it is, for a network event never seen on a console */
+void network_event_at_site(
+	void);
+#define network_event_where(...) network_event_at_site()
+#else
+#define network_event_where network_event
+#endif
 void network_event(
 	char *format,
 	...);

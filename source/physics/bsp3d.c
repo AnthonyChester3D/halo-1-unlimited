@@ -121,7 +121,7 @@ long bsp3d_test_point(
 		{
 			if (!warned_about_bsp3d_nodes)
 			{
-				error(_error_silent, "a bsp3d node is not one of the bsp's, or is more than %d deep",
+				error_where(_error_silent, "a bsp3d node is not one of the bsp's, or is more than %d deep",
 					MAXIMUM_BSP3D_TRAVERSAL_DEPTH);
 				warned_about_bsp3d_nodes = TRUE;
 			}

@@ -189,7 +189,7 @@ boolean rasterizer_transparent_geometry_initialize(
 		!transparent_geometry_group_sorted_indices ||
 		!transparent_geometry_groups2)
 	{
-		error(_error_silent, "### ERROR failed to allocate transparent geometry buffer");
+		error_where(_error_silent, "### ERROR failed to allocate transparent geometry buffer");
 		success = FALSE;
 	}
 
@@ -233,7 +233,7 @@ short rasterizer_transparent_geometry_get_primary_vertex_type(
 	}
 	else
 	{
-		error(_error_silent, "### ERROR transparent geometry group has no vertices");
+		error_where(_error_silent, "### ERROR transparent geometry group has no vertices");
 	}
 
 	return vertex_type;

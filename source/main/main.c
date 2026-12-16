@@ -1701,7 +1701,7 @@ void main_skip(
 	}
 	else
 	{
-		error(_error_silent, "cannot skip more than 15 frames (half a second)");
+		error_where(_error_silent, "cannot skip more than 15 frames (half a second)");
 	}
 	return;
 }
@@ -1907,7 +1907,7 @@ void main_save_current_solo_map(
 		}
 		else
 		{
-			error(_error_silent, "Couldn't create a file to write the current solo map to");
+			error_where(_error_silent, "Couldn't create a file to write the current solo map to");
 		}
 	}
 
@@ -2097,7 +2097,7 @@ static void main_skip_cinematic_private(
 		main_globals.revert_map = FALSE;
 	else if (main_coop_host())
 	{
-		error(_error_silent, "co-op: cutscene not skipped (skippable %d, saved state %d)",
+		error_where(_error_silent, "co-op: cutscene not skipped (skippable %d, saved state %d)",
 			skippable, game_state_port_saved_game_valid());
 	}
 	main_globals.skip_cinematic = FALSE;
@@ -2925,7 +2925,7 @@ static void main_setup_connection(
 	if (main_globals.playback_last_recording)
 	{
 		main_globals.connection = _game_connection_film_playback;
-		error(_error_silent, "error opening saved film");
+		error_where(_error_silent, "error opening saved film");
 		main_globals.want_to_be_at_main_menu = TRUE;
 		main_menu_load();
 	}
@@ -3530,7 +3530,7 @@ static void main_loop_web_frame(
 	if (!main_loop_iteration())
 	{
 		emscripten_cancel_main_loop();
-		error(_error_silent, "end of saved film");
+		error_where(_error_silent, "end of saved film");
 		main_exit();
 	}
 }
@@ -4000,7 +4000,7 @@ static boolean main_loop_iteration(
 	return FALSE;
 #else
 
-	error(_error_silent, "end of saved film");
+	error_where(_error_silent, "end of saved film");
 	main_exit();
 
 	return;

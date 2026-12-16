@@ -422,7 +422,7 @@ boolean rasterizer_environment_fog_screen_initialize(
 	opaque_model_count = 0;
 	if (!opaque_model_submit_parameters)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"### ERROR failed to allocate opaque model geometry buffer for environment fog screen");
 		result = FALSE;
@@ -549,7 +549,7 @@ void rasterizer_environment_fog_screen_model_submit(
 		}
 		else if (!reported_too_many_opaque_models)
 		{
-			error(
+			error_where(
 				_error_silent,
 				"### ERROR too many opaque model groups obscuring fog screen (max=#%d)",
 				MAXIMUM_ENVIRONMENT_FOG_SCREEN_OPAQUE_MODELS);
@@ -779,7 +779,7 @@ static boolean rasterizer_environment_fog_screen_layer_count_valid(
 	}
 	if (!reported)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"### ERROR fog screen has %d layers (max=#%d); it is not drawn",
 			screen->layer_count,
@@ -1117,7 +1117,7 @@ void _rasterizer_environment_fog_screen_begin(
 				window->base_z -= (real)offset;
 				if (!(window->base_z >= 0.0f && window->base_z < 1.0f))
 				{
-					error(
+					error_where(
 						_error_silent,
 						"### ERROR fog_screen: base z failure (near=%f, far=%f, z=%f, offset=%d) -- tell Bernie!",
 						screen->near_distance,
@@ -1151,7 +1151,7 @@ void _rasterizer_environment_fog_screen_begin(
 				{
 					if (!reported_fog_screen_without_bitmaps)
 					{
-						error(_error_silent, "### ERROR fog screen map has no bitmaps; it is not drawn");
+						error_where(_error_silent, "### ERROR fog screen map has no bitmaps; it is not drawn");
 						reported_fog_screen_without_bitmaps = TRUE;
 					}
 
@@ -1197,24 +1197,24 @@ void _rasterizer_environment_fog_screen_begin(
 								&animation_time_bits,
 								&animation_times[layer],
 								sizeof(animation_time_bits));
-							error(
+							error_where(
 								_error_silent,
 								"### ERROR fog screen animation index is invalid -- tell Bernie!!");
-							error(
+							error_where(
 								_error_silent,
 								"\tindex=%d",
 								animation_index);
-							error(
+							error_where(
 								_error_silent,
 								"\ttime=%f[%x]",
 								global_frame_parameters.game_time_sec,
 								game_time_bits);
-							error(
+							error_where(
 								_error_silent,
 								"\tperiod=%f[%x]",
 								screen->animation_period,
 								animation_period_bits);
-							error(
+							error_where(
 								_error_silent,
 								"\tphase=%f[%x]",
 								phase[layer],
@@ -1224,7 +1224,7 @@ void _rasterizer_environment_fog_screen_begin(
 								"\tt=%f[%x]",
 								t,
 								time_bits);
-							error(
+							error_where(
 								_error_silent,
 								"\tanimation_time=%f[%x]",
 								animation_time,
@@ -1541,7 +1541,7 @@ void _rasterizer_environment_fog_screen_begin(
 			IDirect3DDevice8_SetTextureStageState(global_d3d_device, 1, D3DTSS_ALPHAKILL, D3DTALPHAKILL_DISABLE);
 			if (!success)
 			{
-				error(
+				error_where(
 					_error_silent,
 					"### ERROR rasterizer_environment_fog_screen_begin failed");
 			}

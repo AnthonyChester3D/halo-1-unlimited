@@ -2177,7 +2177,7 @@ boolean unit_add_grenade_to_inventory(
 		!grenade_type_reported)
 	{
 		grenade_type_reported = TRUE;
-		error(_error_silent, "### ERROR %s has grenade type %d; it can't be picked up",
+		error_where(_error_silent, "### ERROR %s has grenade type %d; it can't be picked up",
 			tag_get_name(equipment->definition_index), equipment_definition->equipment.grenade_type);
 	}
 	if (grenade &&
@@ -6128,7 +6128,7 @@ boolean unit_update(
 			!powered_seats_reported)
 		{
 			powered_seats_reported = TRUE;
-			error(_error_silent, "### ERROR %s has %ld powered seats; only the first %d get power",
+			error_where(_error_silent, "### ERROR %s has %ld powered seats; only the first %d get power",
 				tag_get_name(unit->definition_index), unit_definition->unit.powered_seats.count,
 				(int)NUMBEROF(unit->unit.seat_power));
 		}
@@ -6230,7 +6230,7 @@ boolean unit_update(
 
 				if (current_time >= last_time+TICKS_PER_SECOND)
 				{
-					error(
+					error_where(
 						_error_silent,
 						"player illumination: self %.2f ambient %.2f",
 						unit->unit.self_illumination,
@@ -7448,7 +7448,7 @@ void unit_flame_to_death(
 
 	if (!TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
 	{
-		error(
+		error_where(
 			_error_silent,
 			"WARNING: %s tried to die from flaming to death but couldn't",
 			tag_name_strip_path(tag_get_name(unit->definition_index)));
@@ -11201,7 +11201,7 @@ struct animation *unit_animation_get_fitting(
 			if (!reported)
 			{
 				reported = TRUE;
-				error(_error_silent, "### ERROR animation '%s' has %d nodes, more than its model's %d; it is skipped",
+				error_where(_error_silent, "### ERROR animation '%s' has %d nodes, more than its model's %d; it is skipped",
 					animation->name, animation->node_count, model_node_count);
 			}
 			animation = NULL;
@@ -12708,6 +12708,7 @@ unit_update's readying looks at */
 int snprintf(char *buffer, unsigned int count, const char *format, ...);
 char *tag_get_name(long tag_index);
 
+#if defined(OXBOX_LAB_UNARMED)
 void unit_oxbox_weapon_diagnostic(
 	long unit_index,
 	char *text,
@@ -12737,6 +12738,7 @@ void unit_oxbox_weapon_diagnostic(
 		length = strlen(text);
 	}
 }
+#endif
 #endif
 
 #if defined(HALO_XBOX_TARGET)

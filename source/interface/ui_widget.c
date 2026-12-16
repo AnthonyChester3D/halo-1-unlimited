@@ -2064,7 +2064,7 @@ void display_error_abort_to_dashboard_deferred(
 		return;
 	}
 
-	error(
+	error_where(
 		_error_silent,
 		"there is already a deferred dashbaord error queued; ignoring this one!");
 	return;
@@ -2145,7 +2145,7 @@ void ui_set_next_level(
 		}
 		else
 		{
-			error(_error_silent, "unknown level");
+			error_where(_error_silent, "unknown level");
 			main_goto_main_menu();
 		}
 	}
@@ -2345,7 +2345,7 @@ void ui_widget_delete(
 				if (new_widget_tag_index != NONE &&
 					!ui_widget_launch_widget(widget, new_widget_tag_index))
 				{
-					error(_error_silent, "event handler failed to spawn widget");
+					error_where(_error_silent, "event handler failed to spawn widget");
 				}
 			}
 		}
@@ -2399,7 +2399,7 @@ void ui_widget_delete(
 	case _ui_widget_type_column_list:
 		if (widget->parameters.list.list_items)
 		{
-			error(
+			error_where(
 				_error_silent,
 				"###WARNING: possible memory leak disposing of a list widget (%s)",
 				definition->name ? definition->name : "<unknown>");
@@ -2548,7 +2548,7 @@ static struct widget_instance *ui_widget_launch_widget(
 		widget->parent ? widget->parent->definition_tag_index : NONE,
 		(short)widget_instance_get_child_index_from_parent(widget));
 	if (!new_widget)
-		error(_error_silent, "event handler failed to spawn widget");
+		error_where(_error_silent, "event handler failed to spawn widget");
 
 	return new_widget;
 }
@@ -2677,7 +2677,7 @@ static void widget_instance_give_focus_by_tag(
 	if (new_focus)
 		widget_instance_give_focus_directly(root, new_focus);
 	else
-		error(_error_silent, "failed to find event focus target widget");
+		error_where(_error_silent, "failed to find event focus target widget");
 
 	return;
 }
@@ -2720,7 +2720,7 @@ boolean widget_event_function_list_widget_goto_next_item(
 			}
 			else
 			{
-				error(
+				error_where(
 					_error_silent,
 					"failed to set focus to the #%d list item of a column list widget",
 					item_index);
@@ -2808,7 +2808,7 @@ boolean widget_event_function_list_widget_goto_next_item(
 			}
 			else
 			{
-				error(
+				error_where(
 					_error_silent,
 					"failed to set focus to the next list item of a column widget");
 				result = FALSE;
@@ -2858,7 +2858,7 @@ boolean widget_event_function_list_widget_goto_previous_item(
 			}
 			else
 			{
-				error(
+				error_where(
 					_error_silent,
 					"failed to set focus to the #%d list item of a column list widget",
 					item_index);
@@ -3428,7 +3428,7 @@ static void event_handler_dispatch(
 			}
 			else
 			{
-				error(
+				error_where(
 					_error_silent,
 					"failed to give focus to a widget because event_handler->ui_widget_tag == NONE");
 				success = FALSE;
@@ -3448,7 +3448,7 @@ static void event_handler_dispatch(
 			}
 			else
 			{
-				error(
+				error_where(
 					_error_silent,
 					"failed to reload widget because event_handler->ui_widget_tag == NONE");
 				success = FALSE;
@@ -3475,7 +3475,7 @@ static void event_handler_dispatch(
 			}
 			else
 			{
-				error(
+				error_where(
 					_error_silent,
 					"failed to close widget because event_handler->ui_widget_tag == NONE");
 				success = FALSE;
@@ -3495,7 +3495,7 @@ static void event_handler_dispatch(
 		{
 			if (!ui_widget_launch_widget(widget, handler->widget_tag.index))
 			{
-				error(_error_silent, "event handler failed to spawn widget");
+				error_where(_error_silent, "event handler failed to spawn widget");
 				success = FALSE;
 			}
 			else
@@ -3576,7 +3576,7 @@ static void event_handler_dispatch(
 			}
 			else
 			{
-				error(
+				error_where(
 					_error_silent,
 					"failed to open widget because the specified widget tag was not found");
 				success = FALSE;
@@ -3645,14 +3645,14 @@ static void event_handler_dispatch(
 						if (conditional->widget_tag.index != NONE)
 						{
 							if (!ui_widget_launch_widget(widget, conditional->widget_tag.index))
-								error(_error_silent, "condition handler failed to spawn widget");
+								error_where(_error_silent, "condition handler failed to spawn widget");
 							else
 								widget_deleted = TRUE;
 						}
 					}
 					else
 					{
-						error(
+						error_where(
 							_error_silent,
 							"couldn't load conditional widget because the calling widget was deleted");
 					}
@@ -3736,7 +3736,7 @@ static boolean ui_widget_load_children_recursive(
 			}
 			else
 			{
-				error(
+				error_where(
 					_error_silent,
 					"invalid controller index specified for child widget (#%d)",
 					reference->custom_controller_index);
@@ -3876,7 +3876,7 @@ static void widget_instance_initialize(
 	if (!widget_globals.dont_load_children_recursive)
 	{
 		if (!ui_widget_load_children_recursive(widget, definition))
-			error(_error_silent, "failed to load widget children");
+			error_where(_error_silent, "failed to load widget children");
 	}
 	for (handler_index = 0;
 		handler_index < definition->event_handlers.count;
@@ -4089,12 +4089,12 @@ struct widget_instance *ui_widget_load_by_name_or_tag(
 		}
 		else
 		{
-			error(_error_silent, "failed to create new widget; out of memory!");
+			error_where(_error_silent, "failed to create new widget; out of memory!");
 		}
 	}
 	else
 	{
-		error(_error_silent, "ui_widget_definition tag '%s'/%d not loaded", name, NONE);
+		error_where(_error_silent, "ui_widget_definition tag '%s'/%d not loaded", name, NONE);
 	}
 
 	return widget;
@@ -4109,7 +4109,7 @@ static void render_state_text(
 	short initial_indent = cursor_bounds->x0 - bounds->x0;
 
 	if (initial_indent < 0)
-		error(_error_silent, "initial_indent<0 in render_state_text() and was about to explode");
+		error_where(_error_silent, "initial_indent<0 in render_state_text() and was about to explode");
 	initial_indent = MAX(0, initial_indent);
 	draw_string_set_indents(initial_indent, 0);
 	draw_unicode_string_compute_bounds(bounds, text, &text_bounds, cursor_bounds);
@@ -4213,7 +4213,7 @@ void draw_string_and_hack_in_icons(
 		if (!long_string_reported)
 		{
 			long_string_reported = TRUE;
-			error(
+			error_where(
 				_error_silent,
 				"string of more than %d characters cut",
 				(long)NUMBEROF(string_data) - 1);
@@ -4368,7 +4368,7 @@ void ui_start_main_menu_music(
 		}
 		else
 		{
-			error(_error_silent, "title music tag not found");
+			error_where(_error_silent, "title music tag not found");
 		}
 	}
 
@@ -4389,7 +4389,7 @@ void ui_stop_main_menu_music(
 		}
 		else
 		{
-			error(_error_silent, "title music tag not found");
+			error_where(_error_silent, "title music tag not found");
 		}
 		widget_globals.main_menu_music_active = FALSE;
 	}
@@ -4426,7 +4426,7 @@ void display_error_deferred(
 	}
 	else
 	{
-		error(
+		error_where(
 			_error_silent,
 			"there is already a deferred error message for local player %d; ignoring this one",
 			index);
@@ -4534,7 +4534,7 @@ void display_error(
 		}
 		else
 		{
-			error(_error_silent, "there is already a deferred-for-cinematic error queued for player #%d; ignoring this one", local_player_index);
+			error_where(_error_silent, "there is already a deferred-for-cinematic error queued for player #%d; ignoring this one", local_player_index);
 		}
 	}
 	else
@@ -4629,7 +4629,7 @@ void display_error(
 				(widget_stack>=0) && (widget_stack<MAXIMUM_NUMBER_OF_LOCAL_PLAYERS));
 			if (transition_to_game_in_progress())
 			{
-				error(_error_silent, "aborting to the main menu root, for safety's sake");
+				error_where(_error_silent, "aborting to the main menu root, for safety's sake");
 				main_screen_shell_load();
 				main_defer_map_map_change();
 				ui_widgets_set_fade_value(-1.0f);
@@ -4748,7 +4748,7 @@ void display_error_abort_to_dashboard(
 	}
 	else
 	{
-		error(_error_silent, "failed to load '%s' widget", widget_name);
+		error_where(_error_silent, "failed to load '%s' widget", widget_name);
 	}
 
 	return;
@@ -4776,7 +4776,7 @@ void network_game_reset_to_pregame_ui(
 				"ui\\shell\\main_menu\\multiplayer_type_select\\split_screen\\pregame\\splitscreen_pregame_wrapper_normal",
 				NONE, NULL, NONE, NONE, NONE, NONE))
 			{
-				error(_error_silent, "failed to load pregame screen after quickstart match");
+				error_where(_error_silent, "failed to load pregame screen after quickstart match");
 			}
 		}
 		else
@@ -4785,7 +4785,7 @@ void network_game_reset_to_pregame_ui(
 				"ui\\shell\\main_menu\\multiplayer_type_select\\split_screen\\splitscreen_map_select_postgame_wrapper",
 				NONE, NULL, NONE, NONE, NONE, NONE))
 			{
-				error(_error_silent, "failed to load map select postgame screen");
+				error_where(_error_silent, "failed to load map select postgame screen");
 			}
 		}
 	}
@@ -4808,7 +4808,7 @@ void network_game_reset_to_pregame_ui(
 				pc_menus_screen("ui\\shell\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_postgame_wrapper"),
 				NONE, NULL, NONE, NONE, NONE, NONE))
 			{
-				error(_error_silent, "failed to load map select postgame screen");
+				error_where(_error_silent, "failed to load map select postgame screen");
 			}
 		}
 		else
@@ -4817,7 +4817,7 @@ void network_game_reset_to_pregame_ui(
 				pc_menus_screen("ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen"),
 				NONE, NULL, NONE, NONE, NONE, NONE))
 			{
-				error(_error_silent, "failed to load networked pregame status screen");
+				error_where(_error_silent, "failed to load networked pregame status screen");
 			}
 		}
 	}
@@ -4865,7 +4865,7 @@ void display_scenario_help(
 			widget_name = "ui\\shell\\solo_game\\player_help\\player_help_screen_d40";
 		else
 		{
-			error(_error_silent, "can't display scenario help; unknown scenario is active '%s'", scenario_name);
+			error_where(_error_silent, "can't display scenario help; unknown scenario is active '%s'", scenario_name);
 
 			return;
 		}
@@ -4896,12 +4896,12 @@ void display_scenario_help(
 		}
 		else
 		{
-			error(_error_silent, "failed to load in-game help dialog");
+			error_where(_error_silent, "failed to load in-game help dialog");
 		}
 	}
 	else
 	{
-		error(_error_silent, "can't display scenario help because no scenario is loaded");
+		error_where(_error_silent, "can't display scenario help because no scenario is loaded");
 	}
 
 	return;
@@ -5043,7 +5043,7 @@ void main_screen_shell_load(
 
 		if (command_line && _stricmp(command_line, "xdemo") == 0)
 		{
-			error(_error_silent, "xbox command line= '%s'", command_line);
+			error_where(_error_silent, "xbox command line= '%s'", command_line);
 		}
 		else
 		{
@@ -5070,7 +5070,7 @@ void main_screen_shell_load(
 			extern char const *pc_menus_root_name(void);
 
 			if (!ui_widget_load_by_name_or_tag(pc_menus_root_name(), NONE, NULL, NONE, NONE, NONE, NONE))
-				error(_error_silent, "failed to load main screen shell window");
+				error_where(_error_silent, "failed to load main screen shell window");
 		}
 		if (widget_globals.main_menu_deferred_error_code != NONE)
 		{
@@ -5082,7 +5082,7 @@ void main_screen_shell_load(
 		reset_last_player1_profile_index();
 	}
 	if (!virtual_keyboard_initialize())
-		error(_error_silent, "failed to initialize the virtual keyboard");
+		error_where(_error_silent, "failed to initialize the virtual keyboard");
 	main_screen_shell_first_load = FALSE;
 
 	return;
@@ -5413,7 +5413,7 @@ static void widget_instance_render_text_box(
 	font_index = definition->text_font.index;
 	if (font_index == NONE)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"failed to render text box widget because the font tag was invalid");
 
@@ -5422,7 +5422,7 @@ static void widget_instance_render_text_box(
 	justification = definition->justification;
 	if (justification < 0 || justification >= NUMBER_OF_TEXT_JUSTIFICATIONS)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"failed to render text box widget because the justification was invalid");
 
@@ -5701,14 +5701,14 @@ static void widget_instance_render_spinner_list(
 		{
 			if (definition->text_font.index == NONE)
 			{
-				error(
+				error_where(
 					_error_silent,
 					"failed to render spinner list item because the font tag was invalid");
 			}
 			else if (definition->justification < 0 ||
 				definition->justification >= NUMBER_OF_TEXT_JUSTIFICATIONS)
 			{
-				error(
+				error_where(
 					_error_silent,
 					"failed to render spinner list item because the justification was invalid");
 			}
@@ -8693,7 +8693,7 @@ static boolean ui_check_for_pause_game(
 							"ui\\shell\\multiplayer_game\\pause_game\\4p_pause_game";
 						break;
 					default:
-						error(
+						error_where(
 							_error_silent,
 							"invalid local player count for multiplayer game");
 						widget_name = NULL;
@@ -8708,7 +8708,7 @@ static boolean ui_check_for_pause_game(
 							widget_name, NONE, NULL, controller_index, NONE, NONE, NONE);
 
 						if (!pause_menu)
-							error(_error_silent, "failed to load multiplayer pause game window");
+							error_where(_error_silent, "failed to load multiplayer pause game window");
 						else if (!network_coop_active())
 							hmp_game_pause_menu_opened(pause_menu, controller_index);
 						else
@@ -8730,7 +8730,7 @@ static boolean ui_check_for_pause_game(
 							NONE,
 							NONE))
 					{
-						error(
+						error_where(
 							_error_silent,
 							"failed to load multiplayer pause game window");
 					}
@@ -8772,7 +8772,7 @@ static boolean ui_check_for_pause_game(
 						NONE,
 						NONE))
 					{
-						error(
+						error_where(
 							_error_silent,
 							"failed to load multiplayer pause game window");
 					}
@@ -8786,7 +8786,7 @@ static boolean ui_check_for_pause_game(
 					NONE,
 					NONE))
 				{
-					error(
+					error_where(
 						_error_silent,
 						"failed to load full screen pause game window");
 				}
@@ -8808,14 +8808,14 @@ static boolean ui_check_for_pause_game(
 						NONE,
 						NONE))
 					{
-						error(
+						error_where(
 							_error_silent,
 							"failed to load split screen pause game window");
 					}
 				}
 				break;
 			default:
-				error(
+				error_where(
 					_error_silent,
 					"the ui seems to be confused... assuming you are playing full-screen single player?");
 				if (!ui_widgets_active())
@@ -8829,7 +8829,7 @@ static boolean ui_check_for_pause_game(
 						NONE,
 						NONE))
 					{
-						error(
+						error_where(
 							_error_silent,
 							"failed to load full screen pause game window");
 					}
@@ -8951,7 +8951,7 @@ void process_ui_widgets(
 					!network_game_is_active() &&
 					game_time_get() < DEFERRED_ERROR_DELAY_TICKS)
 				{
-					error(
+					error_where(
 						_error_silent,
 						"waiting for %d ticks before displaying deferred errors",
 						DEFERRED_ERROR_DELAY_TICKS);

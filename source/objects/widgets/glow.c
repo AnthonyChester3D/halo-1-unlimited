@@ -353,14 +353,14 @@ void glow_initialize(
 					sizeof(struct glow_particle));
 				if (!glow_globals.glow_particle_data)
 				{
-					error(_error_silent, "could not allocate glow particle data array");
+					error_where(_error_silent, "could not allocate glow particle data array");
 					return;
 				}
 			}
 		}
 		else
 		{
-			error(_error_silent, "could not allocate glow data array");
+			error_where(_error_silent, "could not allocate glow data array");
 		}
 	}
 

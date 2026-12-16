@@ -947,7 +947,7 @@ static void model_data_error(
 {
 	if (model_data_report_once(model))
 	{
-		error(
+		error_where(
 			_error_silent,
 			"### ERROR a model (%ld nodes) has a bad %s index; it is skipped",
 			model->nodes.count,

@@ -774,7 +774,7 @@ struct bitmap_data *bitmap_group_get_bitmap_from_sequence(
 				if (!reported)
 				{
 					reported = TRUE;
-					error(_error_silent, "bitmap 0x%08lX asked for sequence #%d (none used)",
+					error_where(_error_silent, "bitmap 0x%08lX asked for sequence #%d (none used)",
 						(unsigned long)bitmap_group_index, sequence_index);
 				}
 			}
@@ -961,7 +961,7 @@ short bitmap_group_add_bitmap(
 						space_between>=0);
 					if (space_between != 0)
 					{
-						error(
+						error_where(
 							_error_silent,
 							"### WARNING bitmap group pixel data isn't tight");
 					}
@@ -992,7 +992,7 @@ short bitmap_group_add_bitmap(
 		return (short)previous_count;
 	}
 
-	error(
+	error_where(
 		_error_silent,
 		"### ERROR failed to add bitmap to group (tag resize failed)");
 	tag_block_resize(&group->bitmaps, previous_count);
@@ -1105,7 +1105,7 @@ static boolean postprocess_bitmap_group(
 
 			if (bitmap->format == _bitmap_format_a8y8)
 			{
-				error(
+				error_where(
 					_error_silent,
 					"!!MUST BE FIXED: bitmap #%d of group '%s' has a8y8 format",
 					bitmap_index,
@@ -1115,7 +1115,7 @@ static boolean postprocess_bitmap_group(
 				!(bitmap->width & (bitmap->width - 1)) &&
 				!(bitmap->height & (bitmap->height - 1)))
 			{
-				error(
+				error_where(
 					_error_silent,
 					"!!MUST BE FIXED: bitmap #%d of group '%s' is linear and power-of-two",
 					bitmap_index,
@@ -1125,7 +1125,7 @@ static boolean postprocess_bitmap_group(
 
 		if (group->bitmaps.count < 1)
 		{
-			error(
+			error_where(
 				_error_silent,
 				"!!MUST BE FIXED: ",
 				"bitmap group '%s' has %d bitmaps",
@@ -1134,7 +1134,7 @@ static boolean postprocess_bitmap_group(
 		}
 		if (group->sequences.count < 1)
 		{
-			error(
+			error_where(
 				_error_silent,
 				"!!MUST BE FIXED: ",
 				"bitmap group '%s' has %d sequences",
@@ -1169,7 +1169,7 @@ static boolean postprocess_bitmap_group(
 			{
 				if (sequence->first_bitmap_index || sequence->bitmap_count)
 				{
-					error(
+					error_where(
 						_error_silent,
 						"!!MUST BE FIXED: bitmap group '%s' (type=%d) sequence #%d doesn't know it's a sprite sequence",
 						tag_get_name(bitmap_group_index),
@@ -1185,7 +1185,7 @@ static boolean postprocess_bitmap_group(
 				(next_sequence && next_sequence->first_bitmap_index !=
 					sequence->first_bitmap_index + sequence->bitmap_count))
 			{
-				error(
+				error_where(
 					_error_silent,
 					"!!MUST BE FIXED: bitmap group '%s' sequence #%d references bitmaps [#%d..#%d]",
 					tag_get_name(bitmap_group_index),
@@ -1198,7 +1198,7 @@ static boolean postprocess_bitmap_group(
 			{
 				if (sequence->sprites.count < 1)
 				{
-					error(
+					error_where(
 						_error_silent,
 						"!!MUST BE FIXED: bitmap group '%s' sequence #%d has %d sprites",
 						tag_get_name(bitmap_group_index),
@@ -1220,7 +1220,7 @@ static boolean postprocess_bitmap_group(
 						if (sprite_bitmap_index < 0 ||
 							sprite_bitmap_index >= group->bitmaps.count)
 						{
-							error(
+							error_where(
 								_error_silent,
 								"!!MUST BE FIXED: bitmap group '%s' sequence #%d sprite #%d references bitmap #%d",
 								tag_get_name(bitmap_group_index),
@@ -1233,7 +1233,7 @@ static boolean postprocess_bitmap_group(
 			}
 			else if (sequence->sprites.count > 0)
 			{
-				error(
+				error_where(
 					_error_silent,
 					"!!MUST BE FIXED: bitmap group '%s' (type=%d) sequence #%d has %d sprites",
 					tag_get_name(bitmap_group_index),

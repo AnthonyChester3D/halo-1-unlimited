@@ -182,7 +182,7 @@ boolean build_structure_lens_flares(
 	if (!tag_block_resize(&structure_bsp->lens_flares, 0) ||
 		!tag_block_resize(&structure_bsp->lens_flare_markers, 0))
 	{
-		error(_error_silent, "### ERROR failed to clear lens flares and/or markers from structure_bsp");
+		error_where(_error_silent, "### ERROR failed to clear lens flares and/or markers from structure_bsp");
 		/* January has a distinct cold failure epilogue here. Keep this early
 		 * return instead of folding it into the ordinary cleanup return. */
 		return FALSE;
@@ -309,7 +309,7 @@ boolean build_structure_lens_flares(
 				}
 				else
 				{
-					error(_error_silent, "### WARNING failed to add lens flare to structure_bsp (max=#%d)", 256);
+					error_where(_error_silent, "### WARNING failed to add lens flare to structure_bsp (max=#%d)", 256);
 					lens_flare_index = NONE;
 				}
 			}
@@ -545,7 +545,7 @@ boolean build_structure_lens_flares(
 										}
 										else
 										{
-											error(_error_silent, "### WARNING failed to add lens flare marker to structure_bsp (max=#%d)", 65536);
+											error_where(_error_silent, "### WARNING failed to add lens flare marker to structure_bsp (max=#%d)", 65536);
 										}
 									}
 
@@ -566,7 +566,7 @@ boolean build_structure_lens_flares(
 			}
 			else
 			{
-				error(_error_silent, "### WARNING failed to add lens flare to structure_bsp (max=#%d)", 256);
+				error_where(_error_silent, "### WARNING failed to add lens flare to structure_bsp (max=#%d)", 256);
 			}
 		}
 	}
@@ -668,7 +668,7 @@ boolean build_structure_lens_flares(
 		}
 		else
 		{
-			error(_error_silent, "### ERROR failed to resize lens flare marker block");
+			error_where(_error_silent, "### ERROR failed to resize lens flare marker block");
 			result = FALSE;
 		}
 	}
@@ -677,13 +677,13 @@ boolean build_structure_lens_flares(
 	}
 	else
 	{
-		error(_error_silent, "### ERROR failed to sort lens flare markers by cluster (out of memory)");
+		error_where(_error_silent, "### ERROR failed to sort lens flare markers by cluster (out of memory)");
 		result = FALSE;
 	}
 	}
 	else
 	{
-		error(_error_silent, "### ERROR failed to allocate temporary buffers for lens flare placement");
+		error_where(_error_silent, "### ERROR failed to allocate temporary buffers for lens flare placement");
 		result = FALSE;
 	}
 

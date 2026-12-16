@@ -2758,7 +2758,7 @@ static void biped_update_physics(
 					if (!reported)
 					{
 						reported = TRUE;
-						error(_error_silent, "collision edge #%ld's vertices are not the bsp's", edge_index);
+						error_where(_error_silent, "collision edge #%ld's vertices are not the bsp's", edge_index);
 					}
 					break;
 				}

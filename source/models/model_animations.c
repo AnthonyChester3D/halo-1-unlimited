@@ -595,7 +595,7 @@ void animation_graph_node_matrices_from_orientations(
 			{
 				if (model_data_report_once(animation_graph))
 				{
-					error(_error_silent, "### ERROR an animation graph has a bad node parent index");
+					error_where(_error_silent, "### ERROR an animation graph has a bad node parent index");
 				}
 				parent_matrix = &node_matrices[0];
 			}
@@ -619,7 +619,7 @@ void animation_graph_node_matrices_from_orientations(
 				}
 				else if (model_data_report_once(animation_graph))
 				{
-					error(_error_silent, "### ERROR an animation graph has a bad node sibling index");
+					error_where(_error_silent, "### ERROR an animation graph has a bad node sibling index");
 				}
 			}
 
@@ -635,7 +635,7 @@ void animation_graph_node_matrices_from_orientations(
 				}
 				else if (model_data_report_once(animation_graph))
 				{
-					error(_error_silent, "### ERROR an animation graph has a bad node child index");
+					error_where(_error_silent, "### ERROR an animation graph has a bad node child index");
 				}
 			}
 		}
@@ -724,7 +724,7 @@ short animation_choose_random_permutation_internal(
 		{
 			if (model_data_report_once(animation_graph))
 			{
-				error(_error_silent, "### ERROR an animation graph has a bad animation permutation list");
+				error_where(_error_silent, "### ERROR an animation graph has a bad animation permutation list");
 			}
 			animation_index = VALID_INDEX(first_animation_index, animation_graph->animations.count) ?
 				first_animation_index :
@@ -1315,7 +1315,7 @@ void overlay_animation_apply_continuous(
 
 	if (real_frame_index < 0.0f || real_frame_index > (real)animation->frame_count)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"### ERROR animation frame index out of bounds A(%f,%x) -- tell Bernie!!",
 			real_frame_index,
@@ -1584,7 +1584,7 @@ void overlay_animation_apply_continuous_scaled(
 
 	if (real_frame_index<0.0f || real_frame_index>(real)animation->frame_count)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"### ERROR animation frame index out of bounds B(%f,%x) -- tell Bernie!!",
 			real_frame_index,
@@ -2710,7 +2710,7 @@ static void animation_data_error(
 {
 	if (model_data_report_once(animation))
 	{
-		error(
+		error_where(
 			_error_silent,
 			"### ERROR animation '%.31s' has a bad %s; it is skipped",
 			animation->name,

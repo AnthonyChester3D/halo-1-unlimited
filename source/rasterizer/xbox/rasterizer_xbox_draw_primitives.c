@@ -449,7 +449,7 @@ boolean rasterizer_dynamic_geometry_initialize(
 	if (!success)
 	{
 		dynamic_triangles.d3d_index_buffer = NULL;
-		error(_error_silent, "### ERROR failed to create dynamic triangle buffer");
+		error_where(_error_silent, "### ERROR failed to create dynamic triangle buffer");
 	}
 
 	for (vertex_type = 0;
@@ -510,7 +510,7 @@ boolean rasterizer_dynamic_geometry_initialize(
 			if (!success)
 			{
 				group->d3d_vertex_buffer = NULL;
-				error(_error_silent, "### ERROR failed to create dynamic vertex buffer");
+				error_where(_error_silent, "### ERROR failed to create dynamic vertex buffer");
 			}
 		}
 		else
@@ -555,7 +555,7 @@ boolean rasterizer_dynamic_geometry_initialize(
 
 	if (!success)
 	{
-		error(_error_silent, "### ERROR failed to initialize rasterizer dynamic geometry");
+		error_where(_error_silent, "### ERROR failed to initialize rasterizer dynamic geometry");
 	}
 
 	return success;
@@ -760,7 +760,7 @@ short *_rasterizer_dynamic_triangles_lock(
 	}
 	else
 	{
-		error(_error_silent, "### WARNING tried to lock dynamic triangles with index=NONE");
+		error_where(_error_silent, "### WARNING tried to lock dynamic triangles with index=NONE");
 	}
 
 	return triangles;
@@ -793,7 +793,7 @@ void _rasterizer_dynamic_triangles_unlock(
 	}
 	else
 	{
-		error(_error_silent, "### WARNING tried to unlock dynamic triangles with index=NONE");
+		error_where(_error_silent, "### WARNING tried to unlock dynamic triangles with index=NONE");
 	}
 
 	return;
@@ -889,7 +889,7 @@ short _rasterizer_dynamic_vertices_get_type(
 	}
 	else
 	{
-		error(_error_silent, "### WARNING tried to query dynamic vertices with index=NONE");
+		error_where(_error_silent, "### WARNING tried to query dynamic vertices with index=NONE");
 	}
 
 	return type;
@@ -907,7 +907,7 @@ void *_rasterizer_dynamic_vertices_lock(
 
 	if (!rasterizer_globals.current_lock_operation)
 	{
-		error(_error_silent, "### WARNING: tried to lock dynamic vertices without specifying a lock operation");
+		error_where(_error_silent, "### WARNING: tried to lock dynamic vertices without specifying a lock operation");
 	}
 
 	if (dynamic_vertex_buffer_index!=NONE)
@@ -966,7 +966,7 @@ void *_rasterizer_dynamic_vertices_lock(
 	}
 	else
 	{
-		error(_error_silent, "### WARNING tried to lock dynamic vertices with index=NONE");
+		error_where(_error_silent, "### WARNING tried to lock dynamic vertices with index=NONE");
 	}
 
 	return vertices;
@@ -1017,7 +1017,7 @@ void _rasterizer_dynamic_vertices_unlock(
 	}
 	else
 	{
-		error(_error_silent, "### WARNING tried to unlock dynamic vertices with index=NONE");
+		error_where(_error_silent, "### WARNING tried to unlock dynamic vertices with index=NONE");
 	}
 
 	return;
@@ -1162,7 +1162,7 @@ void rasterizer_draw_dynamic_vertices(
 
 	if (!success)
 	{
-		error(_error_silent, "### ERROR rasterizer_draw_dynamic_vertices failed");
+		error_where(_error_silent, "### ERROR rasterizer_draw_dynamic_vertices failed");
 	}
 
 	return;
@@ -1308,7 +1308,7 @@ void rasterizer_draw_dynamic_triangles_dynamic_vertices(
 
 	if (!success)
 	{
-		error(_error_silent, "### ERROR rasterizer_draw_dynamic_triangles_dynamic_vertices failed");
+		error_where(_error_silent, "### ERROR rasterizer_draw_dynamic_triangles_dynamic_vertices failed");
 	}
 
 	return;
@@ -1445,7 +1445,7 @@ void rasterizer_draw_dynamic_triangles_static_vertices(
 
 	if (!success)
 	{
-		error(_error_silent, "### ERROR rasterizer_draw_dynamic_triangles_static_vertices failed");
+		error_where(_error_silent, "### ERROR rasterizer_draw_dynamic_triangles_static_vertices failed");
 	}
 
 	return;
@@ -1606,7 +1606,7 @@ void rasterizer_draw_dynamic_triangles_static_vertices2(
 
 	if (!success)
 	{
-		error(_error_silent, "### ERROR rasterizer_draw_dynamic_triangles_static_vertices2 failed");
+		error_where(_error_silent, "### ERROR rasterizer_draw_dynamic_triangles_static_vertices2 failed");
 	}
 
 	return;
@@ -1772,7 +1772,7 @@ void rasterizer_draw_static_triangles_dynamic_vertices(
 
 	if (!success)
 	{
-		error(_error_silent, "### ERROR rasterizer_draw_static_triangles_dynamic_vertices failed");
+		error_where(_error_silent, "### ERROR rasterizer_draw_static_triangles_dynamic_vertices failed");
 	}
 
 	return;
@@ -1918,7 +1918,7 @@ void rasterizer_draw_static_triangles_static_vertices(
 
 	if (!success)
 	{
-		error(_error_silent, "### ERROR rasterizer_draw_static_triangles_static_vertices failed");
+		error_where(_error_silent, "### ERROR rasterizer_draw_static_triangles_static_vertices failed");
 	}
 
 	return;
@@ -2002,7 +2002,7 @@ static void draw_primitives_data_error(
 
 	if (!reported)
 	{
-		error(_error_silent, "### ERROR a draw has a bad %s; it is cut short", problem);
+		error_where(_error_silent, "### ERROR a draw has a bad %s; it is cut short", problem);
 		reported = TRUE;
 	}
 

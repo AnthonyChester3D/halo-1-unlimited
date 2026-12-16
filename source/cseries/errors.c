@@ -277,6 +277,103 @@ void errors_initialize(
 	return;
 }
 
+#if defined(HALO_XBOX_TARGET)
+/* oxbox (v1.314): each place that writes to debug.txt writes at most ERROR_SITE_LINES lines in a map; the rest are
+left out and counted, and the next map's start says how many (one map-content warning had written 3.5 million lines
+across the console logs on file, and debug.txt starts again at 2 MB, so floods pushed everything else out). A place
+is the call's code address, and for a text made elsewhere and passed as "%s", that address and the text's start */
+enum
+{
+	ERROR_SITE_LINES = 20,
+	ERROR_SITES = 32,
+};
+
+static struct
+{
+	void const *site;
+	char const *format;
+	long count;
+} error_sites[ERROR_SITES];
+static void const *error_next_site;
+static char const *error_next_format;
+
+/* whether this place may write another line in this map (counting it either way) */
+static boolean error_site_allowed(
+	void const *site,
+	char const *format)
+{
+	short index, least = NONE;
+
+	for (index = 0; index < ERROR_SITES; index++)
+	{
+		if (error_sites[index].site == site)
+			return ++error_sites[index].count <= ERROR_SITE_LINES;
+		/* (a new place goes where the fewest were written, never over a place left out: its count is said later) */
+		if (error_sites[index].count <= ERROR_SITE_LINES &&
+			(least == NONE || error_sites[index].count < error_sites[least].count))
+		{
+			least = index;
+		}
+	}
+	if (least != NONE)
+	{
+		error_sites[least].site = site;
+		error_sites[least].format = format;
+		error_sites[least].count = 1;
+	}
+	return TRUE;
+}
+
+void error_site_next(
+	void const *site,
+	char const *format)
+{
+	error_next_site = site;
+	error_next_format = format;
+}
+
+void error_sites_new_map(
+	void)
+{
+	short index;
+
+	for (index = 0; index < ERROR_SITES; index++)
+	{
+		if (error_sites[index].count > ERROR_SITE_LINES)
+		{
+			char line[160];
+
+			if (error_sites[index].format)
+				snprintf(line, sizeof(line), "(%ld more of \"%.80s\" in that map)\r\n",
+					error_sites[index].count - ERROR_SITE_LINES, error_sites[index].format);
+			else
+				snprintf(line, sizeof(line), "(%ld more from %08lx in that map)\r\n",
+					error_sites[index].count - ERROR_SITE_LINES, (unsigned long)error_sites[index].site);
+			write_to_error_file(line, TRUE);
+		}
+	}
+	csmemset(error_sites, 0, sizeof(error_sites));
+}
+
+void error_at_site(
+	short priority)
+{
+	void const *site = __builtin_return_address(0);
+
+	error_site_next(site, NULL);
+	error(priority, "(message at %08lx)", (unsigned long)site);
+}
+
+void network_event_at_site(
+	void)
+{
+	void const *site = __builtin_return_address(0);
+
+	error_site_next(site, NULL);
+	error(3, "(network event at %08lx)", (unsigned long)site);
+}
+#endif
+
 void error(
 	short priority,
 	const char *format,
@@ -285,6 +382,16 @@ void error(
 	char string[1024];
 	char *newline;
 	long new_size;
+#if defined(HALO_XBOX_TARGET)
+	void const *site = error_next_site ? error_next_site : __builtin_return_address(0);
+	char const *site_format = error_next_site ? error_next_format : format;
+	boolean passed_text = !error_next_site && format && format[0] == '%' && format[1] == 's' && !format[2];
+
+	error_next_site = NULL;
+	/* (a stop or a delayed error is always written) */
+	if (priority >= _error_silent && !passed_text && !error_site_allowed(site, site_format))
+		return;
+#endif
 
 	match_assert(
 		"c:\\halo\\SOURCE\\cseries\\errors.c",
@@ -329,6 +436,21 @@ void error(
 			/* port: no longer than the buffer, with room for the "\r\n" */
 			vsnprintf(string, NUMBEROF(string)-2, format, argument_list);
 			va_end(argument_list);
+#if defined(HALO_XBOX_TARGET)
+			if (priority >= _error_silent && passed_text)
+			{
+				unsigned long hash = 2166136261u;
+				short index;
+
+				for (index = 0; index < 32 && string[index]; index++)
+					hash = (hash ^ (byte)string[index]) * 16777619u;
+				if (!error_site_allowed((char const *)site + hash, NULL))
+				{
+					error_globals.recursion_lock = FALSE;
+					return;
+				}
+			}
+#endif
 			csstrcat(string, "\r\n");
 
 			/* (port: the file first: printing used to halt on a long line

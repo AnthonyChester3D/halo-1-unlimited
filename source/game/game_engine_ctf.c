@@ -458,7 +458,7 @@ static boolean ctf_engine_initialize_for_new_map(
 
 	if (!game_engine_get_variant()->universal_variant.teams)
 	{
-		error(_error_silent, "ctf started up without teams");
+		error_where(_error_silent, "ctf started up without teams");
 	}
 
 	csmemset(&ctf_globals, 0, sizeof(ctf_globals));
@@ -494,7 +494,7 @@ static boolean ctf_engine_initialize_for_new_map(
 
 		if (!ctf_globals.flags[flag_slot])
 		{
-			error(_error_silent, "failed to find one of the ctf flags");
+			error_where(_error_silent, "failed to find one of the ctf flags");
 		}
 	}
 
@@ -1175,7 +1175,7 @@ static void create_the_flag(
 
 		if (weapon_index == NONE)
 		{
-			error(_error_silent, "failed to create the flag");
+			error_where(_error_silent, "failed to create the flag");
 		}
 		else
 		{

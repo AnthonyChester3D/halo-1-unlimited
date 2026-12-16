@@ -757,7 +757,7 @@ void ui_widget_game_data_function_invoke(
 		return;
 	}
 
-	error(2, "invalid game_data_input_reference_function");
+	error_where(2, "invalid game_data_input_reference_function");
 	return;
 }
 
@@ -2210,7 +2210,7 @@ static void netgame_prejoin_players(
 			if (local_player_wants_to_join[(short)state_or_index.index] &&
 				!network_game_client_add_player(client, (short)state_or_index.index))
 			{
-				network_event("failed to send join request");
+				network_event_where("failed to send join request");
 			}
 		}
 	}
@@ -2422,7 +2422,7 @@ static void get_editable_playlist_profile_display_name(
 		}
 	}
 	else
-		error(2, "not currently editing a game variant");
+		error_where(2, "not currently editing a game variant");
 	return;
 }
 
@@ -3110,7 +3110,7 @@ static void multiplayer_edit_profile_set_ruleset_textbox_string_index(
 		return;
 	}
 
-	error(2, "not currently editing a game variant");
+	error_where(2, "not currently editing a game variant");
 	return;
 }
 
@@ -3128,7 +3128,7 @@ static void system_link_status_check(
 	{
 		display_error_when_main_menu_loaded(_error_network_connection_lost);
 		main_goto_main_menu();
-		error(2, "network connection went down!");
+		error_where(2, "network connection went down!");
 	}
 	return;
 }
@@ -3410,7 +3410,7 @@ static void player_profile_update_cache_for_nwide_list(
 				still_wanted[cache_index] = TRUE;
 			}
 			else
-				error(2, "failed to cache player profile");
+				error_where(2, "failed to cache player profile");
 		}
 	}
 	return;
@@ -3472,7 +3472,7 @@ static void variant_profile_update_cache_for_nwide_list(
 				still_wanted[cache_index] = TRUE;
 			}
 			else
-				error(2, "failed to cache playlist profile");
+				error_where(2, "failed to cache playlist profile");
 		}
 	}
 	return;

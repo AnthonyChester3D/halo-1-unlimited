@@ -1501,7 +1501,7 @@ static boolean race_engine_initialize_for_new_map(
 		{
 			if (flag->team_index >= MAXIMUM_RACE_FLAGS)
 			{
-				error(
+				error_where(
 					_error_silent,
 					"one of the netgameflags that defines the track was out of the legal range 0..%d",
 					MAXIMUM_RACE_FLAGS);

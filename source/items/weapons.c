@@ -545,7 +545,7 @@ void weapons_initialize_for_new_map(
 		if (weapon_definition->weapon.magazines.count<0 ||
 			weapon_definition->weapon.magazines.count>MAXIMUM_NUMBER_OF_MAGAZINES_PER_WEAPON)
 		{
-			error(_error_silent, "weapon tag 0x%08lX has %ld magazines (cut to %d)",
+			error_where(_error_silent, "weapon tag 0x%08lX has %ld magazines (cut to %d)",
 				(unsigned long)weapon_definition_index, weapon_definition->weapon.magazines.count, MAXIMUM_NUMBER_OF_MAGAZINES_PER_WEAPON);
 			weapon_definition->weapon.magazines.count= weapon_definition->weapon.magazines.count<0 ? 0 : MAXIMUM_NUMBER_OF_MAGAZINES_PER_WEAPON;
 		}
@@ -553,7 +553,7 @@ void weapons_initialize_for_new_map(
 		if (weapon_definition->weapon.triggers.count<0 ||
 			weapon_definition->weapon.triggers.count>MAXIMUM_NUMBER_OF_TRIGGERS_PER_WEAPON)
 		{
-			error(_error_silent, "weapon tag 0x%08lX has %ld triggers (cut to %d)",
+			error_where(_error_silent, "weapon tag 0x%08lX has %ld triggers (cut to %d)",
 				(unsigned long)weapon_definition_index, weapon_definition->weapon.triggers.count, MAXIMUM_NUMBER_OF_TRIGGERS_PER_WEAPON);
 			weapon_definition->weapon.triggers.count= weapon_definition->weapon.triggers.count<0 ? 0 : MAXIMUM_NUMBER_OF_TRIGGERS_PER_WEAPON;
 		}

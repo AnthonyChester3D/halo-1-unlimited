@@ -1311,7 +1311,7 @@ long hs_runtime_evaluate(
 			return thread->result;
 		}
 
-		error(_error_silent, "there are not enough threads to execute that command.");
+		error_where(_error_silent, "there are not enough threads to execute that command.");
 	}
 
 	return result;
@@ -2451,7 +2451,7 @@ void hs_evaluate_object_cast_up(
 		}
 		else
 		{
-			error(_error_silent, "attempt to convert object %s to type %s",
+			error_where(_error_silent, "attempt to convert object %s to type %s",
 				tag_get_name(object->definition_index),
 				hs_type_names[object_type+_hs_type_object]);
 			hs_return(thread_index, NONE);

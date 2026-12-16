@@ -430,7 +430,7 @@ void console_startup(
 			console_globals.selected_previous_command_index = NONE;
 			if (hs_compile_and_evaluate(buffer))
 			{
-				error(_error_log, "init: %s", buffer);
+				error_where(_error_log, "init: %s", buffer);
 			}
 		}
 

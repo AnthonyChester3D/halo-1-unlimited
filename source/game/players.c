@@ -1037,20 +1037,20 @@ void player_control_fix_for_loaded_game_state(
 					hud_fix_unit_data(
 						local_player_index,
 						controller_local_player_index);
-					error(2, "corrected player control for restored saved game");
+					error_where(2, "corrected player control for restored saved game");
 					break;
 				}
 			}
 
 			if (local_player_index == MAXIMUM_LOCAL_PLAYERS)
 			{
-				error(2,
+				error_where(2,
 					"restored saved game: player control not corrected");
 			}
 		}
 		else
 		{
-			error(2,
+			error_where(2,
 				"broken player control with player_spawn_count= %d: restored games need player_spawn_count= 1",
 				player_spawn_count);
 		}
@@ -1712,7 +1712,7 @@ static void network_player_log_idle_action(
 			nearest_distance = distance;
 		}
 	}
-	error(2, "distributed: player %ld pressed action with nothing to pick up here: unit %lx at %.2f %.2f %.2f, "
+	error_where(2, "distributed: player %ld pressed action with nothing to pick up here: unit %lx at %.2f %.2f %.2f, "
 		"nearest item %lx %s at %.2f",
 		absolute_index, player->unit_index, unit->object.position.x, unit->object.position.y, unit->object.position.z,
 		nearest_index, nearest_index != NONE ? tag_get_name(object_get(nearest_index)->definition_index) : "",
@@ -4655,7 +4655,7 @@ static long create_weapon(
 			if (!reported)
 			{
 				reported = TRUE;
-				error(_error_silent, "### ERROR starting weapon %s isn't a weapon",
+				error_where(_error_silent, "### ERROR starting weapon %s isn't a weapon",
 					tag_get_name(starting_weapon->weapon.index));
 			}
 			object_delete(weapon_index);
@@ -5190,7 +5190,7 @@ void players_update_after_game(
 							players_globals->local_player_triggered_switch !=
 							player->local_player_index)
 						{
-							error(
+							error_where(
 								2,
 								"!!!WARNING!!! teleported player triggering a bsp switch!!!");
 						}

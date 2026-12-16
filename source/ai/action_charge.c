@@ -1012,7 +1012,7 @@ boolean action_charge_setup(
 
 								if (name)
 								{
-									error(_error_silent, "actor %s melee animation has no damage keyframe", name);
+									error_where(_error_silent, "actor %s melee animation has no damage keyframe", name);
 								}
 								start_range = end_range * 0.5f;
 								start_tick = end_tick / 2;

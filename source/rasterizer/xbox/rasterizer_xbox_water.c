@@ -581,7 +581,7 @@ void rasterizer_water_build_bumpmap(
 		rasterizer_set_stencil_mode(2);
 
 		if (!success)
-			error(2, "### ERROR rasterizer_water_build_bumpmap failed");
+			error_where(2, "### ERROR rasterizer_water_build_bumpmap failed");
 	}
 
 	return;

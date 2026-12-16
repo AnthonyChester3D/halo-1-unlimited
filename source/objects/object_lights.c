@@ -707,7 +707,7 @@ void lights_initialize(
 	}
 	else
 	{
-		error(_error_silent, "couldn't allocate memory for object lights.");
+		error_where(_error_silent, "couldn't allocate memory for object lights.");
 	}
 
 	return;
@@ -891,7 +891,7 @@ long light_new(
 				if (!reference_reported)
 				{
 					reference_reported = TRUE;
-					error(
+					error_where(
 						_error_silent,
 						"### ERROR light %s is attached with function #%d and change color #%d; the bad one is none",
 						tag_get_name(definition_index),

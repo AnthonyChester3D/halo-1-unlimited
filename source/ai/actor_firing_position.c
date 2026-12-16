@@ -2157,7 +2157,7 @@ short actor_select_firing_position(
 							}
 							else if (!too_many_firing_positions)
 							{
-								error(
+								error_where(
 									_error_silent,
 									"encounter %s has too many firing positions (%d > %d)",
 									encounter->name,

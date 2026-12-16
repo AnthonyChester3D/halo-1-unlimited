@@ -430,7 +430,7 @@ static void collision_material_type_report(
 {
 	if (!warned_about_collision_materials)
 	{
-		error(_error_silent, "collision material #%d (type %ld) is not one of the model's or bsp's",
+		error_where(_error_silent, "collision material #%d (type %ld) is not one of the model's or bsp's",
 			material_index,
 			material_type);
 		warned_about_collision_materials = TRUE;
@@ -455,7 +455,7 @@ static long collision_cluster_index_from_leaf(
 	{
 		if (!warned_about_collision_leaves)
 		{
-			error(_error_silent, "collision leaf #%ld is not one of the structure bsp's %ld",
+			error_where(_error_silent, "collision leaf #%ld is not one of the structure bsp's %ld",
 				leaf_index & LONG_MAX,
 				structure_bsp->leaves.count);
 			warned_about_collision_leaves = TRUE;
@@ -569,7 +569,7 @@ static boolean collision_cluster_fog_plane(
 malformed:
 	if (!warned_about_collision_fog)
 	{
-		error(_error_silent, "cluster #%ld's fog plane, region, palette entry or fog is not the bsp's",
+		error_where(_error_silent, "cluster #%ld's fog plane, region, palette entry or fog is not the bsp's",
 			cluster_index);
 		warned_about_collision_fog = TRUE;
 	}

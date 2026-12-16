@@ -246,7 +246,7 @@ short find_nav_point(
 
 	if (nav_index==NONE)
 	{
-		error(2, "could not find nav point");
+		error_where(2, "could not find nav point");
 	}
 
 	return nav_index;
@@ -306,7 +306,7 @@ static void hud_activate_nav_point(
 			}
 			else
 			{
-				error(2, "Could not add another nav point");
+				error_where(2, "Could not add another nav point");
 			}
 		}
 	}

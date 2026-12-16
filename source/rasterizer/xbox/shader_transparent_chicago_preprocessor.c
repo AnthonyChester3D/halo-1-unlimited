@@ -200,7 +200,7 @@ boolean shader_transparent_chicago_create(
 	}
 	else
 	{
-		error(_error_silent, "### ERROR chicago shader has no maps");
+		error_where(_error_silent, "### ERROR chicago shader has no maps");
 		result = FALSE;
 	}
 
@@ -221,7 +221,7 @@ static void shader_transparent_chicago_data_error(
 
 	if (!reported)
 	{
-		error(_error_silent, "### ERROR a transparent chicago shader has a bad map function or count");
+		error_where(_error_silent, "### ERROR a transparent chicago shader has a bad map function or count");
 		reported = TRUE;
 	}
 

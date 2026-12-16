@@ -1022,7 +1022,7 @@ long effect_new_looping(
 			if (!bad_change_color_reported)
 			{
 				bad_change_color_reported = TRUE;
-				error(
+				error_where(
 					_error_silent,
 					"effect %s is attached with change color %d (of %d)",
 					tag_get_name(definition_index),
@@ -2499,7 +2499,7 @@ static void effect_update(
 			is cut to that, and said once. */
 			if (event->particles.count > (long)NUMBEROF(effect->particle_counts))
 			{
-				error(
+				error_where(
 					_error_silent,
 					"effect %s has an event with %d particles (only %d are made)",
 					tag_get_name(effect->definition_index),
@@ -2853,7 +2853,7 @@ static void effect_build_locations(
 	cut to that, and said once. */
 	if (definition->locations.count > (long)NUMBEROF(effect->location_datum_indices))
 	{
-		error(
+		error_where(
 			_error_silent,
 			"effect %s has %d locations (only %d are used)",
 			tag_get_name(effect->definition_index),

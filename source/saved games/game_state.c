@@ -309,6 +309,8 @@ void game_state_initialize_for_new_map(
 
 		oxbox_limits_new_map();
 		game_state_pool_peaks_new_map();
+		/* (and how many lines each flooding place left out of debug.txt in it) */
+		error_sites_new_map();
 	}
 #endif
 #if defined(HALO_XBOX_TARGET) && defined(OXBOX_STRIP)
@@ -1418,7 +1420,7 @@ void game_state_try_and_load_from_persistent_storage(
 			NULL)
 		&& game_state_header_valid(&header, FALSE)
 		&& (main_get_difficulty() == header.difficulty ||
-			(error(_error_silent, "the saved game is not taken: it is of difficulty %d, this game of %d",
+			(error_where(_error_silent, "the saved game is not taken: it is of difficulty %d, this game of %d",
 				header.difficulty, main_get_difficulty()), FALSE)))
 	{
 		game_state_note_event("saved game loaded");

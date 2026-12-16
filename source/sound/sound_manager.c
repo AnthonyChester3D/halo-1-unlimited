@@ -2620,7 +2620,7 @@ long sound_new_impulse(
 		}
 		else
 		{
-			error(
+			error_where(
 				_error_silent,
 				"a sound not mono 22k or stereo 22k/44k compressed: not played");
 		}

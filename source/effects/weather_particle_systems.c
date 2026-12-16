@@ -858,7 +858,7 @@ static short weather_particle_system_type_count(
 		if (!reported)
 		{
 			reported = TRUE;
-			error(
+			error_where(
 				_error_silent,
 				"weather particle system has %d particle types (only %d are made)",
 				definition->particle_types.count,

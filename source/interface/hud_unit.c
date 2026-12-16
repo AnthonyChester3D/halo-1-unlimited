@@ -1269,7 +1269,7 @@ void hud_render_unit_interface(
 							if (!bad_meter_type_reported)
 							{
 								bad_meter_type_reported = TRUE;
-								error(
+								error_where(
 									_error_silent,
 									"unit hud auxilary meter of type %d (of %d) not drawn",
 									meter->type,

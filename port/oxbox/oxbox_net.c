@@ -61,6 +61,7 @@ static const char *address_text(unsigned long address, unsigned short port, char
 	return text;
 }
 
+#if defined(OXBOX_LAB_NET_DETAIL)
 static void report_sockets(void)
 {
 	int i;
@@ -88,6 +89,7 @@ static void report_sockets(void)
 		memset(k->c, 0, sizeof(k->c));
 	}
 }
+#endif
 
 static void count_socket(SOCKET s, int which, int result)
 {
@@ -137,11 +139,8 @@ static void count(int which, int result)
 	{
 		DWORD error = GetLastError();
 
-		MEMORYSTATUS memory;
-
-		GlobalMemoryStatus(&memory);
 		last_report = now;
-		platform_log("free %lu KB", memory.dwAvailPhys / 1024);
+		/* (v1.314: free memory is in the 10 s "mem" line already) */
 		platform_log("net %lus: send %lu/%luB wb%lu err%lu(%lu) | recv %lu/%luB wb%lu err%lu(%lu) | sendto %lu/%luB "
 			"wb%lu err%lu(%lu) | recvfrom %lu/%luB wb%lu err%lu(%lu)", now / 1000,
 			counts[0].calls, counts[0].bytes, counts[0].would_block, counts[0].errors, counts[0].last_error,
@@ -150,7 +149,10 @@ static void count(int which, int result)
 			counts[3].calls, counts[3].bytes, counts[3].would_block, counts[3].errors, counts[3].last_error);
 		for (i = 0; i < 4; i++)
 			counts[i].calls = counts[i].bytes = counts[i].would_block = counts[i].errors = 0;
+#if defined(OXBOX_LAB_NET_DETAIL)
+		/* (v1.314: each socket's line in lab builds only: two or three every 10 s on every console) */
 		report_sockets();
+#endif
 #if defined(OXBOX_NET_LWIP)
 		{
 			/* (v1.283: lwIP's own counts too, as the online test's thread logged them every 10 seconds) */

@@ -234,6 +234,7 @@ void oxbox_lwip_start(void)
 #include "lwip/stats.h"
 #include "lwip/priv/tcp_priv.h"
 
+#if defined(OXBOX_LAB_NET_DETAIL)
 static void log_tcp_pcb(void *context)
 {
 	struct tcp_pcb *pcb;
@@ -259,12 +260,23 @@ static void log_tcp_pcb(void *context)
 			(int)pcb->persist_backoff, pcb->refused_data != NULL, pcb->ooseq != NULL);
 	}
 }
+#endif
 
 void oxbox_lwip_log_stats(void)
 {
 	if (stack_state != 2)
 		return;
 #if LWIP_STATS
+	/* (v1.314: written when a drop or an error was counted since it last was, not every 10 s) */
+	{
+		static unsigned long said;
+		unsigned long trouble = (unsigned long)lwip_stats.link.drop + lwip_stats.link.err + lwip_stats.ip.drop +
+			lwip_stats.tcp.drop + lwip_stats.tcp.memerr + lwip_stats.udp.drop + lwip_stats.mem.err;
+
+		if (trouble == said)
+			goto tcp;
+		said = trouble;
+	}
 	platform_log("net: link xmit %u recv %u drop %u err %u | ip drop %u | tcp xmit %u recv %u fw %u drop %u memerr %u | "
 		"udp xmit %u recv %u drop %u | mem used %u max %u err %u", (unsigned)lwip_stats.link.xmit,
 		(unsigned)lwip_stats.link.recv, (unsigned)lwip_stats.link.drop, (unsigned)lwip_stats.link.err,
@@ -272,8 +284,13 @@ void oxbox_lwip_log_stats(void)
 		(unsigned)lwip_stats.tcp.fw, (unsigned)lwip_stats.tcp.drop, (unsigned)lwip_stats.tcp.memerr,
 		(unsigned)lwip_stats.udp.xmit, (unsigned)lwip_stats.udp.recv, (unsigned)lwip_stats.udp.drop,
 		(unsigned)lwip_stats.mem.used, (unsigned)lwip_stats.mem.max, (unsigned)lwip_stats.mem.err);
+tcp:
 #endif
+#if defined(OXBOX_LAB_NET_DETAIL)
+	/* (each TCP connection's line: lab builds only (v1.314)) */
 	tcpip_callback(log_tcp_pcb, NULL);
+#endif
+	return;
 }
 
 #endif

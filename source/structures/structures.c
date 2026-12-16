@@ -389,7 +389,7 @@ boolean sphere_intersects_cluster_portal(
 	{
 		if (!structure_warned_about_portal_vertices)
 		{
-			error(_error_silent, "cluster portal #%d has %ld vertices (maximum %d)",
+			error_where(_error_silent, "cluster portal #%d has %ld vertices (maximum %d)",
 				portal_index, vertex_count, MAXIMUM_VERTICES_PER_CLUSTER_PORTAL);
 			structure_warned_about_portal_vertices = TRUE;
 		}

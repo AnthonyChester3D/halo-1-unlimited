@@ -170,7 +170,7 @@ long rasterizer_debug_new_primitive(
 	}
 	else if (!debug_data.geometry_buffer_full_warning)
 	{
-		error(_error_silent, "### WARNING debug geometry buffer overflow");
+		error_where(_error_silent, "### WARNING debug geometry buffer overflow");
 		debug_data.geometry_buffer_full_warning = TRUE;
 	}
 
@@ -203,7 +203,7 @@ boolean rasterizer_debug_initialize(
 	}
 	else
 	{
-		error(_error_silent, "### ERROR failed to allocate debug buffers");
+		error_where(_error_silent, "### ERROR failed to allocate debug buffers");
 		success = FALSE;
 		debug_data.initialized = success;
 	}
@@ -397,7 +397,7 @@ void rasterizer_debug_draw(
 				}
 				else
 				{
-					error(_error_silent, "### ERROR failed to lock dynamic vertex buffers for debug primitives");
+					error_where(_error_silent, "### ERROR failed to lock dynamic vertex buffers for debug primitives");
 					success = FALSE;
 				}
 
@@ -449,7 +449,7 @@ void rasterizer_debug_draw(
 				}
 				else
 				{
-					error(_error_silent, "### ERROR failed to lock dynamic vertex buffers for debug primitives");
+					error_where(_error_silent, "### ERROR failed to lock dynamic vertex buffers for debug primitives");
 					success = FALSE;
 				}
 
@@ -494,7 +494,7 @@ void rasterizer_debug_draw(
 					}
 					else
 					{
-						error(_error_silent, "### ERROR failed to lock dynamic vertex buffers for debug primitives");
+						error_where(_error_silent, "### ERROR failed to lock dynamic vertex buffers for debug primitives");
 						success = FALSE;
 					}
 

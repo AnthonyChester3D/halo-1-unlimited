@@ -673,7 +673,7 @@ void rasterizer_sun_glow_draw(
 			}
 
 			if (!success)
-				error(2, "### ERROR rasterizer_sun_glow_draw failed");
+				error_where(2, "### ERROR rasterizer_sun_glow_draw failed");
 		}
 	}
 
@@ -1256,7 +1256,7 @@ static short rasterizer_sun_glow_convolve(
 			TRUE);
 
 		if (!success)
-			error(2, "### ERROR rasterizer_sun_glow_convolve failed");
+			error_where(2, "### ERROR rasterizer_sun_glow_convolve failed");
 	}
 
 	return (pass_count & 1) ? secondary_target : primary_target;

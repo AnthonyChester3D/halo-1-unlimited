@@ -565,7 +565,7 @@ static void player_effect_update_screen_flash(
 		if (!bad_type_reported)
 		{
 			bad_type_reported = TRUE;
-			error(
+			error_where(
 				_error_silent,
 				"screen flash of type %d (of %d) not shown",
 				screen_flash->type,

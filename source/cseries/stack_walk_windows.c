@@ -338,7 +338,7 @@ void stack_walk_with_context(
 
 	if (!error_stream)
 	{
-		error(_error_silent, "Printing stuff for Mat's edification");
+		error_where(_error_silent, "Printing stuff for Mat's edification");
 
 		for (frame_number = levels_dumped - 1; frame_number >= levels_to_ignore; frame_number--)
 		{
@@ -373,14 +373,14 @@ void stack_walk_with_context(
 		unsigned long instruction_byte3 = (instruction >> 24) & 0xFF;
 		char const *symbol_name;
 
-		error(_error_silent, "EAX: 0x%08lX", context_pointer->Eax);
-		error(_error_silent, "EBX: 0x%08lX", context_pointer->Ebx);
-		error(_error_silent, "ECX: 0x%08lX", context_pointer->Ecx);
-		error(_error_silent, "EDX: 0x%08lX", context_pointer->Edx);
-		error(_error_silent, "EDI: 0x%08lX", context_pointer->Edi);
-		error(_error_silent, "ESI: 0x%08lX", context_pointer->Esi);
-		error(_error_silent, "EBP: 0x%08lX", context_pointer->Ebp);
-		error(_error_silent, "ESP: 0x%08lX", context_pointer->Esp);
+		error_where(_error_silent, "EAX: 0x%08lX", context_pointer->Eax);
+		error_where(_error_silent, "EBX: 0x%08lX", context_pointer->Ebx);
+		error_where(_error_silent, "ECX: 0x%08lX", context_pointer->Ecx);
+		error_where(_error_silent, "EDX: 0x%08lX", context_pointer->Edx);
+		error_where(_error_silent, "EDI: 0x%08lX", context_pointer->Edi);
+		error_where(_error_silent, "ESI: 0x%08lX", context_pointer->Esi);
+		error_where(_error_silent, "EBP: 0x%08lX", context_pointer->Ebp);
+		error_where(_error_silent, "ESP: 0x%08lX", context_pointer->Esp);
 
 		if (stack_walk_globals.symbol_table.number_of_symbols && !stack_walk_globals.disregard_symbol_names)
 		{
@@ -391,7 +391,7 @@ void stack_walk_with_context(
 			symbol_name = "?????";
 		}
 
-		error(
+		error_where(
 			_error_silent,
 			"EIP: 0x%08lX, %02lX %02lX %02lX %02lX %s",
 			context_pointer->Eip,
@@ -454,7 +454,7 @@ int load_symbol_table(
 	map_file = fopen(filename, "r");
 	if (!map_file)
 	{
-		error(_error_silent, "Couldn't read map file '%s'", filename);
+		error_where(_error_silent, "Couldn't read map file '%s'", filename);
 		goto finished;
 	}
 
@@ -471,7 +471,7 @@ int load_symbol_table(
 		{
 			if (!fgets(line, sizeof(line), map_file))
 			{
-				error(_error_silent, "map file appears corrupt");
+				error_where(_error_silent, "map file appears corrupt");
 				goto close_map_file;
 			}
 
@@ -648,12 +648,12 @@ int load_symbol_table(
 		goto close_map_file;
 
 allocation_failed:
-		error(_error_silent, "could not allocate enough memory for map file");
+		error_where(_error_silent, "could not allocate enough memory for map file");
 		free_symbol_table(symbol_table);
 		goto close_map_file;
 
 corrupt_map_file:
-		error(_error_silent, "map file appears corrupt");
+		error_where(_error_silent, "map file appears corrupt");
 		free_symbol_table(symbol_table);
 
 close_map_file:

@@ -521,7 +521,7 @@ struct object_type_definition *object_type_definition_get(
 		if (!logged)
 		{
 			logged = TRUE;
-			error(_error_silent, "#%d is not an object type: scenery's is used", object_type);
+			error_where(_error_silent, "#%d is not an object type: scenery's is used", object_type);
 		}
 		object_type = _object_type_scenery;
 	}

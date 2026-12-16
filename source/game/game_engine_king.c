@@ -429,7 +429,7 @@ static boolean king_engine_initialize_for_new_map(
 			flags; released maps have at most 14 hills) */
 			if (!found && king_engine_num_hills >= MAXIMUM_HILLS)
 			{
-				error(_error_silent, "### ERROR more than %d king of the hill hills; the rest are ignored", MAXIMUM_HILLS);
+				error_where(_error_silent, "### ERROR more than %d king of the hill hills; the rest are ignored", MAXIMUM_HILLS);
 				break;
 			}
 			if (!found)
@@ -798,7 +798,7 @@ static void king_engine_update(
 		hill_tries = 0;
 		while (king_globals.hill_point_count == 0)
 		{
-			error(2, "failed to find hill #%d most likely bad point placement", king_globals.hill_id);
+			error_where(2, "failed to find hill #%d most likely bad point placement", king_globals.hill_id);
 			if (king_globals.hill_id == 0 || ++hill_tries >= MAXIMUM_HILLS)
 				break;
 

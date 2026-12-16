@@ -61,6 +61,23 @@ void write_to_error_file(
 	char *string,
 	boolean date);
 
+#if defined(HALO_XBOX_TARGET)
+/* oxbox (v1.314): a message never seen in a console's debug.txt is written as where it is, its code's address (the
+build's oxbox.elf names the function): the text and what it reports aren't in the image. Other builds write it all */
+void error_at_site(
+	short priority);
+#define error_where(priority, ...) error_at_site(priority)
+/* oxbox (v1.314): a map is starting: how many lines each flooding place left out in the last one */
+void error_sites_new_map(
+	void);
+/* oxbox (v1.314): network_event's caller and format, so its lines count by where they come from */
+void error_site_next(
+	void const *site,
+	char const *format);
+#else
+#define error_where error
+#endif
+
 /* ---------- globals */
 
 extern struct error_global_data error_globals;

@@ -1013,22 +1013,22 @@ static void decompressor_timer_stop(
 static void cache_copy_print_timing(
 	void)
 {
-	error(_error_silent, "Timing for copying last cache file:");
-	error(_error_silent, "    Total read file time: %.3f",
+	error_where(_error_silent, "Timing for copying last cache file:");
+	error_where(_error_silent, "    Total read file time: %.3f",
 		(double)decompressor_globals.times[_decompressor_timer_read_file] / performance_frequency);
-	error(_error_silent, "    Total write file time: %.3f",
+	error_where(_error_silent, "    Total write file time: %.3f",
 		(double)decompressor_globals.times[_decompressor_timer_write_file] / performance_frequency);
-	error(_error_silent, "    Total zlib time: %.3f",
+	error_where(_error_silent, "    Total zlib time: %.3f",
 		(double)decompressor_globals.times[_decompressor_timer_zlib] / performance_frequency);
-	error(_error_silent, "    Total zlib during write file time: %.3f",
+	error_where(_error_silent, "    Total zlib during write file time: %.3f",
 		(double)decompressor_globals.times[_decompressor_timer_zlib_during_write_file] / performance_frequency);
-	error(_error_silent, "    Total thread blocked time: %.3f",
+	error_where(_error_silent, "    Total thread blocked time: %.3f",
 		(double)decompressor_globals.times[_decompressor_timer_thread_blocked] / performance_frequency);
-	error(_error_silent, "    Total thread blocked on read time: %.3f",
+	error_where(_error_silent, "    Total thread blocked on read time: %.3f",
 		(double)decompressor_globals.times[_decompressor_timer_thread_blocked_on_read] / performance_frequency);
-	error(_error_silent, "    Total thread blocked on write time: %.3f",
+	error_where(_error_silent, "    Total thread blocked on write time: %.3f",
 		(double)decompressor_globals.times[_decompressor_timer_thread_blocked_on_write] / performance_frequency);
-	error(_error_silent, "    Total copying time: %.3f",
+	error_where(_error_silent, "    Total copying time: %.3f",
 		(double)decompressor_globals.times[_decompressor_timer_copying] / performance_frequency);
 
 	return;

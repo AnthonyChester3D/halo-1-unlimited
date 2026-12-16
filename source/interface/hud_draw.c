@@ -494,7 +494,7 @@ void hud_retrieve_bitmap_and_bounding_rect(
 					if (!hud_bad_bitmap_reported)
 					{
 						hud_bad_bitmap_reported = TRUE;
-						error(_error_silent, "hud bitmap 0x%08lX sequence #%d has a bad sprite (not drawn)",
+						error_where(_error_silent, "hud bitmap 0x%08lX sequence #%d has a bad sprite (not drawn)",
 							(unsigned long)bitmap_group_index, sequence_index);
 					}
 				}
@@ -1271,7 +1271,7 @@ void hud_draw_weapon_overlays(
 				else if (!hud_bad_bitmap_reported)
 				{
 					hud_bad_bitmap_reported = TRUE;
-					error(_error_silent, "hud overlay bitmap 0x%08lX has no sequence #%d (not drawn)",
+					error_where(_error_silent, "hud overlay bitmap 0x%08lX has no sequence #%d (not drawn)",
 						(unsigned long)overlays->bitmap.index, item->sequence_index);
 				}
 			}

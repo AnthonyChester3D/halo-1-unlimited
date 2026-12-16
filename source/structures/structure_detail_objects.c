@@ -382,7 +382,7 @@ static long structure_detail_objects_port_count(
 
 	if (!warned_about_detail_object_counts)
 	{
-		error(_error_silent, "detail object count #%ld (%ld from #%ld) is not the bsp's %ld counts and %ld objects",
+		error_where(_error_silent, "detail object count #%ld (%ld from #%ld) is not the bsp's %ld counts and %ld objects",
 			count_index,
 			count,
 			first_detail_object_index,

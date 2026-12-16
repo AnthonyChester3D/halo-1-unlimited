@@ -979,7 +979,7 @@ static void input_get_device_states(
 			}
 			else
 			{
-				error(
+				error_where(
 					_error_silent,
 					"XGetState (gamepad) failed (#%d) during input_update()",
 					result);
@@ -1226,7 +1226,7 @@ boolean input_initialize(
 	result = (long)XInputDebugInitKeyboardQueue(&keyboard_queue_parameters);
 	if (result < ERROR_SUCCESS)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"XInputDebugInitKeyboardQueue failed (#%d) during input_initialize()",
 			result);

@@ -119,7 +119,7 @@ void generate_public_key(
 	for (i = 0; i < 2; i++)
 		public_key->dwords[i] = generate_diffie_hellman_public_key(p->dwords[i], x->dwords[i], g->dwords[i]);
 
-	error(
+	error_where(
 		2,
 		"p= %8lX%8lX\nx= %8lX%8lX\ng= %8lX%8lX\npublic key= %8lX%8lX\n\n",
 		p->dwords[0], p->dwords[1],
@@ -148,7 +148,7 @@ void generate_private_key(
 		private_key->dwords[i] = SWAP4(private_key->dwords[i]);
 	}
 
-	error(
+	error_where(
 		2,
 		"public_key= %8lX%8lX\np= %8lX%8lX\nx= %8lX%8lX\nprivate key= %8lX%8lX\n\n",
 		public_key->dwords[0], public_key->dwords[1],
