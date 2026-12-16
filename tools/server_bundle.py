@@ -22,6 +22,12 @@ OUT gets:
   isn't that build, or an MCC link without the package's metadata hash) and anything missing.
 
 Copies only what isn't there already the same; run it again after the library changes. Nothing in LIBRARY is changed.
+OUT keeps only what the library has now: maps/Library/ and the library's pack folders (maps/<pack>/) are the tool's
+(a server never writes its maps folder), so a file there this run didn't ask for goes: an older pack file (its name
+carries its checksum: a converted-again pack has a new one), a map taken out of the library or renamed, a file a map
+no longer has. A map or pack file whose source can't be read this run keeps its old copy. In custom_maps/ (where a
+server's own Custom Edition maps may be too) only the maps a run put there before (server_bundle_files.txt) and no
+map needs now go. With --only nothing is removed. report.txt lists what went.
 """
 import argparse
 import hashlib
@@ -116,8 +122,43 @@ def map_type(folder):
     return 1
 
 
+WANTED = set()                                      # (every file this run puts or keeps in OUT: same_path's form)
+OWN_LIST = 'server_bundle_files.txt'                # (OUT's custom_maps files a run put there, relative to OUT)
+
+
+def same_path(path):
+    return os.path.normcase(os.path.abspath(path))
+
+
+def keep_folder(folder):
+    """a folder's files left as they are (its source couldn't be read this run)"""
+    for root, _, names in os.walk(folder):
+        for name in names:
+            WANTED.add(same_path(os.path.join(root, name)))
+
+
+def remove_unwanted(folder, removed, problems):
+    """files under folder this run didn't ask for removed, then folders left empty"""
+    for root, folders, names in os.walk(folder, topdown=False):
+        for name in names:
+            path = os.path.join(root, name)
+            if same_path(path) not in WANTED:
+                remove_file(path, removed, problems)
+        if root != folder and not os.listdir(root):
+            os.rmdir(root)
+
+
+def remove_file(path, removed, problems):
+    try:
+        os.remove(path)
+        removed.append(path)
+    except OSError as error:
+        problems.append('%s: not removed (%s: is a server running with it?)' % (path, error.strerror))
+
+
 def copy_if_changed(source, destination):
     """TRUE when it was copied (missing, or another size or time)"""
+    WANTED.add(same_path(destination))
     if os.path.exists(destination):
         a, b = os.stat(source), os.stat(destination)
         if a.st_size == b.st_size and int(a.st_mtime) == int(b.st_mtime):
@@ -166,12 +207,15 @@ def main():
                     copied += copy_if_changed(path, os.path.join(args.out, 'maps', item['item'], shared))
                 else:
                     problems.append('%s: its pack file %s isn\'t in %s' % (item['item'], shared, folder))
+                    # (which old pack file its maps want can't be told: all kept)
+                    pack_folder = os.path.join(args.out, 'maps', item['item'])
+                    if os.path.isdir(pack_folder):
+                        for name in os.listdir(pack_folder):
+                            if name.lower().endswith('.shared'):
+                                WANTED.add(same_path(os.path.join(pack_folder, name)))
             continue
         folder = source_of(item)
         if args.only and item['item'] not in args.only and item.get('name') not in args.only:
-            continue
-        if not os.path.isdir(folder) or not any(n.lower().endswith('.map') for n in os.listdir(folder)):
-            problems.append('%s: no .map in %s' % (item['item'], folder))
             continue
         group = item.get('group')
         in_pack = next((p for p in packs.values() if p.get('group') == group), None)
@@ -181,6 +225,10 @@ def main():
         else:
             key = '+Library/%s' % item['item']
             destination = os.path.join(args.out, 'maps', 'Library', item['item'])
+        if not os.path.isdir(folder) or not any(n.lower().endswith('.map') for n in os.listdir(folder)):
+            problems.append('%s: no .map in %s (the server\'s copy kept)' % (item['item'], folder))
+            keep_folder(destination)
+            continue
         for name in os.listdir(folder):
             if name.lower().endswith(KEEP) and os.path.isfile(os.path.join(folder, name)):
                 copied += copy_if_changed(os.path.join(folder, name), os.path.join(destination, name))
@@ -197,15 +245,18 @@ def main():
                 continue
             leaf = name.split('\\')[-1]
             found = os.path.join(pc_side, leaf + '.map') if pc_side else None
+            kept = same_path(os.path.join(args.out, 'custom_maps', leaf + '.map'))
             if not found or not os.path.exists(found):
                 notes.append('its Custom Edition map %s.map isn\'t in %s' % (leaf, pc_side))
                 problems.append('%s: no %s.map' % (key, leaf))
+                WANTED.add(kept)
                 continue
             if found not in hashes:
                 hashes[found] = map_hash(found)
             if hashes[found] != (int(size), digest.lower()):
                 notes.append('%s.map there isn\'t the build its link names' % leaf)
                 problems.append('%s: %s.map is another build' % (key, leaf))
+                WANTED.add(kept)
                 continue
             copied += copy_if_changed(found, os.path.join(args.out, 'custom_maps', leaf + '.map'))
             kind = 'Crossplay'
@@ -221,6 +272,30 @@ def main():
     elif not os.path.exists(os.path.join(args.out, 'maps', 'stocktags.shared')):
         problems.append('no maps/stocktags.shared (--stocktags): the server can\'t load format 4 maps without it')
     os.makedirs(args.out, exist_ok=True)
+
+    # (what the library no longer has: the tool's own folders, and the custom_maps files it put there before)
+    removed = []
+    own_list = os.path.join(args.out, OWN_LIST)
+    custom = os.path.join(args.out, 'custom_maps')
+    if not args.only:
+        for name in ['Library'] + sorted(packs):
+            folder = os.path.join(args.out, 'maps', name)
+            if os.path.isdir(folder):
+                remove_unwanted(folder, removed, problems)
+        if os.path.exists(own_list):
+            for line in open(own_list, encoding='utf-8'):
+                path = os.path.join(args.out, line.strip())
+                if line.strip() and same_path(path) not in WANTED and os.path.exists(path):
+                    remove_file(path, removed, problems)
+    if os.path.isdir(custom):
+        # (the list: what this run put there, and with --only what earlier runs did too)
+        listed = set(line.strip() for line in open(own_list, encoding='utf-8')) if \
+            args.only and os.path.exists(own_list) else set()
+        for name in sorted(os.listdir(custom)):
+            if same_path(os.path.join(custom, name)) in WANTED:
+                listed.add('custom_maps/' + name)
+        with open(own_list, 'w', encoding='utf-8', newline='\n') as f:
+            f.write(''.join(line + '\n' for line in sorted(listed) if os.path.exists(os.path.join(args.out, line))))
     with open(os.path.join(args.out, 'pool.txt'), 'w', newline='\n') as f:
         f.write(', '.join(pool) + '\n')
     with open(os.path.join(args.out, 'report.txt'), 'w', newline='\n') as f:
@@ -229,11 +304,16 @@ def main():
             sum(r[1] == 'Xbox only' for r in rows), sum(r[1] == 'Campaign' for r in rows)))
         for key, kind, gametypes, notes in rows:
             f.write('%-40s %-15s %-32s %s\n' % (key, kind, gametypes, notes))
+        if removed:
+            f.write('\n# removed (the library no longer has them)\n' +
+                    '\n'.join(os.path.relpath(p, args.out) for p in removed) + '\n')
         if problems:
             f.write('\n# problems\n' + '\n'.join(problems) + '\n')
-    print('%d maps (%d Crossplay, %d Xbox only), %d files copied; %s' % (
+    for path in removed:
+        print('removed %s' % os.path.relpath(path, args.out))
+    print('%d maps (%d Crossplay, %d Xbox only), %d files copied, %d removed; %s' % (
         len(rows), sum(r[1] == 'Crossplay' for r in rows), sum(r[1] == 'Xbox only' for r in rows), copied,
-        '%d problems (report.txt)' % len(problems) if problems else 'no problems'))
+        len(removed), '%d problems (report.txt)' % len(problems) if problems else 'no problems'))
     return 1 if problems else 0
 
 
