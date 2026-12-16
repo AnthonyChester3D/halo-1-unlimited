@@ -1451,6 +1451,9 @@ void game_state_try_and_load_from_persistent_storage(
 	return;
 }
 
+/* oxbox (v1.315): cores loaded since the boot (the perf sweep's saved moments, port/oxbox/oxbox_perf.c: one taken) */
+long game_state_cores_loaded;
+
 void game_state_load_core(
 	const char *name)
 {
@@ -1459,6 +1462,7 @@ void game_state_load_core(
 	if (game_state_read_core_header(name, &header, sizeof(header))
 		&& game_state_header_valid(&header, TRUE))
 	{
+		game_state_cores_loaded++;
 		game_state_note_event("core loaded");
 		game_state_call_before_load_procs();
 		game_state_read_core(

@@ -8,6 +8,7 @@ and oxbox_entry.c:
 | `limit: <pool> is full (<max>): first at <map>, BSP n, (x y z), t s` | the first time in a map a game state pool (actors, objects, particles, script threads...) or the sound or texture cache is full | none: runs only when a pool is already full |
 | `limit: <pool> was full N times in that map` | as the next map starts | none |
 | `bookmark N: <map>, BSP n, (x y z), t s, fps, KB free` | both thumbsticks clicked together on any controller ("Bookmark N" on the HUD) | a look at two buttons a frame |
+| `bookmark N: ...; moment M saved` | the bookmark in a campaign game on this Xbox (v1.315; not a network game, not multiplayer): "Moment M saved" on the HUD, the whole game state in `core\moment_M.bin` beside the XBE (Bungie's core save, ~3.3 MB) and a line in `core\moments.txt` (level key, file, local players). The perf sweep plays each saved moment as a run of its own, `<key> moment M` (oxbox_perf.c) | none until pressed; a 3.3 MB write at the press |
 | `perf sweep: marked <key> (<name>) for a look later` | White pressed on any controller during a perf sweep's run (v1.221): "Marked: <name>" on screen for 6 s, the run not interrupted, a line in `perf\sweep_marks.txt` (utc, key, identity, run, bots, name) | a look at one button a frame |
 | `checkpoint: ...` | each checkpoint saved, each revert, and maps that save none (they lend that memory to the textures) | none |
 | `crash: exception <code> at <address>`, registers, `crash: stack ...` | a crash (the exception handler around main) | none |

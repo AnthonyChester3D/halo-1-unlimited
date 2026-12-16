@@ -513,7 +513,7 @@ tr:last-child td { border-bottom: 0; }
       const runs = el('div', 'runs');
       s.runs.forEach(([run, bots, fps, status]) => {
         const r = el('span', 'run ' + fpsClass(fps, status));
-        r.append(el('small', null, bots + ' bots'));
+        r.append(el('small', null, String(run).startsWith('m') ? 'moment ' + String(run).slice(1) : bots + ' bots'));
         r.append(document.createTextNode(status === 'ok' || status === 'fail_fps' ? (fps != null ? fps.toFixed(1) : '–') : status.replace('_', ' ')));
         runs.append(r);
       });
