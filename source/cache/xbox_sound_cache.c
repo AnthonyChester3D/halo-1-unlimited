@@ -327,7 +327,7 @@ void sound_cache_sound_finished(
 		return;
 	if (debug_sound_reference_counts)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"--- finish %d %s",
 			cache_sound->software_reference_count,
@@ -456,7 +456,7 @@ void sound_cache_close(
 		not halted on */
 		if (cache_sound->software_reference_count != 0 || cache_sound->hardware_reference_count != 0)
 		{
-			error(
+			error_where(
 				_error_silent,
 				"sound %s still counted as playing (%d, %d) as the map closed; let go",
 				cache_sound->sound ? tag_get_name(cache_sound->sound->runtime_tag_index) : "?",
@@ -748,7 +748,7 @@ boolean _sound_cache_sound_request(
 				{
 					if (debug_sound_reference_counts)
 					{
-						error(
+						error_where(
 							_error_silent,
 							"--- request %d %s",
 							cache_sound->software_reference_count,

@@ -1421,7 +1421,7 @@ wchar_t const *ustring_format_checked(
 	if (!logged)
 	{
 		logged = TRUE;
-		error(_error_silent, "a map's text is a format of other arguments than the game gives it (%s): it is not shown",
+		error_where(_error_silent, "a map's text is a format of other arguments than the game gives it (%s): it is not shown",
 			conversions);
 	}
 

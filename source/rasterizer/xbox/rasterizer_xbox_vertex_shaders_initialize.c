@@ -185,7 +185,7 @@ boolean rasterizer_vertex_shaders_initialize(
 	}
 
 	if (!success)
-		error(2, "### ERROR rasterizer_vertex_shaders_initialize failed");
+		error_where(2, "### ERROR rasterizer_vertex_shaders_initialize failed");
 
 	/* port: the model shader's lighting programs, whose draws can be lit for
 	each pixel (d3d8_gl.c): rasterizer_set_vertex_shader_permutation's for
@@ -228,7 +228,7 @@ void rasterizer_vertex_shaders_dispose(
 
 	if (!success)
 	{
-		error(2, "### ERROR rasterizer_vertex_shaders_dispose failed");
+		error_where(2, "### ERROR rasterizer_vertex_shaders_dispose failed");
 	}
 	return;
 }

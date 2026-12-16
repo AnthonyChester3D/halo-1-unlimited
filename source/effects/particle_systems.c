@@ -471,7 +471,7 @@ long particle_system_new_attached(
 			if (!bad_change_color_reported)
 			{
 				bad_change_color_reported = TRUE;
-				error(
+				error_where(
 					_error_silent,
 					"particle system %s is attached with change color %d (of %d)",
 					tag_get_name(definition_index),
@@ -776,7 +776,7 @@ static void particle_system_new_particles(
 					so it is said once. */
 					if (!VALID_INDEX(creation_function_index, (short)NUMBEROF(particle_creation_functions)))
 					{
-						error(
+						error_where(
 							_error_silent,
 							"particle system %s has particle creation physics %d (default used)",
 							tag_get_name(system->definition_index),
@@ -1121,7 +1121,7 @@ static void particle_system_update(
 	call). A bad one is made the default in the tag, so it is said once. */
 	if (!VALID_INDEX(system_definition->system_update_physics, (short)NUMBEROF(system_update_functions)))
 	{
-		error(
+		error_where(
 			_error_silent,
 			"particle system %s has system physics %d (default used)",
 			tag_get_name(system->definition_index),
@@ -1394,7 +1394,7 @@ static void particle_system_update(
 					/* port: physics the table has, as above */
 					if (!VALID_INDEX(type_state_definition->particle_update_physics, (short)NUMBEROF(particle_update_functions)))
 					{
-						error(
+						error_where(
 							_error_silent,
 							"particle system %s has particle physics %d (default used)",
 							tag_get_name(system->definition_index),

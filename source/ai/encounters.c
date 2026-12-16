@@ -2125,7 +2125,7 @@ void encounter_attach_actor(
 				}
 				else
 				{
-					error(_error_silent, "WARNING: actor changing to encounter %s/%s is being forced to change teams", encounter_definition->name, squad_definition->name);
+					error_where(_error_silent, "WARNING: actor changing to encounter %s/%s is being forced to change teams", encounter_definition->name, squad_definition->name);
 					actor_set_team(actor_index, encounter->team_index);
 				}
 			}
@@ -2341,7 +2341,7 @@ static boolean encounter_definition_cluster_index_valid(
 
 	if (!reported)
 	{
-		error(_error_silent, "an encounter position is in cluster #%d (there is room for %ld)",
+		error_where(_error_silent, "an encounter position is in cluster #%d (there is room for %ld)",
 			cluster_index,
 			bit_vector_size);
 		reported = TRUE;
@@ -2405,7 +2405,7 @@ static long encounter_find_pursuit(
 			}
 			else
 			{
-				error(_error_silent, "WARNING: too many actors searching, exceeded MAXIMUM_EXAMINED_PURSUIT_POSITIONS_PER_MAP (%d)", MAXIMUM_EXAMINED_PURSUIT_POSITIONS_PER_MAP);
+				error_where(_error_silent, "WARNING: too many actors searching, exceeded MAXIMUM_EXAMINED_PURSUIT_POSITIONS_PER_MAP (%d)", MAXIMUM_EXAMINED_PURSUIT_POSITIONS_PER_MAP);
 			}
 		}
 	}
@@ -2495,7 +2495,7 @@ static void encounter_definition_fit(
 		encounter_definition->platoons.count > maximum_platoon_count ||
 		encounter_definition->firing_positions.count > MAXIMUM_FIRING_POSITIONS_PER_ENCOUNTER)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"encounter %s has %d squads, %d platoons and %d firing positions (only %d, %d and %d are used)",
 			encounter_definition->name,
@@ -2527,7 +2527,7 @@ static void encounter_definition_fit(
 
 		if (squad_definition->starting_locations.count > maximum_starting_location_count)
 		{
-			error(
+			error_where(
 				_error_silent,
 				"encounter %s squad %s has %d starting locations (only %d are used)",
 				encounter_definition->name,
@@ -3703,7 +3703,7 @@ static void encounter_update_follow(
 					}
 					else if (platoon_index != NONE)
 					{
-						error(
+						error_where(
 							_error_silent,
 							"WARNING: squad %s/%s has an invalid platoon - %d is outside range of [0, %d)",
 							encounter_definition->name,

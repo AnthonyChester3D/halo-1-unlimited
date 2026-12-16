@@ -640,7 +640,7 @@ void object_pvs_set_camera_point(
 		scenario_location_from_point(&location, &point->position);
 		if (location.cluster_index==NONE)
 		{
-			error(
+			error_where(
 				_error_silent,
 				"object_pvs_set_camera_point: camera point %s is outside the map",
 				point->name);
@@ -1776,7 +1776,7 @@ boolean object_get_function_value(
 			if (!function_index_reported)
 			{
 				function_index_reported = TRUE;
-				error(
+				error_where(
 					_error_silent,
 					"### ERROR %s asked for function #%d; it reads as off",
 					tag_get_name(object->definition_index),
@@ -3036,7 +3036,7 @@ void object_compute_node_matrices(
 					if (object_definition->object.physics.index!=NONE)
 					{
 						struct physics_definition *physics_definition= physics_definition_get(object_definition->object.physics.index);
-						error(
+						error_where(
 							_error_silent,
 							"  center-of-mass translation %f %f %f",
 							-physics_definition->center_of_mass.x,
@@ -3534,7 +3534,7 @@ static void attachments_new(
 	if (object_definition->object.attachments.count>MAXIMUM_NUMBER_OF_ATTACHMENTS_PER_OBJECT &&
 		model_data_report_once(object_definition))
 	{
-		error(
+		error_where(
 			_error_silent,
 			"### ERROR %s has %ld attachments; only the first %d are made",
 			tag_get_name(object->definition_index),
@@ -3728,7 +3728,7 @@ long object_new(
 	{
 		if (model_data_report_once(object_definition_get(definition_index)))
 		{
-			error(
+			error_where(
 				_error_silent,
 				"### ERROR %s has object type #%d, not its tag's; it isn't made",
 				tag_get_name(definition_index),
@@ -5949,7 +5949,7 @@ static void object_name_list_new(
 		if (!name_index_reported)
 		{
 			name_index_reported = TRUE;
-			error(
+			error_where(
 				_error_silent,
 				"### ERROR %s was placed with name #%d, which the scenario doesn't have; it is left unnamed",
 				tag_get_name(object->definition_index),
@@ -6382,7 +6382,7 @@ static void object_model_nodes_error(
 {
 	if (model_data_report_once(model))
 	{
-		error(
+		error_where(
 			_error_silent,
 			"### ERROR model %s has a bad node list; its bad links are skipped",
 			tag_get_name(model_index));

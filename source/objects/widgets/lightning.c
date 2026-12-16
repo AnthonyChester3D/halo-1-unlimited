@@ -479,7 +479,7 @@ void lightning_submit(
 							if (!octaves_reported)
 							{
 								octaves_reported = TRUE;
-								error(
+								error_where(
 									_error_silent,
 									"### ERROR lightning %s has a marker %d octaves to the next; that segment isn't drawn",
 									tag_get_name(lightning->definition_index),

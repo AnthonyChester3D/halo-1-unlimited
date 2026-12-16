@@ -496,7 +496,7 @@ struct bitmap_data *bitmap_clone(
 	}
 	else
 	{
-		error(_error_silent, "### ERROR failed to allocate temporary bitmap");
+		error_where(_error_silent, "### ERROR failed to allocate temporary bitmap");
 	}
 
 	return cloned_bitmap;
@@ -625,7 +625,7 @@ static struct bitmap_data *bitmap_2d_shrink(
 	}
 	else
 	{
-		error(_error_silent, "### ERROR failed to allocate temporary bitmap");
+		error_where(_error_silent, "### ERROR failed to allocate temporary bitmap");
 	}
 
 	return destination_bitmap;
@@ -711,7 +711,7 @@ static struct bitmap_data *bitmap_3d_shrink(
 	}
 	else
 	{
-		error(_error_silent, "### ERROR failed to allocate temporary bitmap");
+		error_where(_error_silent, "### ERROR failed to allocate temporary bitmap");
 	}
 
 	return destination_bitmap;
@@ -766,14 +766,14 @@ static struct bitmap_data *bitmap_cm_shrink(
 		}
 		else
 		{
-			error(_error_silent, "### ERROR failed to allocate temporary bitmap");
+			error_where(_error_silent, "### ERROR failed to allocate temporary bitmap");
 		}
 
 		bitmap_delete(face_bitmap);
 	}
 	else
 	{
-		error(_error_silent, "### ERROR failed to allocate temporary bitmap");
+		error_where(_error_silent, "### ERROR failed to allocate temporary bitmap");
 	}
 
 	return destination_bitmap;
@@ -991,7 +991,7 @@ static void bitmap_2d_smooth(
 		}
 		else
 		{
-			error(_error_silent, "### ERROR failed to allocate temporary buffer");
+			error_where(_error_silent, "### ERROR failed to allocate temporary buffer");
 		}
 	}
 	else
@@ -1153,7 +1153,7 @@ static void bitmap_3d_smooth(
 		}
 		else
 		{
-			error(_error_silent, "### ERROR failed to allocate temporary buffer");
+			error_where(_error_silent, "### ERROR failed to allocate temporary buffer");
 		}
 	}
 	else
@@ -1343,7 +1343,7 @@ static void bitmap_2d_sharpen(
 		}
 		else
 		{
-			error(_error_silent, "### ERROR failed to allocate temporary buffer");
+			error_where(_error_silent, "### ERROR failed to allocate temporary buffer");
 		}
 	}
 
@@ -1484,7 +1484,7 @@ static void bitmap_2d_alpha_bleed(
 	}
 	else
 	{
-		error(_error_silent, "### ERROR failed to allocate temporary buffer");
+		error_where(_error_silent, "### ERROR failed to allocate temporary buffer");
 	}
 
 	return;
@@ -1514,7 +1514,7 @@ static void bitmap_3d_alpha_bleed(
 	}
 	else
 	{
-		error(_error_silent, "### ERROR failed to allocate temporary bitmap");
+		error_where(_error_silent, "### ERROR failed to allocate temporary bitmap");
 	}
 
 	bitmap_delete(slice_bitmap);
@@ -1666,7 +1666,7 @@ static void bitmap_2d_height_map(
 	}
 	else
 	{
-		error(_error_silent, "### ERROR failed to allocate temporary buffer");
+		error_where(_error_silent, "### ERROR failed to allocate temporary buffer");
 	}
 
 	return;
@@ -1696,7 +1696,7 @@ static void bitmap_3d_height_map(
 	}
 	else
 	{
-		error(_error_silent, "### ERROR failed to allocate temporary bitmap");
+		error_where(_error_silent, "### ERROR failed to allocate temporary bitmap");
 	}
 
 	bitmap_delete(slice_bitmap);
@@ -1785,7 +1785,7 @@ static void bitmap_2d_vector_map(
 	}
 	else
 	{
-		error(_error_silent, "### ERROR failed to allocate temporary buffer");
+		error_where(_error_silent, "### ERROR failed to allocate temporary buffer");
 	}
 
 	return;
@@ -1813,7 +1813,7 @@ static void bitmap_3d_vector_map(
 	}
 	else
 	{
-		error(_error_silent, "### ERROR failed to allocate temporary bitmap");
+		error_where(_error_silent, "### ERROR failed to allocate temporary bitmap");
 	}
 
 	bitmap_delete(slice_bitmap);
@@ -1843,7 +1843,7 @@ static void bitmap_cm_vector_map(
 	}
 	else
 	{
-		error(_error_silent, "### ERROR failed to allocate temporary bitmap");
+		error_where(_error_silent, "### ERROR failed to allocate temporary bitmap");
 	}
 
 	bitmap_delete(face_bitmap);
@@ -1972,7 +1972,7 @@ static void bitmap_3d_compress_to_mipmap(
 	}
 	else
 	{
-		error(_error_silent, "### ERROR failed to allocate temporary bitmap");
+		error_where(_error_silent, "### ERROR failed to allocate temporary bitmap");
 	}
 
 	bitmap_delete(source_slice_bitmap);
@@ -2029,7 +2029,7 @@ static void bitmap_cm_compress_to_mipmap(
 	}
 	else
 	{
-		error(_error_silent, "### ERROR failed to allocate temporary bitmap");
+		error_where(_error_silent, "### ERROR failed to allocate temporary bitmap");
 	}
 
 	bitmap_delete(source_face_bitmap);
@@ -2199,7 +2199,7 @@ static void bitmap_3d_uncompress_from_mipmap(
 	}
 	else
 	{
-		error(_error_silent, "### ERROR failed to allocate temporary bitmap");
+		error_where(_error_silent, "### ERROR failed to allocate temporary bitmap");
 	}
 
 	bitmap_delete(source_slice_bitmap);
@@ -2253,7 +2253,7 @@ static void bitmap_cm_uncompress_from_mipmap(
 	}
 	else
 	{
-		error(_error_silent, "### ERROR failed to allocate temporary bitmap");
+		error_where(_error_silent, "### ERROR failed to allocate temporary bitmap");
 	}
 
 	bitmap_delete(source_face_bitmap);

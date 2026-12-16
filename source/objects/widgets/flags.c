@@ -343,7 +343,7 @@ long flag_new(
 				if (!size_reported)
 				{
 					size_reported = TRUE;
-					error(
+					error_where(
 						_error_silent,
 						"### ERROR a flag is %d by %d; it isn't simulated",
 						definition->width,

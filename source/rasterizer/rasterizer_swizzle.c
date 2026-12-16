@@ -503,7 +503,7 @@ void rasterizer_xbox_bitmap_swizzle(
 		}
 		else
 		{
-			error(_error_silent, "### ERROR failed to allocate temporary buffer for swizzling");
+			error_where(_error_silent, "### ERROR failed to allocate temporary buffer for swizzling");
 		}
 	}
 
@@ -584,7 +584,7 @@ boolean rasterizer_xbox_bitmap_rebuild_hardware_format(
 	}
 	else
 	{
-		error(_error_silent, "### ERROR rasterizer_xbox_bitmap_rebuild_hardware_format failed (out of memory)");
+		error_where(_error_silent, "### ERROR rasterizer_xbox_bitmap_rebuild_hardware_format failed (out of memory)");
 		success = FALSE;
 	}
 

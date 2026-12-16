@@ -1291,7 +1291,7 @@ void _rasterizer_screen_effect(
 	rasterizer_profile_end(_rasterizer_profile_screen_effect);
 
 	if (!success)
-		error(2, "### ERROR rasterizer_screen_effect failed");
+		error_where(2, "### ERROR rasterizer_screen_effect failed");
 
 	return;
 }

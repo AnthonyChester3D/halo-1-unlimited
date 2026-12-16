@@ -574,7 +574,7 @@ static void function_type_error(
 	if (!function_type_reported)
 	{
 		function_type_reported = TRUE;
-		error(
+		error_where(
 			_error_silent,
 			"### ERROR a %s function has type #%d; it is evaluated as the default",
 			kind,

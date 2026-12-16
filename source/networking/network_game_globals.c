@@ -636,11 +636,11 @@ boolean network_game_client_end_frame(
 					NULL,
 					0);
 				if (!result)
-					network_event("failed to send a game update to the server");
+					network_event_where("failed to send a game update to the server");
 			}
 			else
 			{
-				network_event("failed to create a _message_type_client_game_update message");
+				network_event_where("failed to create a _message_type_client_game_update message");
 				result = FALSE;
 			}
 
@@ -708,7 +708,7 @@ void network_game_client_local_player_quit(
 				global_network_game_client,
 				player))
 		{
-			error(
+			error_where(
 				_error_silent,
 				"failed to request player removal in-game for player #%d",
 				player->controller_index);
@@ -766,7 +766,7 @@ void network_game_client_request_immediate_start(
 	if (global_network_game_client &&
 		!network_game_client_request_start_time_change(global_network_game_client, 3))
 	{
-		error(_error_silent, "network_game_client_request_start() failed");
+		error_where(_error_silent, "network_game_client_request_start() failed");
 	}
 
 	return;

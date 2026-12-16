@@ -348,7 +348,7 @@ static boolean breakable_surface_indices_valid(
 
 	if (global_structure_bsp_index != NONE && !warned_about_breakable_surfaces)
 	{
-		error(_error_silent, "breakable surface #%d of structure bsp #%d is past the engine's %d of %d bsps",
+		error_where(_error_silent, "breakable surface #%d of structure bsp #%d is past the engine's %d of %d bsps",
 			breakable_surface_index,
 			global_structure_bsp_index,
 			MAXIMUM_BREAKABLE_SURFACES_PER_MAP,
@@ -411,7 +411,7 @@ static void breakable_surface_effect(
 		{
 			if (!warned_about_breakable_surfaces)
 			{
-				error(_error_silent, "breakable surface #%d's material #%d (type %ld) is none of the bsp's and the game's",
+				error_where(_error_silent, "breakable surface #%d's material #%d (type %ld) is none of the bsp's and the game's",
 					breakable_surface_index,
 					collision_surface->material_index,
 					material_type);

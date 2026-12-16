@@ -270,7 +270,7 @@ void rasterizer_geometry_uncompress_vertices(
 		}
 
 		default:
-			error(_error_silent, "### ERROR can't uncompress this type of vertex buffer");
+			error_where(_error_silent, "### ERROR can't uncompress this type of vertex buffer");
 			break;
 	}
 
@@ -500,7 +500,7 @@ void rasterizer_geometry_compress_vertices(
 		}
 
 		default:
-			error(_error_silent, "### ERROR can't compress this type of vertex buffer");
+			error_where(_error_silent, "### ERROR can't compress this type of vertex buffer");
 			break;
 	}
 

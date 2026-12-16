@@ -1153,7 +1153,7 @@ void ai_scripting_maneuver(
 		char ai_name[256];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(_error_silent, "%s: ai_maneuver %s", hs_runtime_get_executing_thread_name(), ai_name);
+		error_where(_error_silent, "%s: ai_maneuver %s", hs_runtime_get_executing_thread_name(), ai_name);
 	}
 
 	if (ai_reference != NONE)
@@ -1181,7 +1181,7 @@ void ai_scripting_attack(
 		char ai_name[256];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(_error_silent, "%s: ai_attack %s", hs_runtime_get_executing_thread_name(), ai_name);
+		error_where(_error_silent, "%s: ai_attack %s", hs_runtime_get_executing_thread_name(), ai_name);
 	}
 
 	if (ai_reference != NONE)
@@ -1209,7 +1209,7 @@ void ai_scripting_defend(
 		char ai_name[256];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(_error_silent, "%s: ai_defend %s", hs_runtime_get_executing_thread_name(), ai_name);
+		error_where(_error_silent, "%s: ai_defend %s", hs_runtime_get_executing_thread_name(), ai_name);
 	}
 
 	if (ai_reference != NONE)
@@ -1238,7 +1238,7 @@ void ai_scripting_maneuver_enable(
 		char ai_name[256];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(_error_silent, "%s: ai_maneuver_enable %s %s", hs_runtime_get_executing_thread_name(), ai_name, enable ? "on" : "off");
+		error_where(_error_silent, "%s: ai_maneuver_enable %s %s", hs_runtime_get_executing_thread_name(), ai_name, enable ? "on" : "off");
 	}
 
 	if (ai_reference != NONE)
@@ -1267,7 +1267,7 @@ void ai_scripting_berserk(
 		char ai_name[256];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(_error_silent, "%s: ai_berserk %s", hs_runtime_get_executing_thread_name(), ai_name);
+		error_where(_error_silent, "%s: ai_berserk %s", hs_runtime_get_executing_thread_name(), ai_name);
 	}
 
 	if (ai_reference != NONE)
@@ -1296,7 +1296,7 @@ void ai_scripting_playfight(
 		char ai_name[512];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(_error_silent, "%s: ai_playfight %s %s", hs_runtime_get_executing_thread_name(), ai_name, playfight ? "on" : "off");
+		error_where(_error_silent, "%s: ai_playfight %s %s", hs_runtime_get_executing_thread_name(), ai_name, playfight ? "on" : "off");
 	}
 
 	if (ai_reference != NONE)
@@ -1314,7 +1314,7 @@ void ai_scripting_braindead(
 		char ai_name[256];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(_error_silent, "%s: ai_braindead %s %s", hs_runtime_get_executing_thread_name(), ai_name, braindead ? "on" : "off");
+		error_where(_error_silent, "%s: ai_braindead %s %s", hs_runtime_get_executing_thread_name(), ai_name, braindead ? "on" : "off");
 	}
 
 	if (ai_reference != NONE)
@@ -1346,7 +1346,7 @@ void ai_scripting_allow_charge(
 		char ai_name[256];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(_error_silent, "%s: ai_allow_charge %s %s", hs_runtime_get_executing_thread_name(), ai_name, allow ? "true" : "false");
+		error_where(_error_silent, "%s: ai_allow_charge %s %s", hs_runtime_get_executing_thread_name(), ai_name, allow ? "true" : "false");
 	}
 
 	ai_index_actor_iterator_new(ai_reference, &iterator);
@@ -1372,7 +1372,7 @@ void ai_scripting_allow_dormant(
 		char ai_name[256];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(_error_silent, "%s: ai_allow_dormant %s %s", hs_runtime_get_executing_thread_name(), ai_name, allow ? "true" : "false");
+		error_where(_error_silent, "%s: ai_allow_dormant %s %s", hs_runtime_get_executing_thread_name(), ai_name, allow ? "true" : "false");
 	}
 
 	ai_index_squad_iterator_new(ai_reference, &iterator);
@@ -1394,7 +1394,7 @@ void ai_scripting_timer_start(
 		char ai_name[256];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(_error_silent, "%s: ai_timer_start %s", hs_runtime_get_executing_thread_name(), ai_name);
+		error_where(_error_silent, "%s: ai_timer_start %s", hs_runtime_get_executing_thread_name(), ai_name);
 	}
 
 	if (ai_reference != NONE)
@@ -1422,7 +1422,7 @@ void ai_scripting_timer_expire(
 		char ai_name[256];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(_error_silent, "%s: ai_timer_expire %s", hs_runtime_get_executing_thread_name(), ai_name);
+		error_where(_error_silent, "%s: ai_timer_expire %s", hs_runtime_get_executing_thread_name(), ai_name);
 	}
 
 	if (ai_reference != NONE)
@@ -1450,7 +1450,7 @@ void ai_scripting_follow_target_disable(
 		char ai_name[512];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(_error_silent, "%s: ai_follow_target_disable %s", hs_runtime_get_executing_thread_name(), ai_name);
+		error_where(_error_silent, "%s: ai_follow_target_disable %s", hs_runtime_get_executing_thread_name(), ai_name);
 	}
 
 	if (ai_reference != NONE)
@@ -1468,7 +1468,7 @@ void ai_scripting_automatic_migration_target(
 		char ai_name[512];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(_error_silent, "%s: ai_automatic_migration_target %s %s", hs_runtime_get_executing_thread_name(), ai_name, automatic ? "on" : "off");
+		error_where(_error_silent, "%s: ai_automatic_migration_target %s %s", hs_runtime_get_executing_thread_name(), ai_name, automatic ? "on" : "off");
 	}
 
 	if (ai_reference != NONE)
@@ -1496,7 +1496,7 @@ void ai_scripting_follow_target_players(
 		char ai_name[512];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(_error_silent, "%s: ai_follow_target_players %s", hs_runtime_get_executing_thread_name(), ai_name);
+		error_where(_error_silent, "%s: ai_follow_target_players %s", hs_runtime_get_executing_thread_name(), ai_name);
 	}
 
 	if (ai_reference != NONE)
@@ -1514,7 +1514,7 @@ void ai_scripting_follow_distance(
 		char ai_name[512];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(_error_silent, "%s: ai_follow_distance %s %.1f", hs_runtime_get_executing_thread_name(), ai_name, distance);
+		error_where(_error_silent, "%s: ai_follow_distance %s %.1f", hs_runtime_get_executing_thread_name(), ai_name, distance);
 	}
 
 	if (ai_reference != NONE)
@@ -1532,7 +1532,7 @@ void ai_scripting_follow_target_unit(
 		char ai_name[512];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(_error_silent, "%s: ai_follow_target_unit %s <some unit>", hs_runtime_get_executing_thread_name(), ai_name);
+		error_where(_error_silent, "%s: ai_follow_target_unit %s <some unit>", hs_runtime_get_executing_thread_name(), ai_name);
 	}
 
 	if (ai_reference != NONE)
@@ -1564,7 +1564,7 @@ void ai_scripting_follow_target_ai(
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
 		ai_index_to_string(target_ai_reference, global_scenario_get(), target_ai_name, sizeof(target_ai_name));
-		error(_error_silent, "%s: ai_follow_target_ai %s %s", hs_runtime_get_executing_thread_name(), ai_name, target_ai_name);
+		error_where(_error_silent, "%s: ai_follow_target_ai %s %s", hs_runtime_get_executing_thread_name(), ai_name, target_ai_name);
 	}
 
 	if (ai_reference != NONE)
@@ -1594,7 +1594,7 @@ void ai_scripting_force_active(
 		char ai_name[512];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(_error_silent, "%s: ai_force_active %s %s", hs_runtime_get_executing_thread_name(), ai_name, force ? "true" : "false");
+		error_where(_error_silent, "%s: ai_force_active %s %s", hs_runtime_get_executing_thread_name(), ai_name, force ? "true" : "false");
 	}
 
 	if (ai_globals->ai_initialized_for_map && ai_reference != NONE)
@@ -1664,7 +1664,7 @@ void ai_scripting_set_respawn(
 			global_scenario_get(),
 			ai_name,
 			sizeof(ai_name));
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_set_respawn %s %s",
 			hs_runtime_get_executing_thread_name(),
@@ -1690,7 +1690,7 @@ void ai_scripting_set_deaf(
 			global_scenario_get(),
 			ai_name,
 			sizeof(ai_name));
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_set_deaf %s %s",
 			hs_runtime_get_executing_thread_name(),
@@ -1716,7 +1716,7 @@ void ai_scripting_set_blind(
 			global_scenario_get(),
 			ai_name,
 			sizeof(ai_name));
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_set_blind %s %s",
 			hs_runtime_get_executing_thread_name(),
@@ -1750,7 +1750,7 @@ struct ai_vehicle_enterable *ai_scripting_find_vehicle_enterable(
 
 		if (vehicle_enterable_index >= MAXIMUM_AI_ENTERABLE_VEHICLES)
 		{
-			error(
+			error_where(
 				_error_silent,
 				"ai_vehicle_enterable: too many enterable vehicles (max is %d)",
 				MAXIMUM_AI_ENTERABLE_VEHICLES);
@@ -1777,7 +1777,7 @@ void ai_scripting_vehicle_enterable_distance(
 {
 	if (ai_debug.print_scripting)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_vehicle_enterable_distance <some vehicle>",
 			hs_runtime_get_executing_thread_name());
@@ -1800,7 +1800,7 @@ void ai_scripting_vehicle_enterable_team(
 {
 	if (ai_debug.print_scripting)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_vehicle_enterable_team <some vehicle> %d",
 			hs_runtime_get_executing_thread_name(),
@@ -1824,7 +1824,7 @@ void ai_scripting_vehicle_enterable_actor_type(
 {
 	if (ai_debug.print_scripting)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_vehicle_enterable_actor_type <some vehicle> %d",
 			hs_runtime_get_executing_thread_name(),
@@ -1855,7 +1855,7 @@ void ai_scripting_vehicle_enterable_actors(
 			global_scenario_get(),
 			ai_name,
 			sizeof(ai_name));
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_vehicle_enterable_actors <some vehicle> %s",
 			hs_runtime_get_executing_thread_name(),
@@ -1891,7 +1891,7 @@ void ai_scripting_vehicle_enterable_disable(
 {
 	if (ai_debug.print_scripting)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_vehicle_enterable_disable <some vehicle>",
 			hs_runtime_get_executing_thread_name());
@@ -1927,7 +1927,7 @@ void ai_scripting_detach_unit(
 {
 	if (ai_debug.print_scripting)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_detach_unit 0x%04X",
 			hs_runtime_get_executing_thread_name(),
@@ -1970,7 +1970,7 @@ void ai_scripting_kill(
 			global_scenario_get(),
 			ai_name,
 			sizeof(ai_name));
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_kill %s",
 			hs_runtime_get_executing_thread_name(),
@@ -1993,7 +1993,7 @@ void ai_scripting_kill_silent(
 			global_scenario_get(),
 			ai_name,
 			sizeof(ai_name));
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_kill_silent %s",
 			hs_runtime_get_executing_thread_name(),
@@ -2236,7 +2236,7 @@ static short ai_scripting_migrate_find_target_squad(
 				}
 			}
 
-			error(
+			error_where(
 				_error_silent,
 				"  %s -> %s (same-variant %s)",
 				debug_description,
@@ -2263,7 +2263,7 @@ static short ai_scripting_migrate_find_target_squad(
 					"<none>" :
 					tag_get_name(actor_definition_index);
 			}
-			error(
+			error_where(
 				_error_silent,
 				"  %s -> %s (same-actor %s)",
 				debug_description,
@@ -2281,7 +2281,7 @@ static short ai_scripting_migrate_find_target_squad(
 				found_squad_index,
 				struct squad_definition);
 
-			error(
+			error_where(
 				_error_silent,
 				"  %s -> %s (same-type %s)",
 				debug_description,
@@ -2574,7 +2574,7 @@ void ai_scripting_migrate(
 			global_scenario_get(),
 			target_name,
 			sizeof(target_name));
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_migrate %s %s",
 			hs_runtime_get_executing_thread_name(),
@@ -2647,7 +2647,7 @@ void ai_scripting_migrate_by_unit(
 			global_scenario_get(),
 			target_name,
 			sizeof(target_name));
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_migrate_by_unit <some guys> %s",
 			hs_runtime_get_executing_thread_name(),
@@ -2721,7 +2721,7 @@ void ai_scripting_migrate_and_speak(
 			global_scenario_get(),
 			target_name,
 			sizeof(target_name));
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_migrate_and_speak %s %s %s",
 			hs_runtime_get_executing_thread_name(),
@@ -2738,7 +2738,7 @@ void ai_scripting_migrate_and_speak(
 	{
 		if (_stricmp(speech_type, "retreat") != 0)
 		{
-			error(
+			error_where(
 				_error_silent,
 				"ai_migrate_and_speak: unknown speech type '%s' (must be 'advance' or 'retreat')",
 				speech_type);
@@ -2761,7 +2761,7 @@ void ai_scripting_allegiance_remove(
 {
 	if (ai_debug.print_scripting)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_allegiance_remove %d %d",
 			hs_runtime_get_executing_thread_name(),
@@ -2809,7 +2809,7 @@ boolean ai_scripting_conversation(
 				struct ai_conversation)->name;
 		}
 
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_conversation %s",
 			hs_runtime_get_executing_thread_name(),
@@ -2837,7 +2837,7 @@ void ai_scripting_conversation_stop(
 				struct ai_conversation)->name;
 		}
 
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_conversation_stop %s",
 			hs_runtime_get_executing_thread_name(),
@@ -2867,7 +2867,7 @@ void ai_scripting_conversation_advance(
 				struct ai_conversation)->name;
 		}
 
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_conversation_advance %s",
 			hs_runtime_get_executing_thread_name(),
@@ -2884,7 +2884,7 @@ void ai_scripting_stop_looking(
 {
 	if (ai_debug.print_scripting)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_stop_looking <some unit>",
 			hs_runtime_get_executing_thread_name());
@@ -2913,7 +2913,7 @@ void ai_scripting_go_to_vehicle(
 			global_scenario_get(),
 			ai_name,
 			sizeof(ai_name));
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_go_to_vehicle %s 0x%04X %s",
 			hs_runtime_get_executing_thread_name(),
@@ -2940,7 +2940,7 @@ void ai_scripting_go_to_vehicle_override(
 			global_scenario_get(),
 			ai_name,
 			sizeof(ai_name));
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_go_to_vehicle_override %s 0x%04X %s",
 			hs_runtime_get_executing_thread_name(),
@@ -2959,7 +2959,7 @@ void ai_scripting_erase_all(
 {
 	if (ai_debug.print_scripting)
 	{
-		error(_error_silent, "%s: ai_erase_all", hs_runtime_get_executing_thread_name());
+		error_where(_error_silent, "%s: ai_erase_all", hs_runtime_get_executing_thread_name());
 	}
 
 	ai_erase(NONE, NONE, NONE, FALSE);
@@ -2996,7 +2996,7 @@ short ai_scripting_status(
 		char ai_name[512];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(_error_silent, "%s: ai_status %s", hs_runtime_get_executing_thread_name(), ai_name);
+		error_where(_error_silent, "%s: ai_status %s", hs_runtime_get_executing_thread_name(), ai_name);
 	}
 
 	ai_index_actor_iterator_new(ai_reference, &iterator);
@@ -3018,7 +3018,7 @@ void ai_scripting_spawn_actor(
 		char ai_name[256];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(_error_silent, "%s: ai_spawn_actor %s", hs_runtime_get_executing_thread_name(), ai_name);
+		error_where(_error_silent, "%s: ai_spawn_actor %s", hs_runtime_get_executing_thread_name(), ai_name);
 	}
 
 	if (ai_globals->ai_initialized_for_map && ai_reference != NONE)
@@ -3069,7 +3069,7 @@ void ai_scripting_vehicle_encounter(
 		char ai_name[512];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_vehicle_encounter <some unit> %s",
 			hs_runtime_get_executing_thread_name(),
@@ -3183,7 +3183,7 @@ void ai_scripting_attach_unit(
 		char ai_name[256];
 
 		ai_index_to_string(ai_reference, scenario, ai_name, sizeof(ai_name));
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_attach_unit 0x%04X %s",
 			hs_runtime_get_executing_thread_name(),
@@ -3275,7 +3275,7 @@ void ai_scripting_attach_unit(
 					}
 				}
 
-				error(
+				error_where(
 					_error_silent,
 					"ai_attach: no actor variant specified for %s/%s, cannot create actor to attach to biped",
 					encounter_definition->name,
@@ -3283,7 +3283,7 @@ void ai_scripting_attach_unit(
 			}
 			else
 			{
-				error(
+				error_where(
 					_error_silent,
 					"ai_attach: could not find a squad in encounter %s to attach actor",
 					encounter_definition->name);
@@ -3300,7 +3300,7 @@ void ai_scripting_allegiance(
 {
 	if (ai_debug.print_scripting)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_allegiance %d %d",
 			hs_runtime_get_executing_thread_name(),
@@ -3361,7 +3361,7 @@ void ai_scripting_renew(
 		char ai_name[256];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(_error_silent, "%s: ai_renew %s", hs_runtime_get_executing_thread_name(), ai_name);
+		error_where(_error_silent, "%s: ai_renew %s", hs_runtime_get_executing_thread_name(), ai_name);
 	}
 
 	ai_index_actor_iterator_new(ai_reference, &iterator);
@@ -3410,7 +3410,7 @@ void ai_scripting_braindead_by_unit(
 
 	if (ai_debug.print_scripting)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_braindead_by_unit <some guys> %s",
 			hs_runtime_get_executing_thread_name(),
@@ -3469,7 +3469,7 @@ void ai_scripting_force_active_by_unit(
 {
 	if (ai_debug.print_scripting)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_force_active_by_unit <some unit> %s",
 			hs_runtime_get_executing_thread_name(),
@@ -3516,7 +3516,7 @@ void ai_scripting_attach_free(
 {
 	if (ai_debug.print_scripting)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_attach_free 0x%04X %s",
 			hs_runtime_get_executing_thread_name(),
@@ -3539,7 +3539,7 @@ void ai_scripting_attach_free(
 				actor_definition_get(actor_definition_index)->flags,
 				_actor_definition_swarm_actor_bit))
 			{
-				error(
+				error_where(
 					_error_silent,
 					"%s: ai_attach_free %s cannot be used for swarm actors",
 					hs_runtime_get_executing_thread_name(),
@@ -3581,7 +3581,7 @@ void ai_scripting_try_to_fight(
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
 		ai_index_to_string(target_ai_reference, global_scenario_get(), target_ai_name, sizeof(target_ai_name));
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_try_to_fight %s %s",
 			hs_runtime_get_executing_thread_name(),
@@ -3610,7 +3610,7 @@ void ai_scripting_set_return_state(
 		char ai_name[512];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_set_return_state %s %d",
 			hs_runtime_get_executing_thread_name(),
@@ -3654,7 +3654,7 @@ void ai_scripting_magically_see_unit(
 		char ai_name[256];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_magically_see_unit %s 0x%04X",
 			hs_runtime_get_executing_thread_name(),
@@ -3697,7 +3697,7 @@ void ai_scripting_magically_see_encounter(
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
 		ai_index_to_string(target_ai_reference, global_scenario_get(), target_ai_name, sizeof(target_ai_name));
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_magically_see_encounter %s %s",
 			hs_runtime_get_executing_thread_name(),
@@ -3740,7 +3740,7 @@ void ai_scripting_link_activation(
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
 		ai_index_to_string(link_ai_reference, global_scenario_get(), link_ai_name, sizeof(link_ai_name));
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_link_activation %s %s",
 			hs_runtime_get_executing_thread_name(),
@@ -3752,7 +3752,7 @@ void ai_scripting_link_activation(
 	{
 		if (!encounter_link_activation(ai_reference & UNSIGNED_SHORT_MAX, link_ai_reference))
 		{
-			error(
+			error_where(
 				_error_silent,
 				"ai_link_activation: encounter link list full (%d)",
 				MAXIMUM_ACTIVATION_LINK_INDICES_PER_ENCOUNTER);
@@ -3770,7 +3770,7 @@ void ai_scripting_free(
 		char ai_name[512];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(_error_silent, "%s: ai_free %s", hs_runtime_get_executing_thread_name(), ai_name);
+		error_where(_error_silent, "%s: ai_free %s", hs_runtime_get_executing_thread_name(), ai_name);
 	}
 
 	if (ai_reference != NONE)
@@ -3808,7 +3808,7 @@ void ai_scripting_free_units(
 
 	if (ai_debug.print_scripting)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_free_units <some units>",
 			hs_runtime_get_executing_thread_name());
@@ -3848,7 +3848,7 @@ void ai_scripting_exit_vehicle(
 		char ai_name[256];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(_error_silent, "%s: ai_exit_vehicle %s", hs_runtime_get_executing_thread_name(), ai_name);
+		error_where(_error_silent, "%s: ai_exit_vehicle %s", hs_runtime_get_executing_thread_name(), ai_name);
 	}
 
 	ai_index_actor_iterator_new(ai_reference, &iterator);
@@ -3871,7 +3871,7 @@ void ai_scripting_magically_see_players(
 		char ai_name[256];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(_error_silent, "%s: ai_magically_see_players %s", hs_runtime_get_executing_thread_name(), ai_name);
+		error_where(_error_silent, "%s: ai_magically_see_players %s", hs_runtime_get_executing_thread_name(), ai_name);
 	}
 
 	if (ai_reference != NONE)
@@ -3900,7 +3900,7 @@ void ai_scripting_set_current_state(
 		char ai_name[512];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_set_current_state %s %d",
 			hs_runtime_get_executing_thread_name(),
@@ -3931,7 +3931,7 @@ void ai_scripting_command_list(
 		char ai_name[256];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_command_list %s %d",
 			hs_runtime_get_executing_thread_name(),
@@ -3962,7 +3962,7 @@ void ai_scripting_command_list_by_unit(
 {
 	if (ai_debug.print_scripting)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_command_list_by_unit <unit> %d",
 			hs_runtime_get_executing_thread_name(),
@@ -4002,7 +4002,7 @@ void ai_scripting_try_to_fight_nothing(
 		char ai_name[256];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(_error_silent, "%s: ai_try_to_fight_nothing %s", hs_runtime_get_executing_thread_name(), ai_name);
+		error_where(_error_silent, "%s: ai_try_to_fight_nothing %s", hs_runtime_get_executing_thread_name(), ai_name);
 	}
 
 	ai_index_actor_iterator_new(ai_reference, &iterator);
@@ -4027,7 +4027,7 @@ void ai_scripting_try_to_fight_player(
 		char ai_name[256];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(_error_silent, "%s: ai_try_to_fight_player %s", hs_runtime_get_executing_thread_name(), ai_name);
+		error_where(_error_silent, "%s: ai_try_to_fight_player %s", hs_runtime_get_executing_thread_name(), ai_name);
 	}
 
 	ai_index_actor_iterator_new(ai_reference, &iterator);
@@ -4050,7 +4050,7 @@ void ai_scripting_ignore(
 
 	if (ai_debug.print_scripting)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_disregard <some guys> %s",
 			hs_runtime_get_executing_thread_name(),
@@ -4079,7 +4079,7 @@ void ai_scripting_prefer_target(
 
 	if (ai_debug.print_scripting)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_prefer_target <some guys> %s",
 			hs_runtime_get_executing_thread_name(),
@@ -4163,7 +4163,7 @@ void ai_scripting_teleport_starting_location_if_unsupported(
 		char ai_name[256];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_teleport_starting_location_if_unsupported %s",
 			hs_runtime_get_executing_thread_name(),
@@ -4183,7 +4183,7 @@ void ai_scripting_teleport_starting_location(
 		char ai_name[256];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_teleport_starting_location %s",
 			hs_runtime_get_executing_thread_name(),
@@ -4205,7 +4205,7 @@ void ai_scripting_command_list_advance(
 		char ai_name[256];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(_error_silent, "%s: ai_command_list_advance %s", hs_runtime_get_executing_thread_name(), ai_name);
+		error_where(_error_silent, "%s: ai_command_list_advance %s", hs_runtime_get_executing_thread_name(), ai_name);
 	}
 
 	ai_index_actor_iterator_new(ai_reference, &iterator);
@@ -4223,7 +4223,7 @@ void ai_scripting_erase(
 		char ai_name[256];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(_error_silent, "%s: ai_erase %s", hs_runtime_get_executing_thread_name(), ai_name);
+		error_where(_error_silent, "%s: ai_erase %s", hs_runtime_get_executing_thread_name(), ai_name);
 	}
 
 	if (ai_reference != NONE)
@@ -4247,7 +4247,7 @@ void ai_scripting_place(
 		char ai_name[256];
 
 		ai_index_to_string(ai_reference, global_scenario_get(), ai_name, sizeof(ai_name));
-		error(_error_silent, "%s: ai_place %s", hs_runtime_get_executing_thread_name(), ai_name);
+		error_where(_error_silent, "%s: ai_place %s", hs_runtime_get_executing_thread_name(), ai_name);
 	}
 
 	if (ai_reference != NONE)
@@ -4269,7 +4269,7 @@ void ai_scripting_look_at_object(
 {
 	if (ai_debug.print_scripting)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_look_at_object <some unit> <some object>",
 			hs_runtime_get_executing_thread_name());
@@ -4325,7 +4325,7 @@ void ai_scripting_command_list_advance_by_unit(
 {
 	if (ai_debug.print_scripting)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"%s: ai_command_list_advance_by_unit <some unit>",
 			hs_runtime_get_executing_thread_name());

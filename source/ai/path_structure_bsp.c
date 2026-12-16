@@ -796,7 +796,7 @@ static boolean path_collision_edge_vertices_valid(
 
 	if (!warned_about_collision_edge_vertices)
 	{
-		error(_error_silent, "collision edge #%ld's vertices are not the bsp's", edge_index);
+		error_where(_error_silent, "collision edge #%ld's vertices are not the bsp's", edge_index);
 		warned_about_collision_edge_vertices = TRUE;
 	}
 

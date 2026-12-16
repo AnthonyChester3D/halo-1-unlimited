@@ -256,7 +256,7 @@ static void render_contrail(
 					}
 					else if (change_color_index != NONE && !reported_bad_change_color)
 					{
-						error(_error_silent, "### ERROR a contrail attachment has a bad change color index; it is left out");
+						error_where(_error_silent, "### ERROR a contrail attachment has a bad change color index; it is left out");
 						reported_bad_change_color = TRUE;
 					}
 				}
@@ -374,7 +374,7 @@ static void render_contrail(
 
 				case _contrail_render_type_ground:
 				default:
-					error(
+					error_where(
 						_error_silent,
 						"contrail %s uses an unsupported render type.",
 						tag_get_name(contrail->definition_index));

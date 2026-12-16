@@ -125,7 +125,7 @@ static void clean_up_for_image_launch(
 
 	if (cache_files_precache_in_progress())
 	{
-		error(_error_silent, "stopping map file precaching...");
+		error_where(_error_silent, "stopping map file precaching...");
 		cache_files_precache_map_end();
 	}
 

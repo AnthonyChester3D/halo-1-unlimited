@@ -240,11 +240,11 @@ void xbox_set_machine_name(
 		{
 			wide_machine_name[31] = 0;
 			if (!XSetNicknameW(wide_machine_name, TRUE))
-				error(2, "XSetNickname() failed");
+				error_where(2, "XSetNickname() failed");
 		}
 		else
 		{
-			error(2, "'%s' is not a valid machine name (max. name length= %d characters)", wide_machine_name, 31);
+			error_where(2, "'%s' is not a valid machine name (max. name length= %d characters)", wide_machine_name, 31);
 		}
 	}
 
@@ -319,7 +319,7 @@ void network_game_generate_local_machine_name(
 		if (XSetNicknameW(machine_name, TRUE))
 			error(2, "system nickname set to '%s'", wide_to_ascii(machine_name, ascii_machine_name, 32));
 		else
-			error(2, "XSetNickname() failed to set system nickname");
+			error_where(2, "XSetNickname() failed to set system nickname");
 	}
 	else
 	{
@@ -755,7 +755,7 @@ boolean network_game_update_player(
 	}
 
 	if (!result)
-		network_event("tried to update a player with indvalid data");
+		network_event_where("tried to update a player with indvalid data");
 
 	return result;
 }
@@ -785,7 +785,7 @@ boolean network_game_remove_player(
 				below none */
 				if (game->player_count <= 0)
 				{
-					error(2, "tried to remove a player from a game of %d players", game->player_count);
+					error_where(2, "tried to remove a player from a game of %d players", game->player_count);
 					break;
 				}
 				network_game_invalidate_player(&game->players[player_index]);
@@ -797,7 +797,7 @@ boolean network_game_remove_player(
 	}
 	else
 	{
-		network_event("tried to remove a player with indvalid data");
+		network_event_where("tried to remove a player with indvalid data");
 	}
 
 	return result;
@@ -828,7 +828,7 @@ boolean network_game_remove_machine(
 						game->players[player_index].machine_index == machine->machine_index)
 					{
 						if (!network_game_remove_player(game, &game->players[player_index]))
-							network_event("failed to remove a machine's player");
+							network_event_where("failed to remove a machine's player");
 					}
 				}
 

@@ -5828,7 +5828,7 @@ static void actor_perception_refresh(
 					else if (last_refresh_overflow_warning_time == NONE ||
 						game_time_get() > last_refresh_overflow_warning_time + 150)
 					{
-						error(
+						error_where(
 							_error_silent,
 							"actor_perception_refresh overflowed max %s (%d), discarding",
 							prop->enemy ? "enemies" : "friends",
@@ -6485,7 +6485,7 @@ void actor_perception_update(
 				char buffer[256];
 
 				ai_debug_describe_actor(actor_index, actor->meta.unit_index, NONE, buffer, sizeof(buffer));
-				error(_error_silent, "%s: start to become aware", buffer);
+				error_where(_error_silent, "%s: start to become aware", buffer);
 			}
 
 		case _prop_state_becoming_acknowledged:
@@ -6504,7 +6504,7 @@ void actor_perception_update(
 							char buffer[256];
 
 							ai_debug_describe_actor(actor_index, actor->meta.unit_index, NONE, buffer, sizeof(buffer));
-							error(_error_silent, "%s: stop becoming aware", buffer);
+							error_where(_error_silent, "%s: stop becoming aware", buffer);
 						}
 					}
 				}
@@ -6580,7 +6580,7 @@ void actor_perception_update(
 							char buffer[256];
 
 							ai_debug_describe_actor(actor_index, actor->meta.unit_index, NONE, buffer, sizeof(buffer));
-							error(
+							error_where(
 								_error_silent,
 								"%s: knowledge %s percep %s -> awareness %s",
 								buffer,
@@ -6591,7 +6591,7 @@ void actor_perception_update(
 							if (awareness_delta > 0.0f &&
 								awareness_delta < 1.0f)
 							{
-								error(
+								error_where(
 									_error_silent,
 									"  awareness delta: %.2f (current awareness %.2f -> time %.2fsec)",
 									awareness_delta,
@@ -6613,7 +6613,7 @@ void actor_perception_update(
 								char buffer[256];
 
 								ai_debug_describe_actor(actor_index, actor->meta.unit_index, NONE, buffer, sizeof(buffer));
-								error(_error_silent, "%s: become aware!", buffer);
+								error_where(_error_silent, "%s: become aware!", buffer);
 							}
 						}
 					}

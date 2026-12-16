@@ -578,7 +578,7 @@ void build_sprite(
 	}
 	else
 	{
-		error(_error_silent, "build_sprite sprite count exceeded.");
+		error_where(_error_silent, "build_sprite sprite count exceeded.");
 	}
 	return;
 }
@@ -796,7 +796,7 @@ static short build_sprite_get_group(
 
 		if (group_index >= data->group_count && data->group_count >= MAXIMUM_BUILD_SPRITE_GROUPS && !logged)
 		{
-			error(_error_silent, "%s: a particle's sprites on more than %d bitmaps; those past them are not drawn",
+			error_where(_error_silent, "%s: a particle's sprites on more than %d bitmaps; those past them are not drawn",
 				tag_get_name(data->bitmap_group_index), MAXIMUM_BUILD_SPRITE_GROUPS);
 			logged = TRUE;
 		}

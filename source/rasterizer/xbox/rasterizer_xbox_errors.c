@@ -206,7 +206,7 @@ void (rasterizer_error)(
 		break;
 	}
 
-	error(2, "%s in %s (code=%d, error=%s)", error_name, formatted_message, error_result, error_description);
+	error_where(2, "%s in %s (code=%d, error=%s)", error_name, formatted_message, error_result, error_description);
 
 	return;
 }

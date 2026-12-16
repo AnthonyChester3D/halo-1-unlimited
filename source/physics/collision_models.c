@@ -412,7 +412,7 @@ static boolean collision_node_region_valid(
 	{
 		if (!warned_about_collision_model_regions)
 		{
-			error(_error_silent, "a collision node's region #%d is not one of an object's %d",
+			error_where(_error_silent, "a collision node's region #%d is not one of an object's %d",
 				collision_node->region_index,
 				MAXIMUM_REGIONS_PER_OBJECT);
 			warned_about_collision_model_regions = TRUE;

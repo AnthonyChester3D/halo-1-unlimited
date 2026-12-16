@@ -980,7 +980,7 @@ void update_client_handle_server_update(
 		out of sync with nobody) */
 		if (!main_menu_is_active())
 		{
-			error(_error_silent, "failed to get an update (#%d); sp scenario= '%s'", update_number, main_get_map_name());
+			error_where(_error_silent, "failed to get an update (#%d); sp scenario= '%s'", update_number, main_get_map_name());
 		}
 	}
 

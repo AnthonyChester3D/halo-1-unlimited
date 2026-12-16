@@ -227,7 +227,7 @@ void player_profiles_dispose(
 {
 	if (player_profile_globals.thread)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"waiting for asynchronous player profile writes to finish...");
 		while (!thread_has_exited(player_profile_globals.thread))
@@ -267,7 +267,7 @@ void player_profile_delete(
 	if (player_profile_index != NONE &&
 		!delete_enumerated_saved_game_file(player_profile_index))
 	{
-		error(
+		error_where(
 			_error_silent,
 			"player_profile_delete() failed (profile index= #0x%lX)",
 			player_profile_index);
@@ -301,19 +301,19 @@ boolean player_profile_get_from_path(
 			}
 			else
 			{
-				error(_error_silent, "checksum failed on player profile file");
+				error_where(_error_silent, "checksum failed on player profile file");
 			}
 		}
 		else
 		{
-			error(_error_silent, "failed to read player profile");
+			error_where(_error_silent, "failed to read player profile");
 		}
 
 		file_close(&file);
 	}
 	else
 	{
-		error(_error_silent, "failed to open player profile file");
+		error_where(_error_silent, "failed to open player profile file");
 	}
 
 	return succeeded;
@@ -457,21 +457,21 @@ long player_profile_new(
 
 			if (!succeeded)
 			{
-				error(_error_silent, "failed to initialize newly created player profile");
+				error_where(_error_silent, "failed to initialize newly created player profile");
 				delete_enumerated_saved_game_file(player_profile_index);
 				player_profile_index = NONE;
 			}
 		}
 		else
 		{
-			error(_error_silent, "failed to open newly created player profile");
+			error_where(_error_silent, "failed to open newly created player profile");
 			delete_enumerated_saved_game_file(player_profile_index);
 			player_profile_index = NONE;
 		}
 	}
 	else
 	{
-		error(_error_silent, "failed to create new player profile");
+		error_where(_error_silent, "failed to create new player profile");
 	}
 
 	return player_profile_index;
@@ -635,7 +635,7 @@ void player_profile_save_level_won(
 	}
 	else
 	{
-		error(
+		error_where(
 			_error_silent,
 			"level completed not saved: no player profile");
 	}
@@ -723,7 +723,7 @@ static boolean player_profile_read(
 					}
 					else
 					{
-						error(
+						error_where(
 							_error_silent,
 							"checksum failed on player profile file, sanitizing memory resident version...");
 
@@ -751,28 +751,28 @@ static boolean player_profile_read(
 				}
 				else
 				{
-					error(_error_silent, "failed to read player profile from file");
+					error_where(_error_silent, "failed to read player profile from file");
 				}
 
 				saved_game_file_close(&file, player_profile_index);
 			}
 			else
 			{
-				error(_error_silent, "failed to open player profile file");
+				error_where(_error_silent, "failed to open player profile file");
 			}
 
 			saved_game_files_release_mutex();
 		}
 		else
 		{
-			error(
+			error_where(
 				_error_silent,
 				"failed to get saved game files mutex; perhaps another operation is in progress?");
 		}
 	}
 	else
 	{
-		error(
+		error_where(
 			_error_silent,
 			"checksum failed on player profile file, sanitizing memory resident version...");
 
@@ -826,19 +826,19 @@ static unsigned long __stdcall player_profile_write_thread_proc(
 			if (!file_set_position(&file, 0) ||
 				!file_write(&file, sizeof(block), &block))
 			{
-				error(_error_silent, "failed to write player profile to file");
+				error_where(_error_silent, "failed to write player profile to file");
 				failed = TRUE;
 			}
 
 			if (saved_game_file_close(&file, player_profile_index) &&
 				!synchronize_metadata_display_name_with_profile_name(player_profile_index, profile->player_name))
 			{
-				error(_error_silent, "metadata name may not match game display name");
+				error_where(_error_silent, "metadata name may not match game display name");
 			}
 		}
 		else
 		{
-			error(_error_silent, "failed to open player profile file");
+			error_where(_error_silent, "failed to open player profile file");
 		}
 
 		if (failed)
@@ -850,7 +850,7 @@ static unsigned long __stdcall player_profile_write_thread_proc(
 	}
 	else
 	{
-		error(
+		error_where(
 			_error_silent,
 			"failed to get saved game files mutex; perhaps another operation is in progress?");
 	}
@@ -889,7 +889,7 @@ static void player_profile_create_default_profiles_on_disk(
 
 				if (!file_close(&file))
 				{
-					error(
+					error_where(
 						_error_silent,
 						"failed to close default player profile file '%s'",
 						full_path);
@@ -899,7 +899,7 @@ static void player_profile_create_default_profiles_on_disk(
 
 		if (!succeeded)
 		{
-			error(
+			error_where(
 				_error_silent,
 				"failed to create/update default player profile file '%s' on disk",
 				full_path);

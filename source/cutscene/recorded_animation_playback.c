@@ -524,7 +524,7 @@ static boolean recorded_animation_stream_damaged(
 
 	if (!reported)
 	{
-		error(_error_silent, "a recorded animation's event stream is damaged (it stops playing)");
+		error_where(_error_silent, "a recorded animation's event stream is damaged (it stops playing)");
 		reported = TRUE;
 	}
 

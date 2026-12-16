@@ -253,7 +253,7 @@ void playlist_profiles_dispose(
 {
 	if (playlist_profile_globals.thread)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"waiting for asynchronous playlist profile writes to finish...");
 		while (!thread_has_exited(playlist_profile_globals.thread))
@@ -277,7 +277,7 @@ void playlist_profile_delete(
 	if (playlist_profile_index != NONE &&
 		!delete_enumerated_saved_game_file(playlist_profile_index))
 	{
-		error(
+		error_where(
 			_error_silent,
 			"playlist_profile_delete() failed (profile index= #0x%lX)",
 			playlist_profile_index);
@@ -353,7 +353,7 @@ long playlist_profile_new(
 			if (!file_set_position(&file, 0) ||
 				!file_write(&file, sizeof(block), block))
 			{
-				error(
+				error_where(
 					_error_silent,
 					"failed to initialize newly created playlist profile");
 				delete_enumerated_saved_game_file(playlist_profile_index);
@@ -364,7 +364,7 @@ long playlist_profile_new(
 		}
 		else
 		{
-			error(
+			error_where(
 				_error_silent,
 				"failed to open newly created playlist profile");
 			delete_enumerated_saved_game_file(playlist_profile_index);
@@ -412,14 +412,14 @@ boolean playlist_profile_get_from_path(
 			}
 			else
 			{
-				error(
+				error_where(
 					_error_silent,
 					"checksum failed on playlist profile file");
 			}
 		}
 		else
 		{
-			error(
+			error_where(
 				_error_silent,
 				"failed to read playlist profile");
 		}
@@ -428,7 +428,7 @@ boolean playlist_profile_get_from_path(
 	}
 	else
 	{
-		error(
+		error_where(
 			_error_silent,
 			"failed to open playlist profile file");
 	}
@@ -652,7 +652,7 @@ static void playlist_profile_create_default_profiles_on_disk(
 			}
 			else
 			{
-				error(
+				error_where(
 					_error_silent,
 					"failed to create default playlist profile file '%s' on disk",
 					path);
@@ -663,7 +663,7 @@ static void playlist_profile_create_default_profiles_on_disk(
 	}
 	else
 	{
-		error(
+		error_where(
 			_error_silent,
 			"no default variant names tag: no default variants");
 	}
@@ -725,7 +725,7 @@ static boolean playlist_profile_read(
 					else
 					{
 						default_variant = *build_game_variant_slayer(&temporary);
-						error(
+						error_where(
 							_error_silent,
 							"checksum failed on playlist profile file, sanitizing memory resident version...");
 						default_variant.flags = 0;
@@ -744,7 +744,7 @@ static boolean playlist_profile_read(
 				}
 				else
 				{
-					error(
+					error_where(
 						_error_silent,
 						"failed to read playlist profile from file");
 				}
@@ -753,7 +753,7 @@ static boolean playlist_profile_read(
 			}
 			else
 			{
-				error(
+				error_where(
 					_error_silent,
 					"failed to open playlist profile file");
 			}
@@ -762,7 +762,7 @@ static boolean playlist_profile_read(
 		}
 		else
 		{
-			error(
+			error_where(
 				_error_silent,
 				"failed to get saved game files mutex; perhaps another operation is in progress?");
 		}
@@ -770,7 +770,7 @@ static boolean playlist_profile_read(
 	else
 	{
 		default_variant = *build_game_variant_slayer(&temporary);
-		error(
+		error_where(
 			_error_silent,
 			"checksum failed on playlist profile file, sanitizing memory resident version...");
 		default_variant.flags = 0;
@@ -829,7 +829,7 @@ static unsigned long __stdcall playlist_profile_write_thread_proc(
 			if (!file_set_position(&file, 0) ||
 				!file_write(&file, sizeof(block), block))
 			{
-				error(
+				error_where(
 					_error_silent,
 					"failed to write playlist profile to file");
 				failed = TRUE;
@@ -840,7 +840,7 @@ static unsigned long __stdcall playlist_profile_write_thread_proc(
 					playlist_profile_index,
 					(wchar_t *)variant))
 			{
-				error(
+				error_where(
 					_error_silent,
 					"metadata name may not match game display name");
 			}
@@ -848,7 +848,7 @@ static unsigned long __stdcall playlist_profile_write_thread_proc(
 		}
 		else
 		{
-			error(
+			error_where(
 				_error_silent,
 				"failed to open playlist profile file");
 		}
@@ -862,7 +862,7 @@ static unsigned long __stdcall playlist_profile_write_thread_proc(
 	}
 	else
 	{
-		error(
+		error_where(
 			_error_silent,
 			"failed to get saved game files mutex; perhaps another operation is in progress?");
 	}

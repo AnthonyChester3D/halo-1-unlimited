@@ -1274,7 +1274,7 @@ void ai_create_mounted_weapons_for_unit(
 		}
 		else
 		{
-			error(
+			error_where(
 				_error_silent,
 				"WARNING: cannot create mounted weapons for %s, exceeded MAXIMUM_NUMBER_OF_MOUNTED_WEAPON_UNITS",
 				tag_name_strip_path(tag_get_name(unit_get(unit_index)->definition_index)));
@@ -1673,7 +1673,7 @@ void ai_disconnect_from_structure_bsp(
 						{
 							if (ai_debug.print_bsp_transition)
 							{
-								error(
+								error_where(
 									_error_silent,
 									"%s: all swarm inside PVS, transition unchanged",
 									actor_description);
@@ -1687,7 +1687,7 @@ void ai_disconnect_from_structure_bsp(
 							{
 								if (ai_debug.print_bsp_transition)
 								{
-									error(
+									error_where(
 										_error_silent,
 										"%s: no units inside PVS, do not transition",
 										actor_description);
@@ -1731,7 +1731,7 @@ void ai_disconnect_from_structure_bsp(
 
 								if (ai_debug.print_bsp_transition)
 								{
-									error(
+									error_where(
 										_error_silent,
 										"%s: %d of %d units outside PVS, reattached %d%s",
 										actor_description,
@@ -1751,7 +1751,7 @@ void ai_disconnect_from_structure_bsp(
 				{
 					if (ai_debug.print_bsp_transition)
 					{
-						error(
+						error_where(
 							_error_silent,
 							"%s: disconnect and transition to new bsp",
 							actor_description);

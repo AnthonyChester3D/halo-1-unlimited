@@ -193,7 +193,7 @@ void rasterizer_text_flush(
 			text_batch_vertices[vertex_index].x, text_batch_vertices[vertex_index].y);
 	}
 	if (IDirect3DDevice8_End(global_d3d_device) < 0)
-		error(2, "### ERROR rasterizer_text_flush failed");
+		error_where(2, "### ERROR rasterizer_text_flush failed");
 
 	return;
 }
@@ -544,7 +544,7 @@ void rasterizer_text_draw_character(
 		}
 
 		if (!success)
-			error(2, "### ERROR rasterizer_text_draw_character failed");
+			error_where(2, "### ERROR rasterizer_text_draw_character failed");
 	}
 
 	return;

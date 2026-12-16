@@ -339,7 +339,7 @@ static short physics_mass_point_count(
 	{
 		if (!warned_about_physics_mass_points)
 		{
-			error(_error_silent, "a physics has %ld mass points (maximum %d)",
+			error_where(_error_silent, "a physics has %ld mass points (maximum %d)",
 				count,
 				MAXIMUM_MASS_POINTS_PER_PHYSICS);
 			warned_about_physics_mass_points = TRUE;
@@ -361,7 +361,7 @@ static short physics_powered_mass_point_count(
 	{
 		if (!warned_about_physics_mass_points)
 		{
-			error(_error_silent, "a physics has %ld powered mass points (maximum %d)",
+			error_where(_error_silent, "a physics has %ld powered mass points (maximum %d)",
 				count,
 				MAXIMUM_POWERED_MASS_POINTS_PER_PHYSICS);
 			warned_about_physics_mass_points = TRUE;
@@ -386,7 +386,7 @@ static short physics_powered_mass_point_index(
 	{
 		if (!warned_about_physics_mass_points)
 		{
-			error(_error_silent, "a mass point's powered mass point #%d is not one of its physics' %ld",
+			error_where(_error_silent, "a mass point's powered mass point #%d is not one of its physics' %ld",
 				powered_mass_point_index,
 				physics->powered_mass_points.count);
 			warned_about_physics_mass_points = TRUE;
@@ -1544,7 +1544,7 @@ void physics_update_new(
 	{
 		if (!warned_about_physics_inertial_matrix)
 		{
-			error(_error_silent, "a physics has %ld inertial matrices (2 expected)",
+			error_where(_error_silent, "a physics has %ld inertial matrices (2 expected)",
 				instance->physics->inertial_matrix.count);
 			warned_about_physics_inertial_matrix = TRUE;
 		}

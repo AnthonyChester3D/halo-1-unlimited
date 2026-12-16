@@ -169,7 +169,7 @@ long antenna_new(
 				if (!vertex_count_reported)
 				{
 					vertex_count_reported = TRUE;
-					error(
+					error_where(
 						_error_silent,
 						"### ERROR an antenna has %ld vertices; it isn't drawn",
 						definition->vertices.count);

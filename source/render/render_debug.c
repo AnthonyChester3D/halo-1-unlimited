@@ -1945,7 +1945,7 @@ static char *render_debug_add_cache_string(
 		}
 		else if (!render_debug_globals.string_overflow_reported)
 		{
-			error(_error_silent, "render debug cache string overflow");
+			error_where(_error_silent, "render debug cache string overflow");
 			render_debug_globals.string_overflow_reported = TRUE;
 		}
 	}
@@ -2161,7 +2161,7 @@ static void render_debug_add_cache_entry(
 	}
 	else if (!render_debug_globals.entry_overflow_reported)
 	{
-		error(_error_silent, "render debug cache overflow.");
+		error_where(_error_silent, "render debug cache overflow.");
 		render_debug_globals.entry_overflow_reported = TRUE;
 	}
 

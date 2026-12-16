@@ -289,7 +289,7 @@ long _rasterizer_widget_get_occlusion_test_result(
 			574,
 			(occlusion_test_result&0x80000000)==0);
 		if (!success)
-			error(
+			error_where(
 				_error_silent,
 				"### ERROR rasterizer_widget_get_occlusion_test_result failed");
 	}
@@ -1054,7 +1054,7 @@ long _rasterizer_widget_submit_occlusion_test(
 	}
 
 	if (!success)
-		error(
+		error_where(
 			_error_silent,
 			"### ERROR rasterizer_widget_submit_occlusion_test failed");
 

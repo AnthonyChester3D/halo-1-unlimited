@@ -762,7 +762,7 @@ void input_abstraction_update(
 					state->yaw = -right_stick.x;
 					break;
 				default:
-					error(_error_silent, "unknown joystick preset");
+					error_where(_error_silent, "unknown joystick preset");
 					break;
 			}
 #if !defined(HALO_XBOX_TARGET) /* oxbox: the gamepad alone */

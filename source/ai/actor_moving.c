@@ -694,7 +694,7 @@ void actor_move_get_avoidance_direction(
 	if (angle == REAL_MAX)
 	{
 		angle = 0.f;
-		error(
+		error_where(
 			_error_silent,
 			"warning: actor_move_get_avoidance_vector couldn't find out-of-bounds direction %.4f",
 			direction);
@@ -2186,7 +2186,7 @@ void actor_destination_update(
 					TRUE,
 					actor_description,
 					sizeof(actor_description));
-				error(
+				error_where(
 					_error_silent,
 					"%s: fell off end of unfinished path %d/%d",
 					actor_description,
@@ -2207,7 +2207,7 @@ void actor_destination_update(
 			&actor->control.moving_towards_vector);
 		if (magnitude3d(&actor->control.moving_towards_vector) >= 1000000.f)
 		{
-			error(
+			error_where(
 				_error_silent,
 				"pathfinding is attempting to walk to tau ceti");
 			actor->control.path.path.valid = FALSE;

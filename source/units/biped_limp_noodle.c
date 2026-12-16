@@ -1342,7 +1342,7 @@ static boolean biped_limp_noodle_nodes_valid(
 	if (!valid && !reported)
 	{
 		reported = TRUE;
-		error(_error_silent, "### ERROR %s has %ld animation nodes or a bad node link; its body doesn't relax",
+		error_where(_error_silent, "### ERROR %s has %ld animation nodes or a bad node link; its body doesn't relax",
 			tag_get_name(object->definition_index), node_count);
 	}
 

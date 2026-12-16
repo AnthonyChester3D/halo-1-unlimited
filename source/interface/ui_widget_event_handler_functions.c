@@ -1814,10 +1814,10 @@ static boolean new_campaign_decision(
 						result = TRUE;
 					}
 					else
-						error(2, "failed to retrieve newly created player profile");
+						error_where(2, "failed to retrieve newly created player profile");
 				}
 				else
-					error(2, "failed to create new player profile");
+					error_where(2, "failed to create new player profile");
 				if (result)
 				{
 					main_set_map_name(event_handler_functions.map_name);
@@ -1833,7 +1833,7 @@ static boolean new_campaign_decision(
 			}
 			else
 			{
-				error(2, "can't create a new profile with an empty name");
+				error_where(2, "can't create a new profile with an empty name");
 				ui_play_audio_feedback_sound(4);
 			}
 		}
@@ -1878,15 +1878,15 @@ static boolean create_and_begin_editing_new_gametype_profile(
 			}
 			else
 			{
-				error(2, "failed to retrieve editable game variant profile!");
+				error_where(2, "failed to retrieve editable game variant profile!");
 				player_ui_end_editing_profile();
 			}
 		}
 		else
-			error(2, "failed to create a new multiplayer game type profile");
+			error_where(2, "failed to create a new multiplayer game type profile");
 	}
 	else
-		error(2, "unable to create a new untitled profile");
+		error_where(2, "unable to create a new untitled profile");
 
 	if (result == TRUE)
 	{
@@ -1968,7 +1968,7 @@ static boolean network_game_join_game_from_server_list(
 									topmost_parent->definition_tag_index,
 									focused_child_parent_widget_tag,
 									widget_instance_get_child_index_from_parent(widget)))
-									error(2, "event handler failed to spawn widget");
+									error_where(2, "event handler failed to spawn widget");
 								else
 								{
 									game_connection_set(1);
@@ -1983,10 +1983,10 @@ static boolean network_game_join_game_from_server_list(
 							}
 						}
 						else
-							error(2, "attempted to join a network game with a bogus address");
+							error_where(2, "attempted to join a network game with a bogus address");
 					}
 					else
-						error(2, "attempted to join a network game running on a different platform than the local system");
+						error_where(2, "attempted to join a network game running on a different platform than the local system");
 				}
 				else
 				{
@@ -1995,7 +1995,7 @@ static boolean network_game_join_game_from_server_list(
 				}
 			}
 			else
-				error(2, "unable to join server: there are no servers in the server list (maybe the server list was disposed?)");
+				error_where(2, "unable to join server: there are no servers in the server list (maybe the server list was disposed?)");
 		}
 		else
 			error(2, "unable to join server: no valid server list");
@@ -2403,7 +2403,7 @@ static boolean network_game_server_list_initialize(
 		game_connection_set(1);
 	else
 	{
-		error(2, "failed to create network client to initiate game search");
+		error_where(2, "failed to create network client to initiate game search");
 		result = FALSE;
 	}
 	return result;
@@ -2442,7 +2442,7 @@ static boolean delete_playlist_profile_final(
 		result = TRUE;
 	}
 	else
-		error(2, "#0x%08lX is not a playlist profile index", profile_index);
+		error_where(2, "#0x%08lX is not a playlist profile index", profile_index);
 	return result;
 }
 
@@ -2469,11 +2469,11 @@ static boolean playlist_profile_change_name(
 	if (profile)
 	{
 		if (!virtual_keyboard_launch(profile, 24, 9))
-			error(2, "failed to invoke virtual keyboard on profile name");
+			error_where(2, "failed to invoke virtual keyboard on profile name");
 	}
 	else
 	{
-		error(2, "failed to retrieve editable game variant");
+		error_where(2, "failed to retrieve editable game variant");
 		result = FALSE;
 	}
 	return result;
@@ -2491,13 +2491,13 @@ static boolean player_profile_change_name(
 	{
 		if (!virtual_keyboard_launch(profile->player_name, sizeof(profile->player_name), 8))
 		{
-			error(2, "failed to invoke virtual keyboard on player profile name");
+			error_where(2, "failed to invoke virtual keyboard on player profile name");
 			result = FALSE;
 		}
 	}
 	else
 	{
-		error(2, "failed to retrieve editable player profile");
+		error_where(2, "failed to retrieve editable player profile");
 		result = FALSE;
 	}
 	return result;
@@ -2559,11 +2559,11 @@ static boolean delete_player_profile_final(
 			result = TRUE;
 		}
 		else
-			error(2, "#0x%08lX is not a player profile index", profile_index);
+			error_where(2, "#0x%08lX is not a player profile index", profile_index);
 	}
 	else
 	{
-		error(2, "sorry, you are not allowed to delete default player profiles");
+		error_where(2, "sorry, you are not allowed to delete default player profiles");
 		result = FALSE;
 	}
 	return result;
@@ -2644,7 +2644,7 @@ static boolean netgame_unjoin_player(
 					if (player)
 					{
 						if (!network_game_client_request_remove_player(client, player))
-							error(2, "failed to request player removal");
+							error_where(2, "failed to request player removal");
 						player_ui_clear_multiplayer_autojoin_for_local_player((short)player->controller_index);
 					}
 
@@ -2769,7 +2769,7 @@ static boolean split_screen_game_initialize(
 		dispose_global_network_game_server();
 		dispose_global_network_game_client();
 		player_ui_clear_multiplayer_variant();
-		error(2, "failed to initiate split screen game networking");
+		error_where(2, "failed to initiate split screen game networking");
 	}
 	return result;
 }
@@ -2808,7 +2808,7 @@ static boolean player_profile_save_changes(
 	{
 		result = player_ui_save_profile();
 		if (!result)
-			error(2, "failed to save changes to player profile");
+			error_where(2, "failed to save changes to player profile");
 	}
 	else
 		error(2, "no changes to player profile detected; not saving to disk");
@@ -2908,7 +2908,7 @@ static boolean player_profile_color_picker_select_color(
 		profile->primary_color_index = color_select_screen->data3C.selected_index;
 		return TRUE;
 	}
-	error(2, "failed to set player profile color because no profile is currently being edited");
+	error_where(2, "failed to set player profile color because no profile is currently being edited");
 	return FALSE;
 }
 
@@ -2945,7 +2945,7 @@ static boolean playlist_profile_set_game_engine(
 			game_engine = 5;
 			break;
 		default:
-			error(2, "unknown game engine option selected");
+			error_where(2, "unknown game engine option selected");
 			game_engine = *(long *)(profile + 0x18);
 			break;
 		}
@@ -2955,7 +2955,7 @@ static boolean playlist_profile_set_game_engine(
 	}
 	else
 	{
-		error(2, "failed to retrieve editable game variant");
+		error_where(2, "failed to retrieve editable game variant");
 		result = FALSE;
 	}
 	return result;
@@ -2990,7 +2990,7 @@ static boolean multiplayer_game_swap_teams(
 					if (!network_game_client_update_local_player_data(
 						global_network_game_client_get(), &player))
 					{
-						error(2, "failed to update player's team for multiplayer game");
+						error_where(2, "failed to update player's team for multiplayer game");
 					}
 					return TRUE;
 				}
@@ -3021,7 +3021,7 @@ static boolean network_game_start_faster(
 				(short)game->players[player_index].controller_index == event->controller_index)
 			{
 				if (!network_game_client_request_start_time_change(client, TRUE))
-					error(2, "network_game_client_request_start_time_change() failed");
+					error_where(2, "network_game_client_request_start_time_change() failed");
 				return TRUE;
 			}
 		}
@@ -3050,7 +3050,7 @@ static boolean network_game_start_slower(
 				(short)game->players[player_index].controller_index == event->controller_index)
 			{
 				if (!network_game_client_request_start_time_change(client, FALSE))
-					error(2, "network_game_client_request_start_time_change() failed");
+					error_where(2, "network_game_client_request_start_time_change() failed");
 				return TRUE;
 			}
 		}
@@ -3087,15 +3087,15 @@ static boolean create_and_begin_editing_new_player_profile(
 			}
 			else
 			{
-				error(2, "failed to retrieve editable player profile!");
+				error_where(2, "failed to retrieve editable player profile!");
 				player_ui_end_editing_profile();
 			}
 		}
 		else
-			error(2, "failed to create a new player profile");
+			error_where(2, "failed to create a new player profile");
 	}
 	else
-		error(2, "unable to create a new untitled profile");
+		error_where(2, "unable to create a new untitled profile");
 	if (!result)
 	{
 		display_error_deferred(37, NONE, TRUE, FALSE);
@@ -3327,7 +3327,7 @@ static boolean player_profile_color_picker_menu_initialize(
 		widget->data3C.selected_index = (short)result;
 	}
 	else
-		error(2, "failed to find editing player profile");
+		error_where(2, "failed to find editing player profile");
 	return TRUE;
 }
 
@@ -3396,7 +3396,7 @@ static boolean playlist_profile_initialize_game_engine(
 		widget->focused_child = widget_instance_get_nth_child(widget, widget->data3C.selected_index);
 		return TRUE;
 	}
-	error(2, "failed to retrieve editable game variant");
+	error_where(2, "failed to retrieve editable game variant");
 	return FALSE;
 }
 
@@ -3416,7 +3416,7 @@ static boolean playlist_profile_save_changes(
 		{
 			if (!player_ui_prompt_user_to_rename_edit_profile())
 			{
-				error(2, "failed to prompt user to rename profile");
+				error_where(2, "failed to prompt user to rename profile");
 			}
 		}
 		else
@@ -3424,7 +3424,7 @@ static boolean playlist_profile_save_changes(
 			result = player_ui_save_profile();
 			if (!result)
 			{
-				error(2, "failed to save changes to multiplayer playlist profile");
+				error_where(2, "failed to save changes to multiplayer playlist profile");
 			}
 		}
 	}
@@ -3545,7 +3545,7 @@ static boolean ui_widget_function_denied(
 	if (denied && !logged)
 	{
 		logged = TRUE;
-		error(_error_silent, "a map's widget may not run event handler function %d; it is skipped",
+		error_where(_error_silent, "a map's widget may not run event handler function %d; it is skipped",
 			function_index);
 	}
 
@@ -3584,7 +3584,7 @@ boolean ui_widget_event_handler_function_invoke(
 			console_warning("event handler '%s' failed", event_handler_function_list.names[(short)function_index]);
 		return result;
 	}
-	error(2, "invalid event_handler_function");
+	error_where(2, "invalid event_handler_function");
 	return FALSE;
 }
 
@@ -3645,7 +3645,7 @@ static boolean new_campaign_chosen(
 	new_campaign_profile_name[11] = L'\0';
 	event_handler_functions.unknown74 = event->controller_index;
 	if (!virtual_keyboard_launch(new_campaign_profile_name, 24, 8))
-		error(2, "failed to invoke the virtual keyboard for a new campaign profile name");
+		error_where(2, "failed to invoke the virtual keyboard for a new campaign profile name");
 	return TRUE;
 }
 
@@ -3678,7 +3678,7 @@ static boolean network_game_start_new_server(
 		dispose_global_network_game_client();
 		network_game_accept_remote_connections(FALSE);
 		player_ui_clear_multiplayer_variant();
-		error(2, "failed to initiate a multiplayer game server");
+		error_where(2, "failed to initiate a multiplayer game server");
 	}
 	return result;
 }
@@ -3705,7 +3705,7 @@ static boolean playlist_profile_initialize_name(
 	}
 	else
 	{
-		error(2, "failed to retrieve editable game variant");
+		error_where(2, "failed to retrieve editable game variant");
 		result = FALSE;
 	}
 	return result;
@@ -3738,7 +3738,7 @@ static boolean playlist_profile_change_item_options(
 			*(long *)(profile + 0x20) &= ~4;
 			break;
 		default:
-			error(2, "unknown option selected in 'infinite grenades' option spinner list");
+			error_where(2, "unknown option selected in 'infinite grenades' option spinner list");
 			break;
 		}
 
@@ -3756,7 +3756,7 @@ static boolean playlist_profile_change_item_options(
 		case 3: *(long *)(profile + 0x48) = 3; break;
 		case 4: *(long *)(profile + 0x48) = 4; break;
 		default:
-			error(2, "unknown option selected in 'vehicle set' option spinner list");
+			error_where(2, "unknown option selected in 'vehicle set' option spinner list");
 			break;
 		}
 
@@ -3780,7 +3780,7 @@ static boolean playlist_profile_change_item_options(
 		case 9: *(long *)(profile + 0x44) = 9; break;
 		case 10: *(long *)(profile + 0x44) = 10; break;
 		default:
-			error(2, "unknown option selected in 'weapon set' option spinner list");
+			error_where(2, "unknown option selected in 'weapon set' option spinner list");
 			break;
 		}
 
@@ -3799,12 +3799,12 @@ static boolean playlist_profile_change_item_options(
 			*(long *)(profile + 0x20) |= 0x20;
 			return TRUE;
 		default:
-			error(2, "unknown option selected in 'starting equipment' option spinner list");
+			error_where(2, "unknown option selected in 'starting equipment' option spinner list");
 			return TRUE;
 		}
 	}
 
-	error(2, "failed to retrieve editable game variant");
+	error_where(2, "failed to retrieve editable game variant");
 	return FALSE;
 }
 
@@ -3832,7 +3832,7 @@ static boolean playlist_profile_change_indicator_options(
 		case 1: *(long *)(profile + 0x24) = 1; break;
 		case 2: *(long *)(profile + 0x24) = 2; break;
 		default:
-			error(2, "unknown option selected in 'radar display' option spinner list");
+			error_where(2, "unknown option selected in 'radar display' option spinner list");
 			break;
 		}
 
@@ -3851,7 +3851,7 @@ static boolean playlist_profile_change_indicator_options(
 			*(long *)(profile + 0x20) &= ~1;
 			break;
 		default:
-			error(2, "unknown option selected in 'other players on radar' option spinner list");
+			error_where(2, "unknown option selected in 'other players on radar' option spinner list");
 			break;
 		}
 
@@ -3870,12 +3870,12 @@ static boolean playlist_profile_change_indicator_options(
 			*(long *)(profile + 0x20) &= ~2;
 			return TRUE;
 		default:
-			error(2, "unknown option selected in 'friends on screen' option spinner list");
+			error_where(2, "unknown option selected in 'friends on screen' option spinner list");
 			return TRUE;
 		}
 	}
 
-	error(2, "failed to retrieve editable game variant");
+	error_where(2, "failed to retrieve editable game variant");
 	return FALSE;
 }
 
@@ -3901,7 +3901,7 @@ static boolean playlist_profile_change_ctf_rules(
 		{
 		case 0: profile[0x4C] = TRUE; break;
 		case 1: profile[0x4C] = FALSE; break;
-		default: error(2, "unknown option selected in 'assault' option spinner list"); break;
+		default: error_where(2, "unknown option selected in 'assault' option spinner list"); break;
 		}
 
 		list_item = list_item->next;
@@ -3918,7 +3918,7 @@ static boolean playlist_profile_change_ctf_rules(
 		case 3: *(long *)(profile + 0x50) = 0x1518; break;
 		case 4: *(long *)(profile + 0x50) = 0x2328; break;
 		case 5: *(long *)(profile + 0x50) = 0x4650; break;
-		default: error(2, "unknown option selected in 'single flag' option spinner list"); break;
+		default: error_where(2, "unknown option selected in 'single flag' option spinner list"); break;
 		}
 
 		list_item = list_item->next;
@@ -3931,7 +3931,7 @@ static boolean playlist_profile_change_ctf_rules(
 		{
 		case 0: profile[0x4E] = TRUE; break;
 		case 1: profile[0x4E] = FALSE; break;
-		default: error(2, "unknown option selected in 'flag must reset' option spinner list"); break;
+		default: error_where(2, "unknown option selected in 'flag must reset' option spinner list"); break;
 		}
 
 		list_item = list_item->next;
@@ -3944,7 +3944,7 @@ static boolean playlist_profile_change_ctf_rules(
 		{
 		case 0: profile[0x4F] = TRUE; break;
 		case 1: profile[0x4F] = FALSE; break;
-		default: error(2, "unknown option selected in 'flag at home to score' option spinner list"); break;
+		default: error_where(2, "unknown option selected in 'flag at home to score' option spinner list"); break;
 		}
 
 		list_item = list_item->next;
@@ -3960,13 +3960,13 @@ static boolean playlist_profile_change_ctf_rules(
 		case 2: *(long *)(profile + 0x40) = 5; break;
 		case 3: *(long *)(profile + 0x40) = 10; break;
 		case 4: *(long *)(profile + 0x40) = 15; break;
-		default: error(2, "unknown option selected in 'captures to win' option spinner list"); break;
+		default: error_where(2, "unknown option selected in 'captures to win' option spinner list"); break;
 		}
 		ui_widgets_pop_stack(widget->local_player_index);
 		return TRUE;
 	}
 
-	error(2, "failed to retrieve editable game variant");
+	error_where(2, "failed to retrieve editable game variant");
 	return TRUE;
 }
 
@@ -3993,7 +3993,7 @@ static boolean playlist_profile_change_racing_rules(
 		case 0: *(long *)(profile + 0x50) = 0; break;
 		case 1: *(long *)(profile + 0x50) = 1; break;
 		case 2: *(long *)(profile + 0x50) = 2; break;
-		default: error(2, "unknown option selected in 'team scoring' option spinner list"); break;
+		default: error_where(2, "unknown option selected in 'team scoring' option spinner list"); break;
 		}
 		list_item = list_item->next;
 		match_vassert("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 2420, list_item, "expected 'race type' list item");
@@ -4006,7 +4006,7 @@ static boolean playlist_profile_change_racing_rules(
 		case 0: *(long *)(profile + 0x4C) = 0; break;
 		case 1: *(long *)(profile + 0x4C) = 1; break;
 		case 2: *(long *)(profile + 0x4C) = 2; break;
-		default: error(2, "unknown option selected in 'race type' option spinner list"); break;
+		default: error_where(2, "unknown option selected in 'race type' option spinner list"); break;
 		}
 		list_item = list_item->next;
 		match_vassert("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 2432, list_item, "expected 'laps to win' item");
@@ -4022,7 +4022,7 @@ static boolean playlist_profile_change_racing_rules(
 		case 3: *(long *)(profile + 0x40) = 10; break;
 		case 4: *(long *)(profile + 0x40) = 15; break;
 		case 5: *(long *)(profile + 0x40) = 25; break;
-		default: error(2, "unknown option selected in 'laps to win' option spinner list"); break;
+		default: error_where(2, "unknown option selected in 'laps to win' option spinner list"); break;
 		}
 		list_item = list_item->next;
 		match_vassert("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 2447, list_item, "expected 'teams' item");
@@ -4034,12 +4034,12 @@ static boolean playlist_profile_change_racing_rules(
 		{
 		case 0: profile[0x1C] = TRUE; break;
 		case 1: profile[0x1C] = FALSE; break;
-		default: error(2, "unknown option selected in 'teams' option spinner list"); break;
+		default: error_where(2, "unknown option selected in 'teams' option spinner list"); break;
 		}
 		ui_widgets_pop_stack(widget->local_player_index);
 		return TRUE;
 	}
-	error(2, "failed to retrieve editable game variant");
+	error_where(2, "failed to retrieve editable game variant");
 	return FALSE;
 }
 
@@ -4065,7 +4065,7 @@ static boolean playlist_profile_change_koth_rules(
 		{
 		case 0: profile[0x4C] = TRUE; break;
 		case 1: profile[0x4C] = FALSE; break;
-		default: error(2, "unknown option selected in 'moving hill' option spinner list"); break;
+		default: error_where(2, "unknown option selected in 'moving hill' option spinner list"); break;
 		}
 		list_item = list_item->next;
 		match_vassert("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 2137, list_item, "expected 'score to win' list item");
@@ -4080,7 +4080,7 @@ static boolean playlist_profile_change_koth_rules(
 		case 2: *(long *)(profile + 0x40) = 5; break;
 		case 3: *(long *)(profile + 0x40) = 10; break;
 		case 4: *(long *)(profile + 0x40) = 15; break;
-		default: error(2, "unknown option selected in 'score to win' option spinner list"); break;
+		default: error_where(2, "unknown option selected in 'score to win' option spinner list"); break;
 		}
 		list_item = list_item->next;
 		match_vassert("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 2151, list_item, "expected 'teams' item");
@@ -4092,12 +4092,12 @@ static boolean playlist_profile_change_koth_rules(
 		{
 		case 0: profile[0x1C] = TRUE; break;
 		case 1: profile[0x1C] = FALSE; break;
-		default: error(2, "unknown option selected in 'teams' option spinner list"); break;
+		default: error_where(2, "unknown option selected in 'teams' option spinner list"); break;
 		}
 		ui_widgets_pop_stack(widget->local_player_index);
 		return TRUE;
 	}
-	error(2, "failed to retrieve editable game variant");
+	error_where(2, "failed to retrieve editable game variant");
 	return FALSE;
 }
 
@@ -4123,7 +4123,7 @@ static boolean playlist_profile_change_slayer_rules(
 		{
 		case 0: profile[0x4C] = FALSE; break;
 		case 1: profile[0x4C] = TRUE; break;
-		default: error(2, "unknown option selected in 'death bonus' option spinner list"); break;
+		default: error_where(2, "unknown option selected in 'death bonus' option spinner list"); break;
 		}
 		list_item = list_item->next;
 		match_vassert("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 2198, list_item, "expected 'kill in order' item");
@@ -4135,7 +4135,7 @@ static boolean playlist_profile_change_slayer_rules(
 		{
 		case 0: profile[0x4E] = TRUE; break;
 		case 1: profile[0x4E] = FALSE; break;
-		default: error(2, "unknown option selected in 'kill in order' option spinner list"); break;
+		default: error_where(2, "unknown option selected in 'kill in order' option spinner list"); break;
 		}
 		list_item = list_item->next;
 		match_vassert("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 2209, list_item, "expected 'kill penalty' item");
@@ -4147,7 +4147,7 @@ static boolean playlist_profile_change_slayer_rules(
 		{
 		case 0: profile[0x4D] = FALSE; break;
 		case 1: profile[0x4D] = TRUE; break;
-		default: error(2, "unknown option selected in 'kill penalty' option spinner list"); break;
+		default: error_where(2, "unknown option selected in 'kill penalty' option spinner list"); break;
 		}
 		list_item = list_item->next;
 		match_vassert("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 2220, list_item, "expected 'kills to win' item");
@@ -4169,7 +4169,7 @@ static boolean playlist_profile_change_slayer_rules(
 		case 8: *(long *)(profile + 0x40) = 200; break;
 		case 9: *(long *)(profile + 0x40) = 250; break;
 		case 10: *(long *)(profile + 0x40) = 500; break;
-		default: error(2, "unknown option selected in 'kills to win' option spinner list"); break;
+		default: error_where(2, "unknown option selected in 'kills to win' option spinner list"); break;
 		}
 		list_item = list_item->next;
 		match_vassert("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 2234, list_item, "expected 'teams' item");
@@ -4181,12 +4181,12 @@ static boolean playlist_profile_change_slayer_rules(
 		{
 		case 0: profile[0x1C] = TRUE; break;
 		case 1: profile[0x1C] = FALSE; break;
-		default: error(2, "unknown option selected in 'teams' option spinner list"); break;
+		default: error_where(2, "unknown option selected in 'teams' option spinner list"); break;
 		}
 		ui_widgets_pop_stack(widget->local_player_index);
 		return TRUE;
 	}
-	error(2, "failed to retrieve editable game variant");
+	error_where(2, "failed to retrieve editable game variant");
 	return FALSE;
 }
 
@@ -4232,7 +4232,7 @@ static boolean player_profile_set_for_game_1wide(
 		player_ui_set_active_player_profile(controller_index, available_profiles[spinner_list->data3C.selected_index], &profile);
 		return TRUE;
 	}
-	error(2, "failed to retrieve user selected player profile");
+	error_where(2, "failed to retrieve user selected player profile");
 	return FALSE;
 }
 
@@ -4306,7 +4306,7 @@ static boolean player_profile_initialize_controller_settings(
 	}
 	else
 	{
-		error(2, "failed to retrieve editable player profile");
+		error_where(2, "failed to retrieve editable player profile");
 		result = FALSE;
 	}
 	return result;
@@ -4381,7 +4381,7 @@ static boolean player_profile_change_advanced_controller_settings(
 		{
 		case 0: profile->controller_settings.invert_look = TRUE; break;
 		case 1: profile->controller_settings.invert_look = FALSE; break;
-		default: error(2, "unknown option selected for invert joystick"); break;
+		default: error_where(2, "unknown option selected for invert joystick"); break;
 		}
 
 		list_item = list_item->next;
@@ -4395,7 +4395,7 @@ static boolean player_profile_change_advanced_controller_settings(
 			if (selected_index >= 0 && selected_index <= 9)
 				profile->controller_settings.look_sensitivity = (byte)(option_spinner->data3C.selected_index + 1);
 			else
-				error(2, "unknown option selected for look sensitivity");
+				error_where(2, "unknown option selected for look sensitivity");
 		}
 
 		list_item = list_item->next;
@@ -4408,7 +4408,7 @@ static boolean player_profile_change_advanced_controller_settings(
 		{
 		case 0: profile->controller_settings.vibration_disabled = FALSE; break;
 		case 1: profile->controller_settings.vibration_disabled = TRUE; break;
-		default: error(2, "unknown option selected for controller vibration"); break;
+		default: error_where(2, "unknown option selected for controller vibration"); break;
 		}
 
 		list_item = list_item->next;
@@ -4421,7 +4421,7 @@ static boolean player_profile_change_advanced_controller_settings(
 		{
 		case 0: profile->controller_settings.flight_stick_aircraft_controls = TRUE; break;
 		case 1: profile->controller_settings.flight_stick_aircraft_controls = FALSE; break;
-		default: error(2, "unknown option selected for controller flight_stick_aircraft_controls"); break;
+		default: error_where(2, "unknown option selected for controller flight_stick_aircraft_controls"); break;
 		}
 
 		list_item = list_item->next;
@@ -4434,11 +4434,11 @@ static boolean player_profile_change_advanced_controller_settings(
 		{
 		case 0: profile->controller_settings.autocenter = TRUE; break;
 		case 1: profile->controller_settings.autocenter = FALSE; break;
-		default: error(2, "unknown option selected for controller autocenter"); break;
+		default: error_where(2, "unknown option selected for controller autocenter"); break;
 		}
 		return TRUE;
 	}
-	error(2, "failed to retrieve editable player profile");
+	error_where(2, "failed to retrieve editable player profile");
 	return FALSE;
 }
 
@@ -4504,7 +4504,7 @@ static boolean solo_level_set_next_map_name(
 		}
 		break;
 	default:
-		error(2, "invalid player count for single player game");
+		error_where(2, "invalid player count for single player game");
 		break;
 	}
 	if (result == TRUE)
@@ -4514,7 +4514,7 @@ static boolean solo_level_set_next_map_name(
 	}
 	else
 	{
-		error(2, "this level is unavailable to you!");
+		error_where(2, "this level is unavailable to you!");
 		ui_play_audio_feedback_sound(4);
 	}
 	return result;
@@ -4550,7 +4550,7 @@ static boolean netgame_join_player(
 			}
 		}
 		if (!network_game_client_add_player(client, event->controller_index))
-			network_event("failed to send join request");
+			network_event_where("failed to send join request");
 	}
 	return TRUE;
 }
@@ -4683,7 +4683,7 @@ static boolean player_profile_set_for_game_3wide(
 				&profile);
 			return TRUE;
 		}
-		error(2, "failed to retrieve user selected player profile");
+		error_where(2, "failed to retrieve user selected player profile");
 		return FALSE;
 	}
 	error(2, "this is not a selectable player profile");
@@ -4745,7 +4745,7 @@ static boolean playlist_profile_initialize_indicator_options(
 		}
 		return TRUE;
 	}
-	error(2, "failed to retrieve editable game variant");
+	error_where(2, "failed to retrieve editable game variant");
 	return FALSE;
 }
 
@@ -4834,7 +4834,7 @@ static boolean playlist_profile_initialize_item_options(
 		default: option_spinner->data3C.selected_index = 0; return TRUE;
 		}
 	}
-	error(2, "failed to retrieve editable game variant");
+	error_where(2, "failed to retrieve editable game variant");
 	return FALSE;
 }
 
@@ -4915,7 +4915,7 @@ static boolean player_profile_initialize_advanced_controller_settings(
 		}
 		return TRUE;
 	}
-	error(2, "failed to retrieve editable player profile");
+	error_where(2, "failed to retrieve editable player profile");
 	return FALSE;
 }
 
@@ -4944,7 +4944,7 @@ static boolean player_profile_change_controller_settings(
 		case _joystick_preset_south_paw: profile->controller_settings.joystick_preset = _joystick_preset_south_paw; break;
 		case _joystick_preset_legacy: profile->controller_settings.joystick_preset = _joystick_preset_legacy; break;
 		case _joystick_preset_legacy_south_paw: profile->controller_settings.joystick_preset = _joystick_preset_legacy_south_paw; break;
-		default: error(2, "unknown option selected for joystick config"); break;
+		default: error_where(2, "unknown option selected for joystick config"); break;
 		}
 
 		list_item = list_item->next;
@@ -4960,10 +4960,10 @@ static boolean player_profile_change_controller_settings(
 		case _button_preset_swap_a_and_left_trigger: profile->controller_settings.button_preset = _button_preset_swap_a_and_left_trigger; return TRUE;
 		case _button_preset_swap_b_and_left_trigger: profile->controller_settings.button_preset = _button_preset_swap_b_and_left_trigger; return TRUE;
 		case _button_preset_swap_b_and_right_thumb: profile->controller_settings.button_preset = _button_preset_swap_b_and_right_thumb; return TRUE;
-		default: error(2, "unknown button config option selected"); return TRUE;
+		default: error_where(2, "unknown button config option selected"); return TRUE;
 		}
 	}
-	error(2, "failed to retrieve editable player profile");
+	error_where(2, "failed to retrieve editable player profile");
 	return FALSE;
 }
 
@@ -5040,7 +5040,7 @@ static boolean playlist_profile_initialize_racing_rules(
 		}
 		return TRUE;
 	}
-	error(2, "failed to retrieve editable game variant");
+	error_where(2, "failed to retrieve editable game variant");
 	return FALSE;
 }
 
@@ -5133,7 +5133,7 @@ static boolean playlist_profile_initialize_slayer_rules(
 		}
 		return TRUE;
 	}
-	error(2, "failed to retrieve editable game variant");
+	error_where(2, "failed to retrieve editable game variant");
 	return FALSE;
 }
 
@@ -5223,7 +5223,7 @@ static boolean playlist_profile_initialize_ctf_rules(
 		default: option_spinner->data3C.selected_index = 0; return TRUE;
 		}
 	}
-	error(2, "failed to retrieve editable game variant");
+	error_where(2, "failed to retrieve editable game variant");
 	return FALSE;
 }
 
@@ -5283,7 +5283,7 @@ static boolean playlist_profile_initialize_koth_rules(
 		}
 		return TRUE;
 	}
-	error(2, "failed to retrieve editable game variant");
+	error_where(2, "failed to retrieve editable game variant");
 	return FALSE;
 }
 static boolean playlist_profile_initialize_oddball_rules(
@@ -5411,7 +5411,7 @@ static boolean playlist_profile_initialize_oddball_rules(
 		}
 		return TRUE;
 	}
-	error(2, "failed to retrieve editable game variant");
+	error_where(2, "failed to retrieve editable game variant");
 	return FALSE;
 }
 static boolean playlist_profile_initialize_player_options(
@@ -5545,7 +5545,7 @@ static boolean playlist_profile_initialize_player_options(
 		}
 		return TRUE;
 	}
-	error(2, "failed to retrieve editable game variant");
+	error_where(2, "failed to retrieve editable game variant");
 	return FALSE;
 }
 static boolean playlist_profile_change_oddball_rules(
@@ -5573,7 +5573,7 @@ static boolean playlist_profile_change_oddball_rules(
 		case 1: *(long *)(profile + 0x54) = 1; break;
 		case 2: *(long *)(profile + 0x54) = 2; break;
 		case 3: *(long *)(profile + 0x54) = 3; break;
-		default: error(2, "unknown option selected in 'trait with ball' option spinner list"); break;
+		default: error_where(2, "unknown option selected in 'trait with ball' option spinner list"); break;
 		}
 
 		list_item = list_item->next;
@@ -5588,7 +5588,7 @@ static boolean playlist_profile_change_oddball_rules(
 		case 1: *(long *)(profile + 0x58) = 1; break;
 		case 2: *(long *)(profile + 0x58) = 2; break;
 		case 3: *(long *)(profile + 0x58) = 3; break;
-		default: error(2, "unknown option selected in 'trait without ball' option spinner list"); break;
+		default: error_where(2, "unknown option selected in 'trait without ball' option spinner list"); break;
 		}
 
 		list_item = list_item->next;
@@ -5602,7 +5602,7 @@ static boolean playlist_profile_change_oddball_rules(
 		case 0: *(long *)(profile + 0x50) = 1; break;
 		case 1: *(long *)(profile + 0x50) = 0; break;
 		case 2: *(long *)(profile + 0x50) = 2; break;
-		default: error(2, "unknown option selected in 'speed with ball' option spinner list"); break;
+		default: error_where(2, "unknown option selected in 'speed with ball' option spinner list"); break;
 		}
 
 		list_item = list_item->next;
@@ -5616,7 +5616,7 @@ static boolean playlist_profile_change_oddball_rules(
 		case 0: *(long *)(profile + 0x5C) = 0; break;
 		case 1: *(long *)(profile + 0x5C) = 1; break;
 		case 2: *(long *)(profile + 0x5C) = 2; break;
-		default: error(2, "unknown option selected in 'ball type' option spinner list"); break;
+		default: error_where(2, "unknown option selected in 'ball type' option spinner list"); break;
 		}
 
 		list_item = list_item->next;
@@ -5629,7 +5629,7 @@ static boolean playlist_profile_change_oddball_rules(
 		{
 		case 0: profile[0x4C] = 1; break;
 		case 1: profile[0x4C] = 0; break;
-		default: error(2, "unknown option selected in 'random start' option spinner list"); break;
+		default: error_where(2, "unknown option selected in 'random start' option spinner list"); break;
 		}
 
 		list_item = list_item->next;
@@ -5642,7 +5642,7 @@ static boolean playlist_profile_change_oddball_rules(
 		if (selected_index >= 0 && selected_index <= 15)
 			*(long *)(profile + 0x60) = selected_index + 1;
 		else
-			error(2, "unknown option selected in 'ball spawn count' option spinner list");
+			error_where(2, "unknown option selected in 'ball spawn count' option spinner list");
 
 		list_item = list_item->next;
 		match_vassert("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 2358, list_item, "expected 'score to win' item");
@@ -5657,7 +5657,7 @@ static boolean playlist_profile_change_oddball_rules(
 		case 2: *(long *)(profile + 0x40) = 5; break;
 		case 3: *(long *)(profile + 0x40) = 10; break;
 		case 4: *(long *)(profile + 0x40) = 15; break;
-		default: error(2, "unknown option selected in 'score to win' option spinner list"); break;
+		default: error_where(2, "unknown option selected in 'score to win' option spinner list"); break;
 		}
 
 		list_item = list_item->next;
@@ -5670,13 +5670,13 @@ static boolean playlist_profile_change_oddball_rules(
 		{
 		case 0: profile[0x1C] = 1; break;
 		case 1: profile[0x1C] = 0; break;
-		default: error(2, "unknown option selected in 'teams' option spinner list"); break;
+		default: error_where(2, "unknown option selected in 'teams' option spinner list"); break;
 		}
 
 		ui_widgets_pop_stack(widget->local_player_index);
 		return TRUE;
 	}
-	error(2, "failed to retrieve editable game variant");
+	error_where(2, "failed to retrieve editable game variant");
 	return FALSE;
 }
 
@@ -5706,7 +5706,7 @@ static boolean playlist_profile_change_player_options(
 		case 1: *(long *)(profile + 0x38) = 1; break;
 		case 2: *(long *)(profile + 0x38) = 3; break;
 		case 3: *(long *)(profile + 0x38) = 5; break;
-		default: error(2, "unknown option selected in 'number of lives' option spinner list"); break;
+		default: error_where(2, "unknown option selected in 'number of lives' option spinner list"); break;
 		}
 
 		list_item = list_item->next;
@@ -5723,7 +5723,7 @@ static boolean playlist_profile_change_player_options(
 		case 3: *(float *)(profile + 0x3C) = 2.0f; break;
 		case 4: *(float *)(profile + 0x3C) = 3.0f; break;
 		case 5: *(float *)(profile + 0x3C) = 4.0f; break;
-		default: error(2, "unknown option selected in 'maximum health' option spinner list"); break;
+		default: error_where(2, "unknown option selected in 'maximum health' option spinner list"); break;
 		}
 
 		list_item = list_item->next;
@@ -5736,7 +5736,7 @@ static boolean playlist_profile_change_player_options(
 		{
 		case 0: *(unsigned long *)(profile + 0x20) &= ~8UL; break;
 		case 1: *(unsigned long *)(profile + 0x20) |= 8UL; break;
-		default: error(2, "unknown option selected in 'shields' option spinner list"); break;
+		default: error_where(2, "unknown option selected in 'shields' option spinner list"); break;
 		}
 
 		list_item = list_item->next;
@@ -5751,7 +5751,7 @@ static boolean playlist_profile_change_player_options(
 		case 1: *(long *)(profile + 0x30) = 150; break;
 		case 2: *(long *)(profile + 0x30) = 300; break;
 		case 3: *(long *)(profile + 0x30) = 450; break;
-		default: error(2, "unknown option selected in 'respawn time' option spinner list"); break;
+		default: error_where(2, "unknown option selected in 'respawn time' option spinner list"); break;
 		}
 
 		list_item = list_item->next;
@@ -5766,7 +5766,7 @@ static boolean playlist_profile_change_player_options(
 		case 1: *(long *)(profile + 0x2C) = 150; break;
 		case 2: *(long *)(profile + 0x2C) = 300; break;
 		case 3: *(long *)(profile + 0x2C) = 450; break;
-		default: error(2, "unknown option selected in 'respawn time growth' option spinner list"); break;
+		default: error_where(2, "unknown option selected in 'respawn time growth' option spinner list"); break;
 		}
 
 		list_item = list_item->next;
@@ -5779,7 +5779,7 @@ static boolean playlist_profile_change_player_options(
 		{
 		case 0: profile[0x28] = TRUE; break;
 		case 1: profile[0x28] = FALSE; break;
-		default: error(2, "unknown option selected in 'odd man out' option spinner list"); break;
+		default: error_where(2, "unknown option selected in 'odd man out' option spinner list"); break;
 		}
 
 		list_item = list_item->next;
@@ -5792,7 +5792,7 @@ static boolean playlist_profile_change_player_options(
 		{
 		case 0: *(unsigned long *)(profile + 0x20) |= 0x10UL; break;
 		case 1: *(unsigned long *)(profile + 0x20) &= ~0x10UL; break;
-		default: error(2, "unknown option selected in 'invisible players' option spinner list"); break;
+		default: error_where(2, "unknown option selected in 'invisible players' option spinner list"); break;
 		}
 
 		list_item = list_item->next;
@@ -5808,13 +5808,13 @@ static boolean playlist_profile_change_player_options(
 			case 1: *(long *)(profile + 0x34) = 150; break;
 			case 2: *(long *)(profile + 0x34) = 300; break;
 			case 3: *(long *)(profile + 0x34) = 450; break;
-			default: error(2, "unknown option selected in 'suicide penalty' option spinner list"); break;
+			default: error_where(2, "unknown option selected in 'suicide penalty' option spinner list"); break;
 			}
 		}
 	}
 	else
 	{
-		error(2, "failed to retrieve editable game variant");
+		error_where(2, "failed to retrieve editable game variant");
 		result = FALSE;
 	}
 	return result;
@@ -6027,7 +6027,7 @@ static boolean multiplayer_profile_set_for_game(
 			network_game_server_change_game_variant(server, &profile);
 		return TRUE;
 	}
-	error(2, "failed to retrieve user selected game variant");
+	error_where(2, "failed to retrieve user selected game variant");
 	return FALSE;
 }
 
@@ -6393,7 +6393,7 @@ boolean ui_widget_port_join(
 	transport_client_start(server + 0x18, server + 8, server, 0x141E, &address);
 	if (!address.address.long_words[0] || !address.port)
 	{
-		error(2, "attempted to join a network game with a bogus address");
+		error_where(2, "attempted to join a network game with a bogus address");
 		return FALSE;
 	}
 	join_descriptor.unknown02 = 0;
@@ -6408,7 +6408,7 @@ boolean ui_widget_port_join(
 	if (!ui_widget_load_by_name_or_tag(lobby_name, NONE, NULL, NONE, topmost_parent->definition_tag_index,
 		widget->parent ? widget->parent->definition_tag_index : NONE, widget_instance_get_child_index_from_parent(widget)))
 	{
-		error(2, "event handler failed to spawn widget");
+		error_where(2, "event handler failed to spawn widget");
 	}
 	game_connection_set(1);
 	*widget_deleted = TRUE;
@@ -6467,7 +6467,7 @@ boolean ui_widget_port_open(
 	if (!ui_widget_load_by_name_or_tag(name, NONE, NULL, NONE, topmost_parent->definition_tag_index,
 		widget->parent ? widget->parent->definition_tag_index : NONE, widget_instance_get_child_index_from_parent(widget)))
 	{
-		error(2, "event handler failed to spawn widget");
+		error_where(2, "event handler failed to spawn widget");
 		return FALSE;
 	}
 	*widget_deleted = TRUE;

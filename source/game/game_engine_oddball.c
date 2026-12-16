@@ -545,7 +545,7 @@ static real_point3d find_position_for_ball(
 
 		if (ball_flag_count == 0)
 		{
-			error(_error_silent, "### failed to find any suitable netgame flag to create the ball");
+			error_where(_error_silent, "### failed to find any suitable netgame flag to create the ball");
 			match_assert(
 				"c:\\halo\\SOURCE\\game\\game_engine_oddball.c",
 				0xAD,
@@ -600,7 +600,7 @@ static void create_the_ball(
 
 		if (ball_definition_index == NONE)
 		{
-			error(_error_silent, "### failed to find the flag object");
+			error_where(_error_silent, "### failed to find the flag object");
 		}
 		else
 		{

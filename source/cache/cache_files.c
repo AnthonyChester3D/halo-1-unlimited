@@ -501,7 +501,7 @@ static boolean cache_file_tag_header_verify(
 
 	if (problem)
 	{
-		error(_error_silent, "the cache file '%s' is damaged: its tag header's %s is wrong", scenario_name, problem);
+		error_where(_error_silent, "the cache file '%s' is damaged: its tag header's %s is wrong", scenario_name, problem);
 
 		return FALSE;
 	}
@@ -538,7 +538,7 @@ static boolean cache_file_structure_bsp_reference_verify(
 		reference->file_size > TAG_CACHE_SIZE ||
 		reference->file_offset > cache_file_globals.header.file_length - reference->file_size)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"a structure bsp is damaged: %08x bytes at %08x, in %08x bytes",
 			reference->file_size,
@@ -556,7 +556,7 @@ static boolean cache_file_structure_bsp_reference_verify(
 		read_size,
 		1))
 	{
-		error(
+		error_where(
 			_error_silent,
 			"a structure bsp is damaged: its %08x bytes at %08x would load to %08lx, outside the tag cache",
 			reference->file_size,
@@ -568,7 +568,7 @@ static boolean cache_file_structure_bsp_reference_verify(
 
 	if (!cache_file_structure_bsp_tag_valid(reference))
 	{
-		error(
+		error_where(
 			_error_silent,
 			"a structure bsp is damaged: %08x is not a structure bsp tag",
 			reference->structure_bsp.index);
@@ -886,7 +886,7 @@ boolean tag_block_resize(
 	struct tag_block *block,
 	long count)
 {
-	error(_error_silent, "tag_block_resize() is not supported with a cache file active");
+	error_where(_error_silent, "tag_block_resize() is not supported with a cache file active");
 
 	return FALSE;
 }
@@ -895,7 +895,7 @@ boolean tag_data_resize(
 	struct tag_data *data,
 	long size)
 {
-	error(_error_silent, "tag_data_resize() is not supported with a cache file active");
+	error_where(_error_silent, "tag_data_resize() is not supported with a cache file active");
 
 	return FALSE;
 }
@@ -903,7 +903,7 @@ boolean tag_data_resize(
 long tag_block_add_element(
 	struct tag_block *block)
 {
-	error(_error_silent, "tag_block_add_element() is not supported with a cache file active");
+	error_where(_error_silent, "tag_block_add_element() is not supported with a cache file active");
 
 	return NONE;
 }
@@ -912,7 +912,7 @@ void tag_block_delete_element(
 	struct tag_block *block,
 	long element_index)
 {
-	error(_error_silent, "tag_block_delete_element() is not supported with a cache file active");
+	error_where(_error_silent, "tag_block_delete_element() is not supported with a cache file active");
 
 	return;
 }
@@ -922,7 +922,7 @@ long tag_load(
 	char const *name,
 	unsigned long flags)
 {
-	error(_error_silent, "tag_load() is not supported with a cache file active");
+	error_where(_error_silent, "tag_load() is not supported with a cache file active");
 
 	return NONE;
 }
@@ -930,7 +930,7 @@ long tag_load(
 void tag_unload(
 	long tag_index)
 {
-	error(_error_silent, "tag_unload() is not supported with a cache file active");
+	error_where(_error_silent, "tag_unload() is not supported with a cache file active");
 
 	return;
 }
@@ -940,7 +940,7 @@ void tag_file_get_path(
 	char const *name,
 	char *path)
 {
-	error(_error_silent, "tag_file_get_path() is not supported with a cache file active");
+	error_where(_error_silent, "tag_file_get_path() is not supported with a cache file active");
 	path[0] = 0;
 
 	return;
@@ -951,7 +951,7 @@ void tag_reference_set(
 	unsigned long group_tag,
 	char const *name)
 {
-	error(_error_silent, "tag_reference_set() is not supported with a cache file active");
+	error_where(_error_silent, "tag_reference_set() is not supported with a cache file active");
 
 	return;
 }
@@ -1055,7 +1055,7 @@ boolean cache_file_header_verify(
 		header->tag_data_offset > header->file_length - (((unsigned long const *)((byte const *)header + 0x700))[0] == 'shrd' &&
 			((unsigned long const *)((byte const *)header + 0x700))[1] == 4 ? 0 : header->tag_data_size))
 	{
-		error(
+		error_where(
 			_error_silent,
 			"the cache file '%s' is damaged: %08x bytes of tag data at %08x, in %08x bytes",
 			scenario_name,
@@ -1704,7 +1704,7 @@ long scenario_tags_load(
 			is wrong is, and closed for the next to open */
 			if (read_complete != TRUE)
 			{
-				error(_error_silent, "the cache file '%s' could not be read", scenario_name);
+				error_where(_error_silent, "the cache file '%s' could not be read", scenario_name);
 				cache_file_close();
 
 				return NONE;
@@ -1721,7 +1721,7 @@ long scenario_tags_load(
 				if (!cache_file_tags_rebuild(&cache_file_globals.header, scenario_name, tag_cache_base_address,
 					cache_file_globals.header.tag_data_size))
 				{
-					error(_error_silent, "the cache file '%s''s tag data couldn't be rebuilt from the stock tag pool",
+					error_where(_error_silent, "the cache file '%s''s tag data couldn't be rebuilt from the stock tag pool",
 						scenario_name);
 					cache_file_close();
 
@@ -1857,7 +1857,7 @@ boolean scenario_structure_bsp_load(
 			return FALSE;
 		if (!cache_file_structure_bsp_tag_valid(reference))
 		{
-			error(_error_silent, "a structure bsp is damaged: %08x is not a structure bsp tag",
+			error_where(_error_silent, "a structure bsp is damaged: %08x is not a structure bsp tag",
 				reference->structure_bsp.index);
 			return FALSE;
 		}
@@ -1931,7 +1931,7 @@ boolean scenario_structure_bsp_load(
 				structure_bsp_header->index_buffer_count,
 				CACHE_FILE_BUFFER_SIZE))
 		{
-			error(
+			error_where(
 				_error_silent,
 				"a structure bsp is damaged: its %08x bytes at %08x %s",
 				reference->file_size,

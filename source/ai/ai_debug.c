@@ -4328,7 +4328,7 @@ static short ai_debug_lineofsight_findpoint(
 
 			if (!ai_debug.lineofsight_overflowed)
 			{
-				error(2, "ai_debug_lineofsight: overflowed point buffer (%d) with %d rays and counting",
+				error_where(2, "ai_debug_lineofsight: overflowed point buffer (%d) with %d rays and counting",
 				MAXIMUM_AI_DEBUG_LINEOFSIGHT_POINTS,
 					ai_debug.lineofsight_pair_count);
 				ai_debug.lineofsight_overflowed = TRUE;
@@ -4378,7 +4378,7 @@ static long ai_debug_lineofsight_storeray(
 
 				if (!ai_debug.lineofsight_overflowed)
 				{
-					error(2, "ai_debug_lineofsight: overflowed ray buffer (%d) with %d points and counting",
+					error_where(2, "ai_debug_lineofsight: overflowed ray buffer (%d) with %d points and counting",
 					MAXIMUM_AI_DEBUG_LINEOFSIGHT_PAIRS,
 						ai_debug.lineofsight_point_count);
 					ai_debug.lineofsight_overflowed = TRUE;

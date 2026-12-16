@@ -1338,7 +1338,7 @@ static void object_damage_body(
 		if (!region_index_reported)
 		{
 			region_index_reported = TRUE;
-			error(
+			error_where(
 				_error_silent,
 				"### ERROR %s was damaged in region #%d, which it doesn't have; the region is left alone",
 				tag_get_name(object->definition_index),
@@ -1621,7 +1621,7 @@ void object_cause_damage(
 			if (!parents_reported)
 			{
 				parents_reported = TRUE;
-				error(
+				error_where(
 					_error_silent,
 					"### ERROR %s is attached more than %d deep; its outer parents aren't damaged",
 					tag_get_name(object_get(object_index)->definition_index),
@@ -2261,7 +2261,7 @@ static void damage_material_type_error(
 	if (!material_type_reported)
 	{
 		material_type_reported = TRUE;
-		error(
+		error_where(
 			_error_silent,
 			"### ERROR a collision model has material type #%d; its damage isn't modified",
 			material_type);

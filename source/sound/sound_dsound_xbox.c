@@ -1624,7 +1624,7 @@ static void dsound_set_paused(
 
 			if (channel->packet_count!=0)
 			{
-				error(
+				error_where(
 					_error_silent,
 					"DirectSound: packets left after unpausing");
 
@@ -1665,7 +1665,7 @@ static void dsound_flush(
 
 		if (channel->packet_count!=0)
 		{
-			error(
+			error_where(
 				_error_silent,
 				"DirectSound: packets left after unpausing");
 
@@ -2980,7 +2980,7 @@ static void dsound_error(
 			break;
 	}
 
-	error(_error_silent, "DirectSound:  '%s' (%s#%d)", message, result_name, (int)result);
+	error_where(_error_silent, "DirectSound:  '%s' (%s#%d)", message, result_name, (int)result);
 
 	return;
 }

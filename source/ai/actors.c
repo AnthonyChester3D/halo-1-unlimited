@@ -727,7 +727,7 @@ void actor_verify_activation(
 
 	if (!actor->meta.active && !actor->meta.dormant)
 	{
-		error(_error_silent, "actor dormancy logic error");
+		error_where(_error_silent, "actor dormancy logic error");
 	}
 
 	if (actor->meta.swarm)
@@ -2035,7 +2035,7 @@ static void actor_decision_loop(
 	}
 
 	match_vwarn("c:\\halo\\SOURCE\\ai\\actors.c", 3436, FALSE, message);
-	error(_error_silent, "AI error condition detected, attempting to recover (please tell butcher)...");
+	error_where(_error_silent, "AI error condition detected, attempting to recover (please tell butcher)...");
 	actor_action_change(actor_index, _actor_action_none, NULL);
 
 	return;
@@ -2254,7 +2254,7 @@ long actor_new(
 
 				if (!reported)
 				{
-					error(_error_silent, "actor %s is of type %d (there are %d)",
+					error_where(_error_silent, "actor %s is of type %d (there are %d)",
 						tag_get_name(actor_definition_index),
 						actor_definition->type,
 						NUMBER_OF_ACTOR_TYPES);
@@ -2488,7 +2488,7 @@ void actor_customize_unit(
 		if (equipment_definition->equipment.powerup_type == _equipment_powerup_none ||
 			equipment_definition->equipment.powerup_type == _equipment_powerup_grenade)
 		{
-			error(
+			error_where(
 				_error_silent,
 				"actor equipment: no grenades or non-powerups");
 		}
@@ -2643,7 +2643,7 @@ long actor_create_for_unit(
 					{
 						char const *actor_description = actor_is_swarm ? "swarm" : "individual";
 
-						error(
+						error_where(
 							_error_silent,
 							"%s actor variant %s cannot have type %s (swarm flag does not match)",
 							actor_description,
@@ -2954,7 +2954,7 @@ short actors_spawn_from_unit(
 						0);
 					if (actor_index == NONE)
 					{
-						error(
+						error_where(
 							_error_silent,
 							"WARNING: cannot create actor to be spawned from unit");
 						object_delete(spawned_unit_index);
@@ -3163,7 +3163,7 @@ long actor_swarm_cache_new(
 		actor->meta.swarm_cache_index = swarm_index;
 		if (swarm_index == NONE)
 		{
-			error(_error_silent, "exceeded MAXIMUM_NUMBER_OF_ACTIVE_SWARMS (%d)", MAXIMUM_NUMBER_OF_ACTIVE_SWARMS);
+			error_where(_error_silent, "exceeded MAXIMUM_NUMBER_OF_ACTIVE_SWARMS (%d)", MAXIMUM_NUMBER_OF_ACTIVE_SWARMS);
 		}
 		else
 		{
@@ -3181,7 +3181,7 @@ long actor_swarm_cache_new(
 
 				if (component_index == NONE)
 				{
-					error(_error_silent, "unable to create any more swarm components (max %d)", MAXIMUM_SWARM_COMPONENTS);
+					error_where(_error_silent, "unable to create any more swarm components (max %d)", MAXIMUM_SWARM_COMPONENTS);
 					break;
 				}
 
@@ -3579,7 +3579,7 @@ boolean actor_set_active(
 				actor_swarm_cache_new(actor_index);
 				if (actor->meta.swarm_cache_index == NONE)
 				{
-					error(
+					error_where(
 						_error_silent,
 						"swarm tried to become active but couldn't, erasing %d units",
 						actor->meta.swarm_unit_count);
@@ -3639,7 +3639,7 @@ boolean actor_swarm_attach_unit(
 			succeeded = component_index != NONE;
 			if (!succeeded)
 			{
-				error(
+				error_where(
 					_error_silent,
 					"unable to create any more swarm components (max %d)",
 					MAXIMUM_SWARM_COMPONENTS);

@@ -292,7 +292,7 @@ boolean hs_trigger_volume_test_objects(
 	else if (!reported)
 	{
 		reported = TRUE;
-		error(_error_silent, "### ERROR a script tests trigger volume #%d", trigger_volume_index);
+		error_where(_error_silent, "### ERROR a script tests trigger volume #%d", trigger_volume_index);
 	}
 
 	return result;

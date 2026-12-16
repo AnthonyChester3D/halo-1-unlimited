@@ -29,7 +29,7 @@ boolean rasterizer_memory_pool_initialize(
 
 	if (!global_memory_pool)
 	{
-		error(_error_silent, "### ERROR rasterizer failed to allocate global memory pool");
+		error_where(_error_silent, "### ERROR rasterizer failed to allocate global memory pool");
 		success = FALSE;
 	}
 
@@ -63,7 +63,7 @@ void *rasterizer_memory_alloc(
 	else if (!pool_exceeded_logged)
 	{
 		pool_exceeded_logged = TRUE;
-		error(_error_silent, "### ERROR rasterizer memory pool exceeded (not logged again)");
+		error_where(_error_silent, "### ERROR rasterizer memory pool exceeded (not logged again)");
 	}
 
 	return pointer;

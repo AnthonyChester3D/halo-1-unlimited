@@ -265,7 +265,7 @@ void cheats_load(
 				&& cheat_strings[cheat_index][0])
 			{
 				cheat_strings[cheat_index][0] = 0;
-				error(2, "Cannot execute cheats attached to the back or start button");
+				error_where(2, "Cannot execute cheats attached to the back or start button");
 			}
 		}
 

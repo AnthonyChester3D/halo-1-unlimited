@@ -426,7 +426,7 @@ static void camera_track_splut(
 
 		if (!short_track_reported)
 		{
-			error(_error_silent,
+			error_where(_error_silent,
 				"following camera: a track of %ld control points (the curve wants 4): it uses those",
 				control_point_count);
 			short_track_reported = TRUE;

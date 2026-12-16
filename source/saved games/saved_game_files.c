@@ -517,7 +517,7 @@ static boolean saved_game_folder_copy_files(
 		to[MAXIMUM_FILENAME_LENGTH] = 0;
 		if (!CopyFileA(from, to, FALSE))
 		{
-			error(_error_silent, "couldn't copy %s to the renamed profile's folder", data.cFileName);
+			error_where(_error_silent, "couldn't copy %s to the renamed profile's folder", data.cFileName);
 			result = FALSE;
 		}
 	}
@@ -552,37 +552,37 @@ void saved_game_files_initialize(
 {
 	if (!find_and_create_directory_if_necessary("z:\\saved"))
 	{
-		error(_error_silent, "failed to find/create '%s' directory", "z:\\saved");
+		error_where(_error_silent, "failed to find/create '%s' directory", "z:\\saved");
 	}
 
 	if (!find_and_create_directory_if_necessary("z:\\saved\\player_profiles"))
 	{
-		error(_error_silent, "failed to find/create '%s' directory", "z:\\saved\\player_profiles");
+		error_where(_error_silent, "failed to find/create '%s' directory", "z:\\saved\\player_profiles");
 	}
 
 	if (!find_and_create_directory_if_necessary("z:\\saved\\player_profiles\\default_profile"))
 	{
-		error(_error_silent, "failed to find/create '%s' directory", "z:\\saved\\player_profiles\\default_profile");
+		error_where(_error_silent, "failed to find/create '%s' directory", "z:\\saved\\player_profiles\\default_profile");
 	}
 
 	if (!find_and_create_directory_if_necessary("z:\\saved\\playlists"))
 	{
-		error(_error_silent, "failed to find/create '%s' directory", "z:\\saved\\playlists");
+		error_where(_error_silent, "failed to find/create '%s' directory", "z:\\saved\\playlists");
 	}
 
 	if (!find_and_create_directory_if_necessary("z:\\saved\\playlists\\default_playlist"))
 	{
-		error(_error_silent, "failed to find/create '%s' directory", "z:\\saved\\playlists\\default_playlist");
+		error_where(_error_silent, "failed to find/create '%s' directory", "z:\\saved\\playlists\\default_playlist");
 	}
 
 	if (!find_and_create_directory_if_necessary("z:\\saved\\recordings"))
 	{
-		error(_error_silent, "failed to find/create '%s' directory", "z:\\saved\\recordings");
+		error_where(_error_silent, "failed to find/create '%s' directory", "z:\\saved\\recordings");
 	}
 
 	if (!find_and_create_directory_if_necessary("z:\\saved\\recordings\\last_recording"))
 	{
-		error(_error_silent, "failed to find/create '%s' directory", "z:\\saved\\recordings\\last_recording");
+		error_where(_error_silent, "failed to find/create '%s' directory", "z:\\saved\\recordings\\last_recording");
 	}
 
 	csmemset(&saved_game_files_globals, 0, sizeof(struct saved_game_files_globals));
@@ -733,7 +733,7 @@ short saved_game_perform_file_system_checks(
 
 			if (!XFindClose(find_handle))
 			{
-				error(_error_silent, "XFindClose() failed");
+				error_where(_error_silent, "XFindClose() failed");
 			}
 
 			if (number_of_saved_games >= MAXIMUM_ENUMERATED_SAVED_GAME_FILES_ANY_TYPE_PER_MEMORY_UNIT)
@@ -784,7 +784,7 @@ void saved_game_file_remember_player1_last_used_profile_directory(
 	{
 		if (!file_write(&file, MAXIMUM_FILENAME_LENGTH+1, directory_path))
 		{
-			error(_error_silent, "failed to write to '%s'", "z:\\lastprof.txt");
+			error_where(_error_silent, "failed to write to '%s'", "z:\\lastprof.txt");
 		}
 
 		file_close(&file);
@@ -815,7 +815,7 @@ boolean saved_game_file_retrieve_player1_last_used_profile_directory(
 
 		if (!success)
 		{
-			error(_error_silent, "failed to read from '%s'", "z:\\lastprof.txt");
+			error_where(_error_silent, "failed to read from '%s'", "z:\\lastprof.txt");
 		}
 
 		file_close(&file);
@@ -846,7 +846,7 @@ void saved_game_file_remember_last_used_multiplayer_variant_directory(
 	{
 		if (!file_write(&file, MAXIMUM_FILENAME_LENGTH+1, directory_path))
 		{
-			error(_error_silent, "failed to write to '%s'", "z:\\lastmpvr.txt");
+			error_where(_error_silent, "failed to write to '%s'", "z:\\lastmpvr.txt");
 		}
 
 		file_close(&file);
@@ -877,7 +877,7 @@ boolean saved_game_file_retrieve_last_used_multiplayer_variant_directory(
 
 		if (!success)
 		{
-			error(_error_silent, "failed to read from '%s'", "z:\\lastmpvr.txt");
+			error_where(_error_silent, "failed to read from '%s'", "z:\\lastmpvr.txt");
 		}
 
 		file_close(&file);
@@ -913,7 +913,7 @@ void saved_game_file_remember_last_used_multiplayer_map(
 	{
 		if (!file_write(&file, MAXIMUM_FILENAME_LENGTH+1, name))
 		{
-			error(_error_silent, "failed to write to '%s'", "z:\\lastmpmp.txt");
+			error_where(_error_silent, "failed to write to '%s'", "z:\\lastmpmp.txt");
 		}
 
 		file_close(&file);
@@ -944,7 +944,7 @@ boolean saved_game_file_retrieve_last_used_multiplayer_map(
 
 		if (!success)
 		{
-			error(_error_silent, "failed to read from '%s'", "z:\\lastmpmp.txt");
+			error_where(_error_silent, "failed to read from '%s'", "z:\\lastmpmp.txt");
 		}
 
 		file_close(&file);
@@ -977,17 +977,17 @@ void saved_game_file_generate_checksum(
 	{
 		if (XCalculateSignatureUpdate(signature, buffer, buffer_size))
 		{
-			error(_error_silent, "XCalculateSignatureUpdate() failed");
+			error_where(_error_silent, "XCalculateSignatureUpdate() failed");
 		}
 
 		if (XCalculateSignatureEnd(signature, checksum))
 		{
-			error(_error_silent, "XCalculateSignatureEnd() failed");
+			error_where(_error_silent, "XCalculateSignatureEnd() failed");
 		}
 	}
 	else
 	{
-		error(_error_silent, "XCalculateSignatureBegin() failed");
+		error_where(_error_silent, "XCalculateSignatureBegin() failed");
 	}
 
 	return;
@@ -1032,7 +1032,7 @@ wchar_t *saved_game_file_get_display_name(
 	}
 	else
 	{
-		error(_error_silent, "invalid saved game file index");
+		error_where(_error_silent, "invalid saved game file index");
 	}
 
 	return saved_game_file_display_name;
@@ -1198,7 +1198,7 @@ boolean synchronize_metadata_display_name_with_profile_name(
 					{
 						if (XDeleteSaveGame(root_path, file.display_name))
 						{
-							error(_error_silent, "XDeleteSaveGame() failed to delete old saved game metadata in rename_metadata_display_name()");
+							error_where(_error_silent, "XDeleteSaveGame() failed to delete old saved game metadata in rename_metadata_display_name()");
 						}
 
 						csstrncpy(file.path, new_path, MAXIMUM_FILENAME_LENGTH);
@@ -1208,7 +1208,7 @@ boolean synchronize_metadata_display_name_with_profile_name(
 
 						if (!set_nth_entry_in_mapfile(memory_unit, n, &file))
 						{
-							error(_error_silent, "failed to update memory unit mapfile after renaming saved game metadata");
+							error_where(_error_silent, "failed to update memory unit mapfile after renaming saved game metadata");
 						}
 					}
 					else if (!success)
@@ -1226,13 +1226,13 @@ boolean synchronize_metadata_display_name_with_profile_name(
 			}
 			else
 			{
-				error(_error_silent, "failed to mount memory unit #%d", memory_unit);
+				error_where(_error_silent, "failed to mount memory unit #%d", memory_unit);
 			}
 		}
 	}
 	else
 	{
-		error(_error_silent, "get_nth_entry_in_mapfile() failed");
+		error_where(_error_silent, "get_nth_entry_in_mapfile() failed");
 	}
 
 	return success;
@@ -1280,7 +1280,7 @@ boolean saved_game_file_get_path_to_enclosing_directory(
 				}
 				else
 				{
-					error(_error_silent, "unknown saved game file type");
+					error_where(_error_silent, "unknown saved game file type");
 				}
 
 				if (filename)
@@ -1304,12 +1304,12 @@ boolean saved_game_file_get_path_to_enclosing_directory(
 			}
 			else
 			{
-				error(_error_silent, "unable to locate the specified player profile file in memory unit mapfile");
+				error_where(_error_silent, "unable to locate the specified player profile file in memory unit mapfile");
 			}
 		}
 		else
 		{
-			error(_error_silent, "invalid saved game file index");
+			error_where(_error_silent, "invalid saved game file index");
 		}
 	}
 
@@ -1348,7 +1348,7 @@ static boolean set_nth_entry_in_mapfile(
 
 			if (mapfile_size%sizeof(struct enumerated_saved_game_file))
 			{
-				error(_error_silent, "memory unit mapfile for memory unit #%d is possibly corrupt", memory_unit_index);
+				error_where(_error_silent, "memory unit mapfile for memory unit #%d is possibly corrupt", memory_unit_index);
 			}
 
 			if (entry_offset+sizeof(struct enumerated_saved_game_file) <= mapfile_size)
@@ -1361,30 +1361,30 @@ static boolean set_nth_entry_in_mapfile(
 				else
 				{
 					success = FALSE;
-					error(_error_silent, "failed to update entry #%d from memory unit mapfile (#%d)", n, memory_unit_index);
+					error_where(_error_silent, "failed to update entry #%d from memory unit mapfile (#%d)", n, memory_unit_index);
 				}
 			}
 			else
 			{
-				error(_error_silent, "invalid profile index (#%d) into memory unit #%d specified", n, memory_unit_index);
+				error_where(_error_silent, "invalid profile index (#%d) into memory unit #%d specified", n, memory_unit_index);
 			}
 
 			if (!file_close(&saved_game_files_globals.memory_unit_mapfile))
 			{
-				error(_error_silent, "failed to close memory unit mapfile for memory unit #%d", memory_unit_index);
+				error_where(_error_silent, "failed to close memory unit mapfile for memory unit #%d", memory_unit_index);
 				success = FALSE;
 			}
 		}
 		else
 		{
-			error(_error_silent, "failed to open memory unit mapfile for memory unit #%d", memory_unit_index);
+			error_where(_error_silent, "failed to open memory unit mapfile for memory unit #%d", memory_unit_index);
 		}
 
 		saved_game_files_release_mapfile_mutex();
 	}
 	else
 	{
-		error(_error_silent, "failed to take mapfile mutex");
+		error_where(_error_silent, "failed to take mapfile mutex");
 	}
 
 	return success;
@@ -1496,12 +1496,12 @@ long create_enumerated_saved_game_file(
 
 							if (!file_close(&saved_game_file))
 							{
-								error(_error_silent, "file_close() failed in create_enumerated_saved_game_file()");
+								error_where(_error_silent, "file_close() failed in create_enumerated_saved_game_file()");
 							}
 						}
 						else
 						{
-							error(_error_silent, "failed to write blank saved game file block to disk");
+							error_where(_error_silent, "failed to write blank saved game file block to disk");
 						}
 
 						if (append_entry_to_mapfile(_memory_unit_hard_drive, &file, &profile_index))
@@ -1518,12 +1518,12 @@ long create_enumerated_saved_game_file(
 						}
 						else
 						{
-							error(_error_silent, "append_entry_to_mapfile() failed; deleting newly created meta data");
+							error_where(_error_silent, "append_entry_to_mapfile() failed; deleting newly created meta data");
 						}
 					}
 					else
 					{
-						error(_error_silent, "failed to create empty saved game file '%s'", file.path);
+						error_where(_error_silent, "failed to create empty saved game file '%s'", file.path);
 					}
 				}
 
@@ -1531,14 +1531,14 @@ long create_enumerated_saved_game_file(
 						wide_to_ascii(memory_unit_root_path[_memory_unit_hard_drive], root_path, sizeof(root_path)),
 						display_name))
 				{
-					error(_error_silent, "XDeleteSaveGame() failed... ghost meta data likely");
+					error_where(_error_silent, "XDeleteSaveGame() failed... ghost meta data likely");
 				}
 
 				goto done;
 			}
 			else
 			{
-				error(_error_silent, "XCreateSaveGame() failed to create meta data for a new saved game file");
+				error_where(_error_silent, "XCreateSaveGame() failed to create meta data for a new saved game file");
 			}
 		}
 		else
@@ -1560,7 +1560,7 @@ boolean delete_enumerated_saved_game_file(
 
 	if (saved_game_files_globals.memory_units_dirty)
 	{
-		error(_error_silent, "failed to delete saved game file because memory units have been inserted/removed");
+		error_where(_error_silent, "failed to delete saved game file because memory units have been inserted/removed");
 	}
 	else
 	{
@@ -1592,14 +1592,14 @@ boolean delete_enumerated_saved_game_file(
 								wide_to_ascii(memory_unit_root_path[memory_unit], root_path, sizeof(root_path)),
 								file.display_name))
 						{
-							error(_error_silent, "XDeleteSaveGame() failed... ghost meta data likely");
+							error_where(_error_silent, "XDeleteSaveGame() failed... ghost meta data likely");
 							success = FALSE;
 						}
 					}
 
 					if (!remove_nth_entry_in_mapfile(memory_unit, n))
 					{
-						error(_error_silent, "remove_nth_entry_in_mapfile() failed");
+						error_where(_error_silent, "remove_nth_entry_in_mapfile() failed");
 						success = FALSE;
 					}
 					else
@@ -1611,22 +1611,22 @@ boolean delete_enumerated_saved_game_file(
 
 					if (memory_unit != _memory_unit_hard_drive)
 					{
-						error(_error_silent, "failed to unmount memory unit");
+						error_where(_error_silent, "failed to unmount memory unit");
 					}
 				}
 				else
 				{
-					error(_error_silent, "failed to mount memory unit #%d", memory_unit);
+					error_where(_error_silent, "failed to mount memory unit #%d", memory_unit);
 				}
 			}
 			else
 			{
-				error(_error_silent, "get_nth_entry_in_mapfile() failed in delete_enumerated_saved_game_file()");
+				error_where(_error_silent, "get_nth_entry_in_mapfile() failed in delete_enumerated_saved_game_file()");
 			}
 		}
 		else
 		{
-			error(_error_silent, "delete_enumerated_saved_game_file() failed because the game file index was invalid");
+			error_where(_error_silent, "delete_enumerated_saved_game_file() failed because the game file index was invalid");
 		}
 	}
 
@@ -1696,13 +1696,13 @@ void saved_game_file_get_useable_untitled_profile_name(
 
 		if (index == MAXIMUM_UNTITLED_SAVED_GAMES)
 		{
-			error(_error_silent, "%d untitled saved games! clean up your hard drive!!", MAXIMUM_UNTITLED_SAVED_GAMES);
+			error_where(_error_silent, "%d untitled saved games! clean up your hard drive!!", MAXIMUM_UNTITLED_SAVED_GAMES);
 			display_name[0] = 0;
 		}
 	}
 	else
 	{
-		error(_error_silent, "unicode string lis tag '%s' not loaded", "ui\\saved_game_file_strings");
+		error_where(_error_silent, "unicode string lis tag '%s' not loaded", "ui\\saved_game_file_strings");
 	}
 
 	return;
@@ -1766,14 +1766,14 @@ void saved_game_files_enumerate_available_to_local_player_index(
 		}
 		else
 		{
-			error(_error_silent, "failed to take mapfile mutex");
+			error_where(_error_silent, "failed to take mapfile mutex");
 		}
 
 		release_mutex(saved_game_files_globals.general_mutex);
 	}
 	else
 	{
-		error(_error_silent, "failed to take saved game files mutex");
+		error_where(_error_silent, "failed to take saved game files mutex");
 	}
 
 	*number_of_profiles = number_of_available_profiles;
@@ -1830,14 +1830,14 @@ long saved_game_file_find_profile_index_for_directory_path(
 		}
 		else
 		{
-			error(_error_silent, "failed to take mapfile mutex");
+			error_where(_error_silent, "failed to take mapfile mutex");
 		}
 
 		release_mutex(saved_game_files_globals.general_mutex);
 	}
 	else
 	{
-		error(_error_silent, "failed to take save game files mutex");
+		error_where(_error_silent, "failed to take save game files mutex");
 	}
 
 	return profile_index;
@@ -1880,14 +1880,14 @@ void saved_game_files_delete_all_custom_profiles(
 
 						if (XDeleteSaveGame(root_path, find_data.szSaveGameName))
 						{
-							error(_error_silent, "XDeleteSaveGame() failed to delete profile");
+							error_where(_error_silent, "XDeleteSaveGame() failed to delete profile");
 						}
 					}
 					while ((boolean)XFindNextSaveGame(find_handle, &find_data));
 
 					if (!XFindClose(find_handle))
 					{
-						error(_error_silent, "XFindClose() failed");
+						error_where(_error_silent, "XFindClose() failed");
 					}
 				}
 
@@ -2000,12 +2000,12 @@ static void enumerate_memory_units(
 											}
 											else
 											{
-												error(_error_silent, "checksum validation failed for '%s'", file.path);
+												error_where(_error_silent, "checksum validation failed for '%s'", file.path);
 												crc_new(&old_style_crc);
 												crc_checksum_buffer(&old_style_crc, block, checksum_data_size);
 												if (!csmemcmp(&old_style_crc, block+checksum_data_size, sizeof(old_style_crc)))
 												{
-													error(_error_silent, "checksum validation matched old-style crc; updating saved game file '%s'", file.path);
+													error_where(_error_silent, "checksum validation matched old-style crc; updating saved game file '%s'", file.path);
 #if defined(HALO_XBOX_TARGET)
 													/* oxbox: read as is, never rewritten (the saves are retail Halo's) */
 													file.valid = TRUE;
@@ -2022,17 +2022,17 @@ static void enumerate_memory_units(
 										}
 										else
 										{
-											error(_error_silent, "failed to read saved game file to verify checksum");
+											error_where(_error_silent, "failed to read saved game file to verify checksum");
 										}
 
 										if (!file_close(&saved_game_file))
 										{
-											error(_error_silent, "failed to close saved game file after verifying checksum");
+											error_where(_error_silent, "failed to close saved game file after verifying checksum");
 										}
 									}
 									else
 									{
-										error(_error_silent, "failed to open saved game file to verify checksum");
+										error_where(_error_silent, "failed to open saved game file to verify checksum");
 									}
 
 									if (!enumerate_saved_game_file(&file))
@@ -2047,7 +2047,7 @@ static void enumerate_memory_units(
 
 						if (!XFindClose(find_handle))
 						{
-							error(_error_silent, "XFindClose() failed");
+							error_where(_error_silent, "XFindClose() failed");
 						}
 					}
 
@@ -2115,7 +2115,7 @@ static boolean enumerate_saved_game_files_start(
 	}
 	else
 	{
-		error(_error_silent, "failed to create/open memory unit mapfile for memory unit #%d", memory_unit);
+		error_where(_error_silent, "failed to create/open memory unit mapfile for memory unit #%d", memory_unit);
 		saved_game_files_globals.next_enumerated_profile_index = NONE;
 	}
 
@@ -2137,7 +2137,7 @@ static boolean enumerate_saved_game_files_end(
 
 	if (!file_close(&saved_game_files_globals.memory_unit_mapfile))
 	{
-		error(_error_silent, "failed to close memory unit mapfile for memory unit #%d", memory_unit);
+		error_where(_error_silent, "failed to close memory unit mapfile for memory unit #%d", memory_unit);
 	}
 
 	saved_game_files_globals.next_enumerated_profile_index = NONE;
@@ -2193,14 +2193,14 @@ static boolean enumerate_mapfile_start(
 
 		if (mapfile_size%sizeof(struct enumerated_saved_game_file))
 		{
-			error(_error_silent, "memory unit mapfile for memory unit #%d is possibly corrupt", memory_unit_index);
+			error_where(_error_silent, "memory unit mapfile for memory unit #%d is possibly corrupt", memory_unit_index);
 		}
 
 		success = TRUE;
 	}
 	else
 	{
-		error(_error_silent, "failed to open memory unit mapfile for memory unit #%d", memory_unit_index);
+		error_where(_error_silent, "failed to open memory unit mapfile for memory unit #%d", memory_unit_index);
 		success = FALSE;
 	}
 
@@ -2230,7 +2230,7 @@ static boolean enumerate_mapfile_end(
 
 	if (!success)
 	{
-		error(_error_silent, "enumerate_mapfile_end FAILED on memory unit #%d", memory_unit_index);
+		error_where(_error_silent, "enumerate_mapfile_end FAILED on memory unit #%d", memory_unit_index);
 	}
 
 	return success;
@@ -2352,27 +2352,27 @@ static short enumerate_default_playlist_profiles(
 						}
 						else
 						{
-							error(_error_silent, "checksum validation failed for '%s'", entry.path);
+							error_where(_error_silent, "checksum validation failed for '%s'", entry.path);
 						}
 					}
 					else
 					{
-						error(_error_silent, "failed to read saved game variant file to verify checksum");
+						error_where(_error_silent, "failed to read saved game variant file to verify checksum");
 					}
 
 					if (!file_close(&file))
 					{
-						error(_error_silent, "failed to close saved game variant file after verifying checksum");
+						error_where(_error_silent, "failed to close saved game variant file after verifying checksum");
 					}
 				}
 				else
 				{
-					error(_error_silent, "failed to open saved game variant file to verify checksum");
+					error_where(_error_silent, "failed to open saved game variant file to verify checksum");
 				}
 
 				if (!enumerate_saved_game_file(&entry))
 				{
-					error(_error_silent, "failed to enumerate default playlist file '%s'", path);
+					error_where(_error_silent, "failed to enumerate default playlist file '%s'", path);
 					break;
 				}
 			}
@@ -2382,7 +2382,7 @@ static short enumerate_default_playlist_profiles(
 	}
 	else
 	{
-		error(_error_silent, "failed to enumerate default playlist files because their name string list tag was not loaded");
+		error_where(_error_silent, "failed to enumerate default playlist files because their name string list tag was not loaded");
 	}
 
 	return profile_index;
@@ -2429,27 +2429,27 @@ static short enumerate_default_player_profiles(
 						}
 						else
 						{
-							error(_error_silent, "checksum validation failed for '%s'", entry.path);
+							error_where(_error_silent, "checksum validation failed for '%s'", entry.path);
 						}
 					}
 					else
 					{
-						error(_error_silent, "failed to read saved game player profile file to verify checksum");
+						error_where(_error_silent, "failed to read saved game player profile file to verify checksum");
 					}
 
 					if (!file_close(&file))
 					{
-						error(_error_silent, "failed to close saved game player profile file after verifying checksum");
+						error_where(_error_silent, "failed to close saved game player profile file after verifying checksum");
 					}
 				}
 				else
 				{
-					error(_error_silent, "failed to open saved game player profile file to verify checksum");
+					error_where(_error_silent, "failed to open saved game player profile file to verify checksum");
 				}
 
 				if (!enumerate_saved_game_file(&entry))
 				{
-					error(_error_silent, "failed to enumerate default player profile file '%s'", path);
+					error_where(_error_silent, "failed to enumerate default player profile file '%s'", path);
 					break;
 				}
 			}
@@ -2500,7 +2500,7 @@ static boolean append_entry_to_mapfile(
 			{
 				if (mapfile_size%sizeof(struct enumerated_saved_game_file))
 				{
-					error(_error_silent, "memory unit mapfile for memory unit #%d is possibly corrupt", memory_unit_index);
+					error_where(_error_silent, "memory unit mapfile for memory unit #%d is possibly corrupt", memory_unit_index);
 				}
 
 				if (file_set_position(&saved_game_files_globals.memory_unit_mapfile, entry_offset) &&
@@ -2512,7 +2512,7 @@ static boolean append_entry_to_mapfile(
 				else
 				{
 					success = FALSE;
-					error(_error_silent, "failed to append entry to memory unit mapfile (#%d)", memory_unit_index);
+					error_where(_error_silent, "failed to append entry to memory unit mapfile (#%d)", memory_unit_index);
 				}
 			}
 			else
@@ -2522,20 +2522,20 @@ static boolean append_entry_to_mapfile(
 
 			if (!file_close(&saved_game_files_globals.memory_unit_mapfile))
 			{
-				error(_error_silent, "failed to close memory unit mapfile for memory unit #%d", memory_unit_index);
+				error_where(_error_silent, "failed to close memory unit mapfile for memory unit #%d", memory_unit_index);
 				success = FALSE;
 			}
 		}
 		else
 		{
-			error(_error_silent, "failed to open memory unit mapfile for memory unit #%d", memory_unit_index);
+			error_where(_error_silent, "failed to open memory unit mapfile for memory unit #%d", memory_unit_index);
 		}
 
 		saved_game_files_release_mapfile_mutex();
 	}
 	else
 	{
-		error(_error_silent, "failed to take mapfile mutex");
+		error_where(_error_silent, "failed to take mapfile mutex");
 	}
 
 	return success;
@@ -2586,7 +2586,7 @@ static boolean remove_nth_entry_in_mapfile(
 						!file_write_to_position(&saved_game_files_globals.memory_unit_mapfile,
 							entry_offset, sizeof(struct enumerated_saved_game_file), &file))
 					{
-						error(_error_silent, "failed to update memory unit mapfile after removing an enumerated file");
+						error_where(_error_silent, "failed to update memory unit mapfile after removing an enumerated file");
 						success = FALSE;
 						break;
 					}
@@ -2604,7 +2604,7 @@ static boolean remove_nth_entry_in_mapfile(
 
 			if (!file_close(&saved_game_files_globals.memory_unit_mapfile))
 			{
-				error(_error_silent, "failed to close memory unit map file");
+				error_where(_error_silent, "failed to close memory unit map file");
 				success = FALSE;
 			}
 		}
@@ -2613,7 +2613,7 @@ static boolean remove_nth_entry_in_mapfile(
 	}
 	else
 	{
-		error(_error_silent, "failed to take mapfile mutex");
+		error_where(_error_silent, "failed to take mapfile mutex");
 	}
 
 	return success;
@@ -2651,7 +2651,7 @@ static boolean get_nth_entry_in_mapfile(
 
 			if (mapfile_size%sizeof(struct enumerated_saved_game_file))
 			{
-				error(_error_silent, "memory unit mapfile for memory unit #%d is possibly corrupt", memory_unit_index);
+				error_where(_error_silent, "memory unit mapfile for memory unit #%d is possibly corrupt", memory_unit_index);
 			}
 
 			if (entry_offset+sizeof(struct enumerated_saved_game_file) <= mapfile_size)
@@ -2664,30 +2664,30 @@ static boolean get_nth_entry_in_mapfile(
 				else
 				{
 					success = FALSE;
-					error(_error_silent, "failed to retrieve entry #%d from memory unit mapfile (#%d)", n, memory_unit_index);
+					error_where(_error_silent, "failed to retrieve entry #%d from memory unit mapfile (#%d)", n, memory_unit_index);
 				}
 			}
 			else
 			{
-				error(_error_silent, "invalid profile index (#%d) into memory unit #%d specified", n, memory_unit_index);
+				error_where(_error_silent, "invalid profile index (#%d) into memory unit #%d specified", n, memory_unit_index);
 			}
 
 			if (!file_close(&saved_game_files_globals.memory_unit_mapfile))
 			{
-				error(_error_silent, "failed to close memory unit mapfile for memory unit #%d", memory_unit_index);
+				error_where(_error_silent, "failed to close memory unit mapfile for memory unit #%d", memory_unit_index);
 				success = FALSE;
 			}
 		}
 		else
 		{
-			error(_error_silent, "failed to open memory unit mapfile for memory unit #%d", memory_unit_index);
+			error_where(_error_silent, "failed to open memory unit mapfile for memory unit #%d", memory_unit_index);
 		}
 
 		saved_game_files_release_mapfile_mutex();
 	}
 	else
 	{
-		error(_error_silent, "failed to take mapfile mutex");
+		error_where(_error_silent, "failed to take mapfile mutex");
 	}
 
 	return success;

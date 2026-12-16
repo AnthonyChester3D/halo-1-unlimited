@@ -268,7 +268,7 @@ static short action_alert_next_position(
 
 				if (!reported)
 				{
-					error(_error_silent, "squad %s has %ld move positions (only %d are used)",
+					error_where(_error_silent, "squad %s has %ld move positions (only %d are used)",
 						squad->name,
 						move_positions->count,
 						move_position_count);

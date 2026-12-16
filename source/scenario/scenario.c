@@ -980,7 +980,7 @@ boolean scenario_trigger_volume_test_point(
 
 		if (!reported)
 		{
-			error(_error_silent, "trigger volume #%d isn't the scenario's (it has %ld)",
+			error_where(_error_silent, "trigger volume #%d isn't the scenario's (it has %ld)",
 				trigger_volume_index,
 				global_scenario_get()->trigger_volumes.count);
 			reported = TRUE;
@@ -1107,7 +1107,7 @@ boolean scenario_switch_structure_bsp(
 		if (loaded &&
 			!structure_bsp_port_verify(structure_bsp_definition_get(reference->structure_bsp.index)))
 		{
-			error(_error_silent, "structure bsp #%d has more than the game can hold", structure_bsp_index);
+			error_where(_error_silent, "structure bsp #%d has more than the game can hold", structure_bsp_index);
 			scenario_structure_bsp_unload(reference);
 			loaded = FALSE;
 		}

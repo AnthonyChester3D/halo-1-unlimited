@@ -233,7 +233,7 @@ void scripted_camera_set_first_person(
 	}
 	else
 	{
-		error(
+		error_where(
 			_error_silent,
 			"cannot set first person camera on a unit that doesn't exist.");
 	}
@@ -252,7 +252,7 @@ void scripted_camera_set_dead(
 	}
 	else
 	{
-		error(
+		error_where(
 			_error_silent,
 			"cannot set first person camera on a unit that doesn't exist.");
 	}

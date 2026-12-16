@@ -763,7 +763,7 @@ static void hud_update_weapon_local_player(
 
 		if (definition_count == MAXIMUM_WEAPON_HUD_DEFINITION_DEPTH)
 		{
-			error(
+			error_where(
 				_error_silent,
 				"too many levels in current weapon hud hierarchy");
 		}
@@ -1028,7 +1028,7 @@ static void crosshairs_draw(
 
 			if (definition_count == MAXIMUM_WEAPON_HUD_DEFINITION_DEPTH)
 			{
-				error(
+				error_where(
 					_error_silent,
 					"too many levels in current weapon hud hierarchy");
 			}
@@ -1235,7 +1235,7 @@ static void crosshairs_draw(
 									if (!crosshair_bad_bitmap_reported)
 									{
 										crosshair_bad_bitmap_reported = TRUE;
-										error(_error_silent, "crosshair %d item %d has no sequence #%d (not drawn)",
+										error_where(_error_silent, "crosshair %d item %d has no sequence #%d (not drawn)",
 											crosshair_index, item_index, item->sequence_index);
 									}
 									continue;
@@ -1267,7 +1267,7 @@ static void crosshairs_draw(
 									if (!bitmap && !crosshair_bad_bitmap_reported)
 									{
 										crosshair_bad_bitmap_reported = TRUE;
-										error(_error_silent, "crosshair %d item %d has no bitmap #%d (not drawn)",
+										error_where(_error_silent, "crosshair %d item %d has no bitmap #%d (not drawn)",
 											crosshair_index, item_index, bitmap_index);
 									}
 									if (bitmap && _texture_cache_bitmap_get_hardware_format(bitmap, FALSE, TRUE))
@@ -1378,7 +1378,7 @@ static boolean weapon_hud_state_index_valid(
 	if (!bad_state_reported)
 	{
 		bad_state_reported = TRUE;
-		error(
+		error_where(
 			_error_silent,
 			"weapon hud element of state %d (of %d) not drawn",
 			state_index,

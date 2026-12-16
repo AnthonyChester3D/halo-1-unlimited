@@ -298,7 +298,7 @@ static void render_sky_data_error(
 
 	if (!reported)
 	{
-		error(_error_silent, "### ERROR a sky has more %s than render_sky holds; it is cut short", problem);
+		error_where(_error_silent, "### ERROR a sky has more %s than render_sky holds; it is cut short", problem);
 		reported = TRUE;
 	}
 

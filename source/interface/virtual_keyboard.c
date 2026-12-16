@@ -392,14 +392,14 @@ boolean virtual_keyboard_initialize(
 	}
 	else
 	{
-		error(2, "failed to load virtual keyboard for '%s' language", "<unknown>");
+		error_where(2, "failed to load virtual keyboard for '%s' language", "<unknown>");
 	}
 
 	virtual_keyboard_globals.caret_bitmap_index =
 		tag_loaded(BITMAP_GROUP_TAG, "ui\\shell\\bitmaps\\white");
 	if (virtual_keyboard_globals.caret_bitmap_index == NONE)
 	{
-		error(
+		error_where(
 			2,
 			"failed to load virtual keyboard caret bitmap '%s'",
 			"ui\\shell\\bitmaps\\white");

@@ -484,7 +484,7 @@ static boolean king_engine_initialize_for_new_map(
 			flags; released maps have at most 14 hills) */
 			if (!found && king_engine_num_hills >= MAXIMUM_HILLS)
 			{
-				error(_error_silent, "### ERROR more than %d king of the hill hills; the rest are ignored", MAXIMUM_HILLS);
+				error_where(_error_silent, "### ERROR more than %d king of the hill hills; the rest are ignored", MAXIMUM_HILLS);
 				break;
 			}
 			if (!found)

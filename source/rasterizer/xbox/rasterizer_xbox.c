@@ -1403,7 +1403,7 @@ boolean rasterizer_set_texture_non_blocking(
 			"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox.c",
 			2210,
 			TRUE);
-		error(
+		error_where(
 			_error_silent,
 			"### ERROR default texture not found (stage=%d, type=%d, usage=%d)",
 			stage,
@@ -1527,7 +1527,7 @@ void rasterizer_set_target_as_texture(
 		rasterizer_error(
 			0,
 			"IDirect3DDevice8_SetTexture(global_d3d_device, stage, (IDirect3DBaseTexture8*)d3d_texture)");
-		error(_error_silent, "### ERROR rasterizer_set_target_as_texture failed");
+		error_where(_error_silent, "### ERROR rasterizer_set_target_as_texture failed");
 	}
 	return;
 }
@@ -1849,7 +1849,7 @@ boolean rasterizer_preinitialize__fill_you_up_with_the_devils_cock(
 	d3d = Direct3DCreate8(D3D_SDK_VERSION);
 	if (!d3d)
 	{
-		error(_error_silent, "### ERROR failed to create D3D object");
+		error_where(_error_silent, "### ERROR failed to create D3D object");
 		success = FALSE;
 	}
 	else
@@ -1888,7 +1888,7 @@ boolean rasterizer_preinitialize__fill_you_up_with_the_devils_cock(
 		/* oxbox: a progressive device D3D won't make: 480i, as before */
 		if (result < 0 && (d3d_present_parameters.Flags & 0x40))
 		{
-			error(_error_silent, "480p device refused (%08lx): 480i", (unsigned long)result);
+			error_where(_error_silent, "480p device refused (%08lx): 480i", (unsigned long)result);
 			d3d_present_parameters.Flags &= ~0x40ul;
 			result = IDirect3D8_CreateDevice(
 				d3d,
@@ -1916,7 +1916,7 @@ boolean rasterizer_preinitialize__fill_you_up_with_the_devils_cock(
 		if (!success)
 		{
 			global_d3d_device = NULL;
-			error(_error_silent, "### ERROR failed to create D3D device");
+			error_where(_error_silent, "### ERROR failed to create D3D device");
 		}
 		else
 		{
@@ -1937,7 +1937,7 @@ boolean rasterizer_preinitialize__fill_you_up_with_the_devils_cock(
 		}
 	}
 	if (!success)
-		error(_error_silent, "### ERROR rasterizer_preinitialize failed");
+		error_where(_error_silent, "### ERROR rasterizer_preinitialize failed");
 	return success;
 }
 
@@ -1993,7 +1993,7 @@ boolean rasterizer_set_texture_bitmap_data(
 			"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox.c",
 			1943,
 			TRUE);
-		error(_error_silent, "### ERROR direct texture not found (stage=%d)", stage);
+		error_where(_error_silent, "### ERROR direct texture not found (stage=%d)", stage);
 	}
 	return TRUE;
 }
@@ -2033,7 +2033,7 @@ boolean rasterizer_set_texture_direct(
 			"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox.c",
 			1982,
 			TRUE);
-		error(_error_silent, "### ERROR direct texture not found (stage=%d)", stage);
+		error_where(_error_silent, "### ERROR direct texture not found (stage=%d)", stage);
 	}
 	return success;
 }
@@ -2073,7 +2073,7 @@ boolean rasterizer_set_texture_direct_non_blocking(
 			"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox.c",
 			2035,
 			TRUE);
-		error(_error_silent, "### ERROR direct texture not found (stage=%d)", stage);
+		error_where(_error_silent, "### ERROR direct texture not found (stage=%d)", stage);
 	}
 	return texture_pending;
 }
@@ -2152,7 +2152,7 @@ union point2d *rasterizer_set_texture(
 				"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox.c",
 				2117,
 				TRUE);
-			error(
+			error_where(
 				_error_silent,
 				"### ERROR default texture not found (stage=%d, type=%d, usage=%d)",
 				stage,
@@ -2436,7 +2436,7 @@ void _rasterizer_frame_end(
 			"IDirect3DDevice8_SetIndices(global_d3d_device, NULL, 0)");
 	}
 	if (!success)
-		error(_error_silent, "### ERROR rasterizer_frame_end failed");
+		error_where(_error_silent, "### ERROR rasterizer_frame_end failed");
 	return;
 }
 
@@ -2572,20 +2572,20 @@ void _rasterizer_present(
 				}
 				else
 				{
-					error(_error_silent, "### ERROR rasterizer_present: failed to lock backbuffer surface");
+					error_where(_error_silent, "### ERROR rasterizer_present: failed to lock backbuffer surface");
 					success = FALSE;
 				}
 			}
 			else
 			{
-				error(_error_silent, "### ERROR rasterizer_present: failed to get backbuffer surface");
+				error_where(_error_silent, "### ERROR rasterizer_present: failed to get backbuffer surface");
 				success = FALSE;
 			}
 			IDirect3DSurface8_Release(d3d_surface);
 		}
 		else
 		{
-			error(_error_silent, "### ERROR rasterizer_present: invalid bitmap");
+			error_where(_error_silent, "### ERROR rasterizer_present: invalid bitmap");
 			success = FALSE;
 		}
 	}
@@ -2610,7 +2610,7 @@ void _rasterizer_present(
 	rasterizer_screen_width_update();
 #endif
 	if (!success)
-		error(_error_silent, "### ERROR rasterizer_present failed");
+		error_where(_error_silent, "### ERROR rasterizer_present failed");
 	return;
 }
 
@@ -2891,7 +2891,7 @@ void rasterizer_set_vertex_shader(
 		}
 		else
 		{
-			error(
+			error_where(
 				_error_silent,
 				"### ERROR vertex shader not valid (#%d)",
 				vertex_shader_index);
@@ -2899,7 +2899,7 @@ void rasterizer_set_vertex_shader(
 		}
 		rasterizer_state_cache.vertex_shader_index = vertex_shader_index;
 		if (!success)
-			error(_error_silent, "### ERROR rasterizer_set_vertex_shader failed");
+			error_where(_error_silent, "### ERROR rasterizer_set_vertex_shader failed");
 	}
 	return;
 }
@@ -2949,7 +2949,7 @@ boolean _rasterizer_initialize(
 	d3d = Direct3DCreate8(D3D_SDK_VERSION);
 	if (!d3d)
 	{
-		error(_error_silent, "### ERROR failed to create D3D object");
+		error_where(_error_silent, "### ERROR failed to create D3D object");
 		success = FALSE;
 	}
 	else
@@ -3010,7 +3010,7 @@ boolean _rasterizer_initialize(
 		default:
 			if (rasterizer_globals.framerate_throttle_target != 0)
 			{
-				error(
+				error_where(
 					_error_silent,
 					"### ERROR unsupported refresh rate (%dHz), switching to default",
 					rasterizer_globals.framerate_throttle_target);
@@ -3032,7 +3032,7 @@ boolean _rasterizer_initialize(
 		/* oxbox: a progressive device D3D won't make: 480i, as before */
 		if (result < 0 && (d3d_present_parameters.Flags & 0x40))
 		{
-			error(_error_silent, "480p device refused (%08lx): 480i", (unsigned long)result);
+			error_where(_error_silent, "480p device refused (%08lx): 480i", (unsigned long)result);
 			d3d_present_parameters.Flags &= ~0x40ul;
 			result = IDirect3D8_CreateDevice(
 				d3d,
@@ -3060,7 +3060,7 @@ boolean _rasterizer_initialize(
 		if (!success)
 		{
 			global_d3d_device = NULL;
-			error(_error_silent, "### ERROR failed to create D3D device");
+			error_where(_error_silent, "### ERROR failed to create D3D device");
 		}
 		else
 		{
@@ -3468,7 +3468,7 @@ boolean _rasterizer_initialize(
 					success = FALSE;
 				if (!success)
 				{
-					error(_error_silent, "### ERROR failed to create offscreen surface(s)");
+					error_where(_error_silent, "### ERROR failed to create offscreen surface(s)");
 				}
 				else
 				{
@@ -3517,7 +3517,7 @@ boolean _rasterizer_initialize(
 	if (success)
 		rasterizer_globals.initialized = TRUE;
 	else
-		error(_error_silent, "### ERROR failed to initialize rasterizer");
+		error_where(_error_silent, "### ERROR failed to initialize rasterizer");
 	return success;
 }
 

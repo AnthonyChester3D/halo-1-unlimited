@@ -322,13 +322,13 @@ rasterizer_text_cache_initialize(
 		}
 		else
 		{
-			error(_error_silent, "### ERROR failed to initialize hardware text cache");
+			error_where(_error_silent, "### ERROR failed to initialize hardware text cache");
 			success = FALSE;
 		}
 	}
 	else
 	{
-		error(_error_silent, "### ERROR failed to initialize hardware text cache");
+		error_where(_error_silent, "### ERROR failed to initialize hardware text cache");
 		success = FALSE;
 	}
 
@@ -1115,7 +1115,7 @@ flush_hardware_character(
 		hardware_character->character->hardware_character_index = NONE;
 
 		if (hardware_character->character->pad == magic_number)
-			error(_error_log, "font cache overwrote character in use");
+			error_where(_error_log, "font cache overwrote character in use");
 
 		hardware_character->character = NULL;
 	}

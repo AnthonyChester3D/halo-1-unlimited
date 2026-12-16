@@ -248,7 +248,7 @@ static void detail_object_data_error(
 
 	if (!reported)
 	{
-		error(_error_silent, "### ERROR detail objects have a bad %s; the rest are left out", problem);
+		error_where(_error_silent, "### ERROR detail objects have a bad %s; the rest are left out", problem);
 		reported = TRUE;
 	}
 
@@ -353,7 +353,7 @@ boolean rasterizer_detail_objects_initialize(
 		rasterizer_error(
 			result,
 			"IDirect3DDevice8_CreateVertexBuffer(global_d3d_device, RASTERIZER_MAXIMUM_DETAIL_OBJECTS_PER_FRAME*NUMBER_OF_VERTICES_PER_QUADRILATERAL*sizeof(struct detail_object_vertex), RASTERIZER_DYNAMIC_BUFFER_USAGE, 0, RASTERIZER_DYNAMIC_BUFFER_POOL, &local_d3d_vertex_buffer)");
-		error(
+		error_where(
 			_error_silent,
 			"### ERROR rasterizer_detail_objects_initialize failed");
 	}
@@ -578,7 +578,7 @@ void _rasterizer_detail_objects_rebuild_vertices(
 						if (!warned)
 						{
 							warned = TRUE;
-							error(
+							error_where(
 								_error_silent,
 								"### ERROR too many detail object submitted for frame (max=#%d)",
 								MAXIMUM_DETAIL_OBJECTS_PER_FRAME);
@@ -903,7 +903,7 @@ void _rasterizer_detail_objects_draw(
 		while ((short)layer_index < detail_object_view_data->layer_count);
 		if (!success)
 		{
-			error(
+			error_where(
 				_error_silent,
 				"### ERROR rasterizer_detail_objects_draw failed");
 		}

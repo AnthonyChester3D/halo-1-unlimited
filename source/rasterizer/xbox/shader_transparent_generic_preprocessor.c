@@ -247,7 +247,7 @@ static void shader_stage_data_error(
 
 	if (!reported)
 	{
-		error(_error_silent, "### ERROR a transparent generic shader has a bad stage register, mapping or count");
+		error_where(_error_silent, "### ERROR a transparent generic shader has a bad stage register, mapping or count");
 		reported = TRUE;
 	}
 
@@ -423,13 +423,13 @@ static boolean shader_map_verify(
 
 	if (map->map.index == NONE)
 	{
-		error(_error_silent, "### ERROR transparent shader map #%d has no associated bitmap", map_index);
+		error_where(_error_silent, "### ERROR transparent shader map #%d has no associated bitmap", map_index);
 		result = FALSE;
 	}
 
 	if (map->mipmap_bias != 0.0f)
 	{
-		error(_error_silent, "### ERROR unsupported: transparent shader map #%d has non-zero mipmap bias", map_index);
+		error_where(_error_silent, "### ERROR unsupported: transparent shader map #%d has non-zero mipmap bias", map_index);
 		result = FALSE;
 	}
 
@@ -452,7 +452,7 @@ static boolean shader_stage_verify(
 		(stage->alpha_output_A != _shader_transparent_generic_stage_output_discard && stage->alpha_output_C != _shader_transparent_generic_stage_output_discard && stage->alpha_output_A == stage->alpha_output_C) ||
 		(stage->alpha_output_B != _shader_transparent_generic_stage_output_discard && stage->alpha_output_C != _shader_transparent_generic_stage_output_discard && stage->alpha_output_B == stage->alpha_output_C))
 	{
-		error(_error_silent, "### ERROR transparent shader output conflict in stage #%d", stage_index);
+		error_where(_error_silent, "### ERROR transparent shader output conflict in stage #%d", stage_index);
 		result = FALSE;
 	}
 
@@ -460,14 +460,14 @@ static boolean shader_stage_verify(
 		stage->color_output_CD_function != _shader_transparent_generic_stage_output_function_multiply) &&
 		stage->color_output_AB_CD_mux_sum != _shader_transparent_generic_stage_output_discard)
 	{
-		error(_error_silent, "### ERROR transparent shader evaluates dot product and AB+CD sum in stage #%d", stage_index);
+		error_where(_error_silent, "### ERROR transparent shader evaluates dot product and AB+CD sum in stage #%d", stage_index);
 		result = FALSE;
 	}
 
 	if (stage->alpha_output_A == _shader_transparent_generic_stage_output_vertex_color_0 ||
 		stage->alpha_output_C == _shader_transparent_generic_stage_output_vertex_color_0)
 	{
-		error(_error_silent, "### ERROR transparent shader writes to fog density register in stage #%d", stage_index);
+		error_where(_error_silent, "### ERROR transparent shader writes to fog density register in stage #%d", stage_index);
 		result = FALSE;
 	}
 
@@ -475,7 +475,7 @@ static boolean shader_stage_verify(
 		(stage->color_output_AB_function != _shader_transparent_generic_stage_output_function_multiply ||
 		stage->color_output_CD_function != _shader_transparent_generic_stage_output_function_multiply))
 	{
-		error(_error_silent, "### ERROR transparent shader evaluates dot product and mux[AB,CD] in stage #%d", stage_index);
+		error_where(_error_silent, "### ERROR transparent shader evaluates dot product and mux[AB,CD] in stage #%d", stage_index);
 		result = FALSE;
 	}
 
@@ -526,7 +526,7 @@ boolean shader_transparent_generic_create(
 	}
 	else
 	{
-		error(_error_silent, "### ERROR generic shader has no maps or stages");
+		error_where(_error_silent, "### ERROR generic shader has no maps or stages");
 		result = FALSE;
 	}
 

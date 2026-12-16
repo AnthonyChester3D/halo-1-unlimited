@@ -530,7 +530,7 @@ boolean network_connection_connect(
 			result = connect_endpoint_async(connection->reliable_endpoint, remote_address, process_reference);
 			if (result && result != _transport_result_connect_in_progress)
 			{
-				error(
+				error_where(
 					2,
 					"connect_endpoint_async() returned error '%s'",
 					transport_error_to_string(result));
@@ -554,7 +554,7 @@ boolean network_connection_connect(
 			stream has no more (network_connection_idle_client_reliable_endpoint) */
 			if (set_endpoint_blocking(connection->reliable_endpoint, FALSE) != _transport_error_none)
 			{
-				error(2, "could not make the reliable endpoint non-blocking");
+				error_where(2, "could not make the reliable endpoint non-blocking");
 				return FALSE;
 			}
 			/* (the host's address, which every message read from the stream
@@ -670,14 +670,14 @@ static boolean network_client_unreliable_connection_read(
 		if (message_size <= sizeof(message_header) ||
 			message_size > DATAGRAM_MAXIMUM_SIZE)
 		{
-			error(
+			error_where(
 				_error_silent,
 				"got a datagram of a bad size (#%d bytes); resetting unreliable incoming queue",
 				message_size);
 		}
 		else if (message_size > *buffer_size)
 		{
-			error(
+			error_where(
 				_error_silent,
 				"unreliable queue reset: a %d-byte packet, room for %d",
 				message_size,
@@ -862,7 +862,7 @@ boolean network_connection_write(
 			dest_address);
 		if (buffer_size > DATAGRAM_MAXIMUM_SIZE)
 		{
-			error(
+			error_where(
 				_error_silent,
 				"buffer size was %d max is %d",
 				buffer_size,
@@ -1082,14 +1082,14 @@ static boolean network_connection_idle_client_reliable_endpoint(
 				}
 				else if (bytes_read)
 				{
-					error(
+					error_where(
 						_error_silent,
 						"error '%s' reading from client reliable endpoint",
 						transport_error_to_string((short)bytes_read));
 				}
 				else
 				{
-					error(_error_silent, "client reliable connection lost");
+					error_where(_error_silent, "client reliable connection lost");
 				}
 				success = FALSE;
 			}
@@ -1103,7 +1103,7 @@ static boolean network_connection_idle_client_reliable_endpoint(
 			connection);
 		if (!circular_queue_queue_data(connection->reliable_incoming_queue, buffer, bytes_read))
 		{
-			error(_error_silent, "circular_queue_queue_data() failed");
+			error_where(_error_silent, "circular_queue_queue_data() failed");
 			success = FALSE;
 		}
 		free_space = circular_queue_free_space(connection->reliable_incoming_queue);
@@ -1360,7 +1360,7 @@ static boolean network_client_reliable_connection_read(
 		if (message_size < sizeof(message_header) ||
 			message_size > RELIABLE_MESSAGE_MAXIMUM_SIZE)
 		{
-			error(
+			error_where(
 				_error_silent,
 				"got a message of a bad size (#%d bytes); closing the connection",
 				message_size);
@@ -1368,7 +1368,7 @@ static boolean network_client_reliable_connection_read(
 		}
 		else if (message_size > *buffer_size)
 		{
-			error(
+			error_where(
 				_error_silent,
 				"packet in queue is #%d bytes, but we can only handle #%d bytes!; closing the connection",
 				message_size,
@@ -1379,7 +1379,7 @@ static boolean network_client_reliable_connection_read(
 		(anyone may: the assert below halted a debug build) */
 		else if (TEST_FLAG(header, 0))
 		{
-			error(_error_silent, "got a message marked encrypted; closing the connection");
+			error_where(_error_silent, "got a message marked encrypted; closing the connection");
 			close_connection = TRUE;
 		}
 		else if (message_size <= circular_queue_size(connection->reliable_incoming_queue) &&
@@ -1644,7 +1644,7 @@ static boolean network_connection_idle_server_reliable_endpoint(
 						}
 						else
 						{
-							error(_error_silent, "accept_endpoint() returned NULL");
+							error_where(_error_silent, "accept_endpoint() returned NULL");
 						}
 					}
 					else if (connection->connection.connection_rejection_procedure)
@@ -1699,7 +1699,7 @@ static boolean network_connection_idle_server_reliable_endpoint(
 	}
 	else if (result != _transport_result_poll_timeout)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"poll_endpoint_set() returned error '%s'",
 			transport_error_to_string(result));
@@ -1736,7 +1736,7 @@ boolean network_connection_idle(
 		{
 			if (global_connection_dont_timeout)
 			{
-				error(
+				error_where(
 					_error_silent,
 					"dont timeout is active so not timing out of a connection");
 				connection->last_keep_alive_time = current_time;
@@ -1776,7 +1776,7 @@ boolean network_connection_idle(
 			new_client_connection);
 		if (!success)
 		{
-			error(_error_silent, "network_connection_idle_server_reliable_endpoint failed");
+			error_where(_error_silent, "network_connection_idle_server_reliable_endpoint failed");
 		}
 	}
 	else if (connection->flags &
@@ -1889,7 +1889,7 @@ boolean network_connection_idle(
 			}
 			else
 			{
-				error(_error_silent, "datagram received from unknown address");
+				error_where(_error_silent, "datagram received from unknown address");
 			}
 
 			free_space = circular_queue_free_space(connection->unreliable_incoming_queue);
@@ -1971,7 +1971,7 @@ static boolean network_connection_write_reliable(
 			(byte const *)message + bytes_sent,
 			buffer_size - bytes_sent))
 		{
-			error(_error_silent, "the reliable outgoing queue overflowed");
+			error_where(_error_silent, "the reliable outgoing queue overflowed");
 			return FALSE;
 		}
 #if defined(HALO_XBOX_TARGET)
@@ -2024,7 +2024,7 @@ static boolean network_connection_flush_reliable(
 			by default) */
 			if (current_time - connection->reliable_outgoing_time >= network_client_timeout_milliseconds())
 			{
-				error(_error_silent, "a reliable connection's peer has stopped reading");
+				error_where(_error_silent, "a reliable connection's peer has stopped reading");
 				return FALSE;
 			}
 			break;

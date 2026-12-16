@@ -479,12 +479,12 @@ struct bitmap_data *bitmap_2d_new(
 		}
 		else
 		{
-			error(_error_silent, "### ERROR failed to allocate bitmap->base_address");
+			error_where(_error_silent, "### ERROR failed to allocate bitmap->base_address");
 		}
 	}
 	else
 	{
-		error(_error_silent, "### ERROR failed to allocate bitmap");
+		error_where(_error_silent, "### ERROR failed to allocate bitmap");
 	}
 
 	return bitmap;
@@ -535,12 +535,12 @@ struct bitmap_data *bitmap_3d_new(
 		}
 		else
 		{
-			error(_error_silent, "### ERROR failed to allocate bitmap->base_address");
+			error_where(_error_silent, "### ERROR failed to allocate bitmap->base_address");
 		}
 	}
 	else
 	{
-		error(_error_silent, "### ERROR failed to allocate bitmap");
+		error_where(_error_silent, "### ERROR failed to allocate bitmap");
 	}
 
 	return bitmap;
@@ -585,12 +585,12 @@ struct bitmap_data *bitmap_cube_map_new(
 		}
 		else
 		{
-			error(_error_silent, "### ERROR failed to allocate bitmap->base_address");
+			error_where(_error_silent, "### ERROR failed to allocate bitmap->base_address");
 		}
 	}
 	else
 	{
-		error(_error_silent, "### ERROR failed to allocate bitmap");
+		error_where(_error_silent, "### ERROR failed to allocate bitmap");
 	}
 
 	return bitmap;
@@ -1243,7 +1243,7 @@ boolean bitmap_verify(
 				!TEST_FLAG(bitmap->flags, _bitmap_palettized_bit) &&
 				!TEST_FLAG(bitmap->flags, _bitmap_swizzled_bit)))
 		{
-			error(_error_silent, "### ERROR bitmap @%p (#%dx#%d) appears to be invalid for import", bitmap, bitmap->width, bitmap->height);
+			error_where(_error_silent, "### ERROR bitmap @%p (#%dx#%d) appears to be invalid for import", bitmap, bitmap->width, bitmap->height);
 			valid = FALSE;
 		}
 	}

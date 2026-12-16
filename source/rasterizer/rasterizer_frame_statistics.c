@@ -258,7 +258,7 @@ boolean rasterizer_frame_statistics_initialize(
 
 	if (!rasterizer_frame_statistics_temp_buffer)
 	{
-		error(_error_silent, "### ERROR out of memory");
+		error_where(_error_silent, "### ERROR out of memory");
 		success = FALSE;
 	}
 
@@ -866,7 +866,7 @@ void rasterizer_frame_statistics_draw(
 
 			if (!rasterizer_frame_statistics_private_globals.profile_log_file)
 			{
-				error(
+				error_where(
 					_error_silent,
 					"### ERROR failed to open rasterizer profile log (%s)",
 					profile_log_path);

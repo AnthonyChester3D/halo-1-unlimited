@@ -46,7 +46,7 @@ long bsp2d_test_point(
 		{
 			if (!warned_about_bsp2d_nodes)
 			{
-				error(_error_silent, "a bsp2d node is not one of the bsp's, or is more than %d deep",
+				error_where(_error_silent, "a bsp2d node is not one of the bsp's, or is more than %d deep",
 					MAXIMUM_BSP2D_TRAVERSAL_DEPTH);
 				warned_about_bsp2d_nodes = TRUE;
 			}

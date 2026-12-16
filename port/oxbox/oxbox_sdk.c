@@ -190,7 +190,6 @@ BOOL WINAPI XGetDeviceChanges(PXPP_DEVICE_TYPE type, PDWORD insertions, PDWORD r
 		return FALSE;
 	}
 	{
-		static int calls;
 		BOOL changed = retail_XGetDeviceChanges(type, insertions, removals);
 
 		if (type == &XDEVICE_TYPE_GAMEPAD_TABLE)
@@ -206,7 +205,8 @@ BOOL WINAPI XGetDeviceChanges(PXPP_DEVICE_TYPE type, PDWORD insertions, PDWORD r
 			}
 		}
 
-		if (changed || calls++ < 4 || calls % 500 == 0)
+		/* (v1.314: only when something changed: it had a line every 10 s) */
+		if (changed)
 			platform_log("device changes (%s): inserted %08lx, removed %08lx",
 				type == &XDEVICE_TYPE_GAMEPAD_TABLE ? "gamepad" : "other", *insertions, *removals);
 		return changed;

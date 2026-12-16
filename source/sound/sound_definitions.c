@@ -216,7 +216,7 @@ real sound_permutation_get_real_mouth_aperture(
 			return 0.f;
 		silent_mouths[silent_mouth_count++] = permutation;
 	}
-	error(
+	error_where(
 		_error_silent,
 		"but how can you speak if you have no mouth data? (permutation %s)",
 		permutation->name);
@@ -257,7 +257,7 @@ short sound_definition_next_permutation(
 	if (range->actual_permutation_count < 1 ||
 		range->actual_permutation_count > range->permutations.count)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"pitch range %s picks from %d of its %d permutations",
 			range->name,
@@ -271,7 +271,7 @@ short sound_definition_next_permutation(
 	if (range->forced_permutation_index != NONE &&
 		!VALID_INDEX(range->forced_permutation_index, range->permutations.count))
 	{
-		error(
+		error_where(
 			_error_silent,
 			"pitch range %s forces permutation %d of %d",
 			range->name,
@@ -301,7 +301,7 @@ short sound_definition_next_permutation(
 		if (permutation->next_permutation_index != NONE &&
 			!VALID_INDEX(permutation->next_permutation_index, range->permutations.count))
 		{
-			error(
+			error_where(
 				_error_silent,
 				"permutation %s is followed by permutation %d of %d",
 				permutation->name,

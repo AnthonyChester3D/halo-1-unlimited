@@ -5554,7 +5554,7 @@ boolean ai_conversation(
 
 		if (conversation_index == NONE)
 		{
-			error(
+			error_where(
 				2,
 				"WARNING: too many executing conversations (ran out of MAXIMUM_CONVERSATIONS_PER_MAP %d)",
 				128);
@@ -6934,7 +6934,7 @@ void ai_communication_event(
 						{
 							if (possibility_count >= MAXIMUM_COMMUNICATION_POSSIBILITIES)
 							{
-								error(
+								error_where(
 									2,
 									"ai_communication_event: type %d (%s) overflowed MAXIMUM_COMMUNICATION_POSSIBILITIES (%d)",
 									communication_type,
@@ -7247,7 +7247,7 @@ static short ai_conversation_participant_count(
 
 		if (!reported)
 		{
-			error(_error_silent, "conversation %s has %ld participants (only %d are used)",
+			error_where(_error_silent, "conversation %s has %ld participants (only %d are used)",
 				definition->name,
 				definition->participants.count,
 				MAXIMUM_PARTICIPANTS_PER_CONVERSATION);

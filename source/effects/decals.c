@@ -593,7 +593,7 @@ void decals_unlock(
 		{
 			if (!decals_unlock_locked_count_reported)
 			{
-				error(
+				error_where(
 					_error_silent,
 					"### ERROR decals: locked count is invalid (#%d) -- tell Bernie!!",
 					decal_globals->locked_count);
@@ -606,7 +606,7 @@ void decals_unlock(
 		{
 			if (!decals_unlock_permanent_count_reported)
 			{
-				error(
+				error_where(
 					_error_silent,
 					"### ERROR decals: permanent count is invalid (#%d) -- tell Bernie!!",
 					decal_globals->permanent_count);
@@ -706,7 +706,7 @@ void render_debug_decals(
 
 						if (surface_index==other_surface_index)
 						{
-							error(
+							error_where(
 								_error_silent,
 								"### ERROR decals: duplicate surface indices in queue -- tell Bernie!!");
 						}
@@ -990,7 +990,7 @@ void decal_delete(
 
 	if (TEST_FLAG(decal->flags, _decal_locked_bit) && !decal_delete_locked_reported)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"### ERROR decals: deleting locked decal (#%d) -- tell Bernie!!",
 			decal_index);
@@ -999,7 +999,7 @@ void decal_delete(
 
 	if (TEST_FLAG(decal->flags, _decal_permanent_bit) && !decal_delete_permanent_reported)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"### ERROR decals: deleting permanent decal (#%d) -- tell Bernie!!",
 			decal_index);
@@ -1520,7 +1520,7 @@ void decals_disconnect_from_structure_bsp(
 
 					if (iteration_count++>MAXIMUM_DECALS_PER_MAP)
 					{
-						error(_error_silent, "### ERROR decals: infinite loop -- tell Bernie!!");
+						error_where(_error_silent, "### ERROR decals: infinite loop -- tell Bernie!!");
 						break;
 					}
 
@@ -1573,7 +1573,7 @@ void decals_reconnect_to_structure_bsp(
 
 			if (iteration_count++>MAXIMUM_DECALS_PER_MAP)
 			{
-				error(_error_silent, "### ERROR decals: infinite loop -- tell Bernie!!");
+				error_where(_error_silent, "### ERROR decals: infinite loop -- tell Bernie!!");
 				break;
 			}
 
@@ -1659,7 +1659,7 @@ void decal_new_from_collision(
 		made a scratch in the tag, so it is said once. */
 		if (!VALID_INDEX(definition->type, NUMBER_OF_DECAL_TYPES))
 		{
-			error(
+			error_where(
 				_error_silent,
 				"decal %s has type %d (made a scratch)",
 				tag_get_name(decal_definition_index),
@@ -1797,7 +1797,7 @@ void decal_new_from_collision(
 
 				if (sequence_index>=bitmap_group->sequences.count)
 				{
-					error(_error_silent,
+					error_where(_error_silent,
 						"### DECALS: Bernie doesn't understand how local_random_range() works, don't tell Jason!!");
 					sequence_index = (short)(bitmap_group->sequences.count - 1);
 				}
@@ -2110,7 +2110,7 @@ void decal_new_from_collision(
 									}
 									else
 									{
-										error(_error_silent,
+										error_where(_error_silent,
 											"### ERROR: decals: failed to wrap decal around edge -- tell Bernie!!");
 										wrapped_projection = projection;
 									}
@@ -2325,7 +2325,7 @@ void decal_new_from_collision(
 							rasterizer_decal_vertices_delete(cache_index);
 							if (debug_decals)
 							{
-								error(_error_silent, "### WTF decals: failed to lock vertices");
+								error_where(_error_silent, "### WTF decals: failed to lock vertices");
 							}
 							return;
 						}
@@ -2335,7 +2335,7 @@ void decal_new_from_collision(
 						rasterizer_decal_vertices_delete(cache_index);
 						if (debug_decals)
 						{
-							error(_error_silent,
+							error_where(_error_silent,
 								"### WTF decals: failed to insert decal (locked=%d, permanent=%d)",
 								decal_globals->locked_count,
 								decal_globals->permanent_count);
@@ -2347,7 +2347,7 @@ void decal_new_from_collision(
 				{
 					if (debug_decals)
 					{
-						error(_error_silent,
+						error_where(_error_silent,
 							"### WTF decals: failed to allocate vertices (locked=%d, permanent=%d)",
 							decal_globals->locked_count,
 							decal_globals->permanent_count);
@@ -2478,7 +2478,7 @@ static void decal_update(
 
 				if (--decal_globals->locked_count < 0 && !decal_locked_count_reported)
 				{
-					error(_error_silent,
+					error_where(_error_silent,
 						"### ERROR decals: locked count is invalid (#%d) -- tell Bernie!!",
 						decal_globals->locked_count);
 					decal_locked_count_reported = TRUE;
@@ -2594,7 +2594,7 @@ static long decal_insert(
 						data_iterator_new(&iterator, global_decal_data);
 						if (++restart_count >= 100)
 						{
-							error(
+							error_where(
 								_error_silent,
 								"### ERROR decals: failed to unlock decals during insert -- tell Bernie!!");
 							return NONE;
@@ -2604,7 +2604,7 @@ static long decal_insert(
 
 				if (decal_globals->locked_count < 0 && !decal_insert_locked_count_reported)
 				{
-					error(
+					error_where(
 						_error_silent,
 						"### ERROR decals: locked count is invalid (#%d) -- tell Bernie!!",
 						decal_globals->locked_count);
@@ -2645,7 +2645,7 @@ static long decal_insert(
 	}
 	else
 	{
-		error(_error_silent, "### ERROR failed to insert decal");
+		error_where(_error_silent, "### ERROR failed to insert decal");
 	}
 
 	return decal_index;
@@ -2685,7 +2685,7 @@ static boolean decal_collision_edge_vertices_valid(
 
 	if (!decal_collision_edge_vertices_reported)
 	{
-		error(_error_silent, "collision edge #%ld's vertices are not the bsp's", edge_index);
+		error_where(_error_silent, "collision edge #%ld's vertices are not the bsp's", edge_index);
 		decal_collision_edge_vertices_reported = TRUE;
 	}
 

@@ -661,7 +661,7 @@ void scripted_hud_restart_flashing(
 	if (hud_messaging_globals->use_flash)
 		hud_messaging_globals->flash_start_time = game_time_get();
 	else
-		error(
+		error_where(
 			_error_silent,
 			"trying to restart help text flashing when flashing is disabled");
 
@@ -698,7 +698,7 @@ void scripted_hud_set_objective(
 		}
 		else
 		{
-			error(
+			error_where(
 				_error_silent,
 				"objective text MUST only be text, no icons");
 		}
@@ -1632,7 +1632,7 @@ void hud_messaging_update(
 										if (!bad_custom_icon_reported)
 										{
 											bad_custom_icon_reported = TRUE;
-											error(
+											error_where(
 												_error_silent,
 												"hud message uses custom icon %d (of %d)",
 												custom_index,
@@ -1696,7 +1696,7 @@ void hud_messaging_update(
 										}
 										else
 										{
-											error(
+											error_where(
 												_error_silent,
 												"help message using old code. get latest code and tags.");
 										}
@@ -1713,7 +1713,7 @@ void hud_messaging_update(
 									if (!help_custom_icon_reported)
 									{
 										help_custom_icon_reported = TRUE;
-										error(_error_silent, "help text cannot use custom icons");
+										error_where(_error_silent, "help text cannot use custom icons");
 									}
 									break;
 								}

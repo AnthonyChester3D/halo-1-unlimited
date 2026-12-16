@@ -623,7 +623,7 @@ static void path_heap_insert(
 	}
 	else
 	{
-		error(_error_silent, "path_heap_" "insert: overflowed static size heap");
+		error_where(_error_silent, "path_heap_" "insert: overflowed static size heap");
 	}
 
 	return;
@@ -1090,7 +1090,7 @@ static boolean path_state_begin(
 			quantized_cost_estimate = (long)(distance_to_destination / PATH_COST_ESTIMATE_GRANULARITY);
 			if (quantized_cost_estimate >= SHORT_MAX)
 			{
-				error(
+				error_where(
 					_error_silent,
 					"pathfinding: path from (%.1f %.1f %.1f) to (%.1f %.1f %.1f): distance %.1f > maximum %.1f",
 					state->input.start_point.x,
@@ -1255,7 +1255,7 @@ static short build_path_edges_for_surface(
 			if (!reported)
 			{
 				reported = TRUE;
-				error(_error_silent, "collision edge #%ld's vertices are not the bsp's", edge_index);
+				error_where(_error_silent, "collision edge #%ld's vertices are not the bsp's", edge_index);
 			}
 			break;
 		}
@@ -1634,7 +1634,7 @@ static boolean path_state_traverse(
 			{
 				if (!reported_cost_overflow)
 				{
-					error(
+					error_where(
 						_error_log,
 						"path_state_" "traverse: cost %.1f exceeded maximum allowed %.1f, discarding node",
 						total_cost_estimate,
@@ -1669,7 +1669,7 @@ static boolean path_state_traverse(
 
 								if (heap_location == NONE)
 								{
-									error(
+									error_where(
 										_error_silent,
 										"path_state_" "traverse: found a 'better' path to a closed node");
 								}

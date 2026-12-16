@@ -400,7 +400,7 @@ void rasterizer_set_vertex_shader_permutation(
 	set_current_vertex_shader:
 		vertex_shader_runtime_globals.current_vertex_shader_index = vertex_shader_index;
 		if (!success)
-			error(2, "### ERROR rasterizer_set_vertex_shader failed");
+			error_where(2, "### ERROR rasterizer_set_vertex_shader failed");
 	}
 
 	return;

@@ -523,7 +523,7 @@ void game_allegiance_create(
 		}
 		else
 		{
-			error(
+			error_where(
 				_error_silent,
 				"game_allegiance_create: too many allegiances (maximum is %d)",
 				8);

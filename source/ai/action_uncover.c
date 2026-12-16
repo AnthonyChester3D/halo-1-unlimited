@@ -151,7 +151,7 @@ boolean action_uncover_perform(
 					if (!state_data->no_target_sight_available && ACTION_UNCOVER_DEBUG_PRINTING_ENABLED())
 					{
 						ai_debug_describe_actor(actor_index, NONE, TRUE, temporary, NUMBEROF(temporary));
-						error(2, "%s: unable to see target's current location", temporary);
+						error_where(2, "%s: unable to see target's current location", temporary);
 					}
 					state_data->no_target_sight_available = TRUE;
 				}
@@ -162,7 +162,7 @@ boolean action_uncover_perform(
 				if (!state_data->pursuit_location_inspected && ACTION_UNCOVER_DEBUG_PRINTING_ENABLED())
 				{
 					ai_debug_describe_actor(actor_index, NONE, TRUE, temporary, NUMBEROF(temporary));
-					error(2, "%s: inspected pursuit location", temporary);
+					error_where(2, "%s: inspected pursuit location", temporary);
 				}
 				state_data->pursuit_location_inspected = TRUE;
 			}
@@ -318,7 +318,7 @@ void action_uncover_begin(
 	if (ACTION_UNCOVER_DEBUG_PRINTING_ENABLED())
 	{
 		ai_debug_describe_actor(actor_index, NONE, TRUE, temporary, NUMBEROF(temporary));
-		error(
+		error_where(
 			2,
 			"%s: begin %s uncover for [%.1f-%.1f] = %.1f (%sable to search)",
 			temporary,
@@ -478,7 +478,7 @@ test_uncover_timers:
 		{
 			csstrcpy(reason, "<unknown reason>");
 		}
-		error(
+		error_where(
 			2,
 			"%s: %s uncover done: %s",
 			actor_name,

@@ -1184,7 +1184,7 @@ static short portal_hull_from_points(
 	{
 		if (!warned_about_portal_hull_vertices)
 		{
-			error(_error_silent, "a portal or mirror has %d vertices (maximum %d)",
+			error_where(_error_silent, "a portal or mirror has %d vertices (maximum %d)",
 				vertex_count, MAXIMUM_PORTAL_HULL_VERTICES);
 			warned_about_portal_hull_vertices = TRUE;
 		}
@@ -1775,7 +1775,7 @@ static short structure_visibility_build_surfaces_traverse_node(
 	{
 		if (!warned_about_structure_bsp_depth)
 		{
-			error(_error_silent, "structure bsp is more than %d nodes deep",
+			error_where(_error_silent, "structure bsp is more than %d nodes deep",
 				MAXIMUM_STRUCTURE_BSP_TRAVERSAL_DEPTH);
 			warned_about_structure_bsp_depth = TRUE;
 		}
@@ -2142,7 +2142,7 @@ static void structure_visibility_traverse_cluster(
 	{
 		if (!warned_about_rendered_clusters)
 		{
-			error(_error_silent, "more than %d clusters visible", MAXIMUM_RENDERED_CLUSTERS);
+			error_where(_error_silent, "more than %d clusters visible", MAXIMUM_RENDERED_CLUSTERS);
 			warned_about_rendered_clusters = TRUE;
 		}
 #if defined(OXBOX_VIS_COUNT)
@@ -2346,7 +2346,7 @@ static void structure_visibility_traverse_cluster(
 				}
 				else if (clipped_hull.vertex_count == NONE)
 				{
-					error(_error_silent, "portal intersection failed.");
+					error_where(_error_silent, "portal intersection failed.");
 					structure_visibility_traverse_cluster(
 						neighbor_cluster_index,
 						visible_region);
@@ -2498,7 +2498,7 @@ void structure_visibility_compute(
 	{
 		if (!warned_about_invalid_structure_bsp)
 		{
-			error(_error_silent, "structure bsp has %ld clusters and %ld surfaces (maximum %d and %d), or too little cluster data",
+			error_where(_error_silent, "structure bsp has %ld clusters and %ld surfaces (maximum %d and %d), or too little cluster data",
 				structure->clusters.count, structure->surfaces.count,
 				MAXIMUM_CLUSTERS_PER_STRUCTURE, MAXIMUM_SURFACES_PER_STRUCTURE);
 			warned_about_invalid_structure_bsp = TRUE;
@@ -2621,7 +2621,7 @@ void structure_visibility_compute(
 		{
 			if (structure->surfaces.count > 0)
 			{
-				error(
+				error_where(
 					_error_silent,
 					"### WARNING: this structure_bsp needs to be reimported for new, faster visibility.");
 			}

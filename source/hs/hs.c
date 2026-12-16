@@ -13979,13 +13979,13 @@ static boolean hs_rebuild_source_file(
 						source_size);
 					return TRUE;
 				}
-				error(2, "maximum source file size exceeded.");
+				error_where(2, "maximum source file size exceeded.");
 				return FALSE;
 			}
-			error(2, "couldn't read source file into memory.");
+			error_where(2, "couldn't read source file into memory.");
 			return FALSE;
 		}
-		error(2, "maximum source files per scenario exceeded.");
+		error_where(2, "maximum source files per scenario exceeded.");
 	}
 	return FALSE;
 }
@@ -15888,7 +15888,7 @@ boolean hs_scenario_postprocess(
 
 			if (!hs_type_valid(global->type))
 			{
-				error(_error_silent, "the scenario's script global #%d has no type (%d); its scripts won't run",
+				error_where(_error_silent, "the scenario's script global #%d has no type (%d); its scripts won't run",
 					global_index,
 					global->type);
 				hs_scenario_scripts_disable(scenario);
@@ -15902,7 +15902,7 @@ boolean hs_scenario_postprocess(
 	if (scenario->hs_scripts.count<0 ||
 		scenario->hs_scripts.count>MAXIMUM_HS_SCRIPTS_PER_SCENARIO)
 	{
-		error(_error_silent, "the scenario has %ld scripts, more than the %d there is room for; its scripts won't run",
+		error_where(_error_silent, "the scenario has %ld scripts, more than the %d there is room for; its scripts won't run",
 			scenario->hs_scripts.count,
 			MAXIMUM_HS_SCRIPTS_PER_SCENARIO);
 		hs_scenario_scripts_disable(scenario);
@@ -15924,9 +15924,9 @@ boolean hs_scenario_postprocess(
 	else
 	{
 		if (recompile)
-			error(_error_silent, "recompiling scripts after scenarios were merged.");
+			error_where(_error_silent, "recompiling scripts after scenarios were merged.");
 		else if (!error_message)
-			error(_error_silent, "an unspecified error occurred loading scripts");
+			error_where(_error_silent, "an unspecified error occurred loading scripts");
 		else if (!error_source)
 			error(_error_silent, "%s", error_message);
 		else

@@ -63,7 +63,7 @@ void hud_play_sound(
 		if (!too_many_sounds_reported)
 		{
 			too_many_sounds_reported = TRUE;
-			error(
+			error_where(
 				_error_silent,
 				"hud has %d sounds (only %d are played)",
 				sounds->count,

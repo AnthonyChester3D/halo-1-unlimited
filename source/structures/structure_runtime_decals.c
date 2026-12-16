@@ -252,7 +252,7 @@ static void structure_decals_report_malformed(
 {
 	if (!warned_about_runtime_decals)
 	{
-		error(_error_silent, "runtime decal #%ld is not the bsp's, or its palette entry names no decal", decal_index);
+		error_where(_error_silent, "runtime decal #%ld is not the bsp's, or its palette entry names no decal", decal_index);
 		warned_about_runtime_decals = TRUE;
 	}
 

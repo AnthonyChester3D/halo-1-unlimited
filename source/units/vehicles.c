@@ -1658,7 +1658,7 @@ static boolean update_suspension(
 					if (!reported)
 					{
 						reported = TRUE;
-						error(_error_silent, "### ERROR %s has %ld suspensions; only the first %d move",
+						error_where(_error_silent, "### ERROR %s has %ld suspensions; only the first %d move",
 							tag_get_name(vehicle->definition_index), animation->suspensions.count,
 							(int)NUMBEROF(vehicle->vehicle.suspension));
 					}
@@ -2433,7 +2433,7 @@ static boolean vehicle_mass_points_fit(
 	if (!fit && !reported)
 	{
 		reported = TRUE;
-		error(_error_silent, "### ERROR %s has %ld mass points (%ld powered); it gets no physics",
+		error_where(_error_silent, "### ERROR %s has %ld mass points (%ld powered); it gets no physics",
 			tag_get_name(definition->object.physics.index), physics->mass_points.count,
 			physics->powered_mass_points.count);
 	}

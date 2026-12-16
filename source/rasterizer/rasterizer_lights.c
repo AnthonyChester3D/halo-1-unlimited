@@ -383,7 +383,7 @@ static void lens_flare_data_error(
 
 	if (!reported)
 	{
-		error(_error_silent, "### ERROR a BSP lens flare marker has a bad %s index; it is skipped", problem);
+		error_where(_error_silent, "### ERROR a BSP lens flare marker has a bad %s index; it is skipped", problem);
 		reported= TRUE;
 	}
 

@@ -622,7 +622,7 @@ static void profile_assert(
 	{
 		if (profile!=NONE)
 		{
-			error(
+			error_where(
 				_error_silent,
 				"### PROFILE (#%d): %s -- tell Bernie!",
 				profile,
@@ -630,7 +630,7 @@ static void profile_assert(
 		}
 		else
 		{
-			error(_error_silent, "### PROFILE: %s -- tell Bernie!", message);
+			error_where(_error_silent, "### PROFILE: %s -- tell Bernie!", message);
 		}
 
 		rasterizer_profile_error_count++;

@@ -468,7 +468,7 @@ boolean network_game_client_handle_message(
 	if (message && (message_size < (short)(sizeof(message_header) + sizeof(byte)) ||
 		message_size != GET_MESSAGE_SIZE(*message)))
 	{
-		network_event("client received a message of a bad size (%d)", message_size);
+		network_event_where("client received a message of a bad size (%d)", message_size);
 		return FALSE;
 	}
 
@@ -480,7 +480,7 @@ boolean network_game_client_handle_message(
 	message_type = (byte)GET_MESSAGE_TYPE(*message);
 	if (GET_MESSAGE_FLAGS(*message))
 	{
-		network_event("client received client message with invalid flags");
+		network_event_where("client received client message with invalid flags");
 	}
 	/* port: the host sends every message of the game over its connection,
 	only its advertisement and its answer to a ping in datagrams (and the
@@ -497,7 +497,7 @@ boolean network_game_client_handle_message(
 
 		if (!logged || now - last_logged_time >= 1000)
 		{
-			network_event("ignoring a game message of type %d in a datagram @ %s",
+			network_event_where("ignoring a game message of type %d in a datagram @ %s",
 				((byte *)message)[message_size - 1], transport_address_to_string(source_address));
 			last_logged_time = now;
 			logged = TRUE;
@@ -519,7 +519,7 @@ boolean network_game_client_handle_message(
 							source_address);
 						if (!result)
 						{
-							network_event("network_game_client_handle_message_server_game_advertise() failed");
+							network_event_where("network_game_client_handle_message_server_game_advertise() failed");
 						}
 						break;
 
@@ -531,7 +531,7 @@ boolean network_game_client_handle_message(
 							source_address);
 						if (!result)
 						{
-							network_event("network_game_client_handle_message_server_pong() failed");
+							network_event_where("network_game_client_handle_message_server_pong() failed");
 						}
 						break;
 
@@ -543,7 +543,7 @@ boolean network_game_client_handle_message(
 							source_address);
 						if (!result)
 						{
-							network_event("network_game_client_handle_message_server_machine_accepted() failed");
+							network_event_where("network_game_client_handle_message_server_machine_accepted() failed");
 						}
 						break;
 
@@ -555,7 +555,7 @@ boolean network_game_client_handle_message(
 							source_address);
 						if (!result)
 						{
-							network_event("network_game_client_handle_message_server_machine_rejected() failed");
+							network_event_where("network_game_client_handle_message_server_machine_rejected() failed");
 						}
 						break;
 
@@ -579,7 +579,7 @@ boolean network_game_client_handle_message(
 							source_address);
 						if (!result)
 						{
-							network_event("network_game_client_handle_message_server_pregame_countdown() failed");
+							network_event_where("network_game_client_handle_message_server_pregame_countdown() failed");
 						}
 						break;
 
@@ -591,7 +591,7 @@ boolean network_game_client_handle_message(
 							source_address);
 						if (!result)
 						{
-							network_event("network_game_client_handle_message_server_pregame_keep_alive() failed");
+							network_event_where("network_game_client_handle_message_server_pregame_keep_alive() failed");
 						}
 						break;
 
@@ -603,7 +603,7 @@ boolean network_game_client_handle_message(
 							source_address);
 						if (!result)
 						{
-							network_event("network_game_client_handle_message_server_postgame_keep_alive() failed");
+							network_event_where("network_game_client_handle_message_server_postgame_keep_alive() failed");
 						}
 						break;
 
@@ -627,7 +627,7 @@ boolean network_game_client_handle_message(
 							source_address);
 						if (!result)
 						{
-							network_event("network_game_client_handle_message_server_graceful_game_exit_pregame() failed");
+							network_event_where("network_game_client_handle_message_server_graceful_game_exit_pregame() failed");
 						}
 						break;
 
@@ -639,7 +639,7 @@ boolean network_game_client_handle_message(
 							source_address);
 						if (!result)
 						{
-							network_event("network_game_client_handle_message_server_game_update() failed");
+							network_event_where("network_game_client_handle_message_server_game_update() failed");
 						}
 						break;
 
@@ -651,7 +651,7 @@ boolean network_game_client_handle_message(
 							source_address);
 						if (!result)
 						{
-							network_event("network_game_client_handle_message_server_add_player_ingame() failed");
+							network_event_where("network_game_client_handle_message_server_add_player_ingame() failed");
 						}
 						break;
 
@@ -663,7 +663,7 @@ boolean network_game_client_handle_message(
 							source_address);
 						if (!result)
 						{
-							network_event("network_game_client_handle_message_server_remove_player_ingame() failed");
+							network_event_where("network_game_client_handle_message_server_remove_player_ingame() failed");
 						}
 						break;
 
@@ -675,7 +675,7 @@ boolean network_game_client_handle_message(
 							source_address);
 						if (!result)
 						{
-							network_event("network_game_client_handle_message_server_game_over() failed");
+							network_event_where("network_game_client_handle_message_server_game_over() failed");
 						}
 						break;
 
@@ -687,7 +687,7 @@ boolean network_game_client_handle_message(
 							source_address);
 						if (!result)
 						{
-							network_event("network_game_client_handle_message_server_switch_to_pregame() failed");
+							network_event_where("network_game_client_handle_message_server_switch_to_pregame() failed");
 						}
 						break;
 
@@ -729,7 +729,7 @@ boolean network_game_client_handle_message(
 
 					if (!logged || now - last_logged_time >= 1000)
 					{
-						network_event(
+						network_event_where(
 							"ignoring a distributed message from a system that is not the host @ %s",
 							transport_address_to_string(source_address));
 						last_logged_time = now;
@@ -751,19 +751,19 @@ boolean network_game_client_handle_message(
 					for (index = 0; index < TRANSPORT_ERROR_MESSAGE_TEXT_LENGTH && error_message[index]; index++)
 						text[index] = error_message[index] >= 0x20 && error_message[index] < 0x7F ? (char)error_message[index] : '?';
 					text[index] = 0;
-					network_event(
+					network_event_where(
 						"client received low-level error message: error= #%d (%s)",
 						error_message[TRANSPORT_ERROR_MESSAGE_TEXT_LENGTH],
 						text);
 				}
 				else
 				{
-					network_event("client received a malformed/damaged message from a server");
+					network_event_where("client received a malformed/damaged message from a server");
 				}
 				break;
 
 			default:
-				network_event("client received a message with an unknown message type");
+				network_event_where("client received a message with an unknown message type");
 				break;
 		}
 	}
@@ -883,7 +883,7 @@ static boolean network_game_client_handle_message_server_game_advertise(
 		}
 		else
 		{
-			network_event("failed to decode a message_server_game_advertise packet");
+			network_event_where("failed to decode a message_server_game_advertise packet");
 		}
 	}
 	else
@@ -928,7 +928,7 @@ static boolean network_game_client_handle_message_server_pong(
 		}
 		else
 		{
-			network_event("failed to decode a message_server_pong packet");
+			network_event_where("failed to decode a message_server_pong packet");
 		}
 	}
 	else
@@ -976,13 +976,13 @@ static boolean network_game_client_handle_message_server_machine_accepted(
 		}
 		else
 		{
-			network_event("failed to decode a message_server_machine_accepted packet");
+			network_event_where("failed to decode a message_server_machine_accepted packet");
 			result = FALSE;
 		}
 	}
 	else
 	{
-		network_event("ignoring a message_server_machine_accepted message; either a bad machine or we aren't joining");
+		network_event_where("ignoring a message_server_machine_accepted message; either a bad machine or we aren't joining");
 		/* port: ignored, not failed (anyone may send a searching client a
 		datagram, and a failure ends its search) */
 		result = TRUE;
@@ -1022,13 +1022,13 @@ static boolean network_game_client_handle_message_server_machine_rejected(
 		}
 		else
 		{
-			network_event("failed to decode a message_server_machine_rejected packet");
+			network_event_where("failed to decode a message_server_machine_rejected packet");
 			result = FALSE;
 		}
 	}
 	else
 	{
-		network_event("ignoring a message_server_machine_rejected message; either a bad machine or we aren't joining");
+		network_event_where("ignoring a message_server_machine_rejected message; either a bad machine or we aren't joining");
 		/* port: ignored, not failed (anyone may send a searching client a
 		datagram, and a failure ends its search) */
 		result = TRUE;
@@ -1321,7 +1321,7 @@ static boolean network_game_client_receive_game_settings_piece(
 		}
 		if (piece->offset != network_game_client_settings_staging_size)
 		{
-			network_event("got a message_server_game_settings_update piece out of order; waiting for the next record");
+			network_event_where("got a message_server_game_settings_update piece out of order; waiting for the next record");
 			network_game_client_settings_staging_size = 0;
 		}
 		else
@@ -1378,18 +1378,18 @@ static boolean network_game_client_handle_message_server_game_settings_update(
 			}
 			else
 			{
-				network_event("failed to decode a message_server_game_settings_update packet");
+				network_event_where("failed to decode a message_server_game_settings_update packet");
 			}
 		}
 		else
 		{
-			network_event("failed to handle a message_server_game_settings_update message; not in pregame state");
+			network_event_where("failed to handle a message_server_game_settings_update message; not in pregame state");
 			result = TRUE;
 		}
 	}
 	else
 	{
-		network_event("ignoring a message_server_game_settings_update; came from a bad machine");
+		network_event_where("ignoring a message_server_game_settings_update; came from a bad machine");
 		result = TRUE;
 	}
 
@@ -1426,17 +1426,17 @@ static boolean network_game_client_handle_message_server_pregame_countdown(
 			}
 			else
 			{
-				network_event("failed to decode a message_server_pregame_countdown packet");
+				network_event_where("failed to decode a message_server_pregame_countdown packet");
 			}
 		}
 		else
 		{
-			network_event("failed to handle a message_server_pregame_countdown message; not in pregame state");
+			network_event_where("failed to handle a message_server_pregame_countdown message; not in pregame state");
 		}
 	}
 	else
 	{
-		network_event("ignoring a message_server_pregame_countdown; came from a bad machine");
+		network_event_where("ignoring a message_server_pregame_countdown; came from a bad machine");
 	}
 
 	return TRUE;
@@ -1468,7 +1468,7 @@ static boolean network_game_client_handle_message_server_pregame_keep_alive(
 				&packet_version,
 				_network_game_packet_class_pregame))
 			{
-				network_event("failed to decode a message_server_pregame_keep_alive packet");
+				network_event_where("failed to decode a message_server_pregame_keep_alive packet");
 			}
 		}
 		else
@@ -1478,7 +1478,7 @@ static boolean network_game_client_handle_message_server_pregame_keep_alive(
 	}
 	else
 	{
-		network_event("ignoring a message_server_pregame_keep_alive; came from a bad machine");
+		network_event_where("ignoring a message_server_pregame_keep_alive; came from a bad machine");
 	}
 
 	return TRUE;
@@ -1510,7 +1510,7 @@ static boolean network_game_client_handle_message_server_postgame_keep_alive(
 				&packet_version,
 				_network_game_packet_class_postgame))
 			{
-				network_event("failed to decode a message_server_postgame_keep_alive packet");
+				network_event_where("failed to decode a message_server_postgame_keep_alive packet");
 			}
 		}
 		else
@@ -1520,7 +1520,7 @@ static boolean network_game_client_handle_message_server_postgame_keep_alive(
 	}
 	else
 	{
-		network_event("ignoring a message_server_postgame_keep_alive; came from a bad machine");
+		network_event_where("ignoring a message_server_postgame_keep_alive; came from a bad machine");
 	}
 
 	return TRUE;
@@ -1567,17 +1567,17 @@ static boolean network_game_client_handle_message_server_begin_game(
 			}
 			else
 			{
-				network_event("failed to decode a message_server_begin_game packet");
+				network_event_where("failed to decode a message_server_begin_game packet");
 			}
 		}
 		else
 		{
-			network_event("failed to handle a message_server_begin_game message; we are not in pregame");
+			network_event_where("failed to handle a message_server_begin_game message; we are not in pregame");
 		}
 	}
 	else
 	{
-		network_event("ignoring a message_server_begin_game message; came from a bad machine");
+		network_event_where("ignoring a message_server_begin_game message; came from a bad machine");
 		result = TRUE;
 	}
 
@@ -1611,17 +1611,17 @@ static boolean network_game_client_handle_message_server_graceful_game_exit_preg
 			}
 			else
 			{
-				network_event("failed to decode a message_server_graceful_game_exit_pregame packet");
+				network_event_where("failed to decode a message_server_graceful_game_exit_pregame packet");
 			}
 		}
 		else
 		{
-			network_event("failed to handle a message_server_graceful_game_exit_pregame message; we are not in pregame");
+			network_event_where("failed to handle a message_server_graceful_game_exit_pregame message; we are not in pregame");
 		}
 	}
 	else
 	{
-		network_event("ignoring a message_server_graceful_game_exit_pregame message; came from a bad machine");
+		network_event_where("ignoring a message_server_graceful_game_exit_pregame message; came from a bad machine");
 	}
 
 	return TRUE;
@@ -1655,23 +1655,23 @@ static boolean network_game_client_handle_message_server_game_update(
 				result = network_game_client_handle_game_update(client, &game_update);
 				if (!result)
 				{
-					network_event("network_game_client_handle_game_update() failed");
+					network_event_where("network_game_client_handle_game_update() failed");
 				}
 			}
 			else
 			{
-				network_event("failed to decode a message_server_game_update packet");
+				network_event_where("failed to decode a message_server_game_update packet");
 			}
 		}
 		else
 		{
-			network_event("failed to handle a message_server_game_update message; we are not in game");
+			network_event_where("failed to handle a message_server_game_update message; we are not in game");
 			result = TRUE;
 		}
 	}
 	else
 	{
-		network_event("ignoring a message_server_game_update message; came from a bad machine");
+		network_event_where("ignoring a message_server_game_update message; came from a bad machine");
 		result = TRUE;
 	}
 
@@ -1717,18 +1717,18 @@ static boolean network_game_client_handle_message_server_add_player_ingame(
 			}
 			else
 			{
-				network_event("failed to decode a message_server_add_player_ingame packet");
+				network_event_where("failed to decode a message_server_add_player_ingame packet");
 			}
 		}
 		else
 		{
-			network_event("failed to handle a message_server_add_player_ingame message; we are not in game");
+			network_event_where("failed to handle a message_server_add_player_ingame message; we are not in game");
 			result = TRUE;
 		}
 	}
 	else
 	{
-		network_event("ignoring a message_server_add_player_ingame message; came from a bad machine");
+		network_event_where("ignoring a message_server_add_player_ingame message; came from a bad machine");
 		result = TRUE;
 	}
 
@@ -1772,18 +1772,18 @@ static boolean network_game_client_handle_message_server_remove_player_ingame(
 			}
 			else
 			{
-				network_event("failed to decode a message_server_remove_player_ingame packet");
+				network_event_where("failed to decode a message_server_remove_player_ingame packet");
 			}
 		}
 		else
 		{
-			network_event("failed to handle a message_server_remove_player_ingame message; we are not in game");
+			network_event_where("failed to handle a message_server_remove_player_ingame message; we are not in game");
 			result = TRUE;
 		}
 	}
 	else
 	{
-		network_event("ignoring a message_server_remove_player_ingame message; came from a bad machine");
+		network_event_where("ignoring a message_server_remove_player_ingame message; came from a bad machine");
 		result = TRUE;
 	}
 
@@ -1813,7 +1813,7 @@ static boolean network_game_client_handle_message_server_game_over(
 				&packet_version,
 				_network_game_packet_class_ingame))
 			{
-				network_event("failed to decode a message_server_game_over message (not critical)");
+				network_event_where("failed to decode a message_server_game_over message (not critical)");
 			}
 
 			network_game_client_switch_to_postgame(client);
@@ -1825,7 +1825,7 @@ static boolean network_game_client_handle_message_server_game_over(
 	}
 	else
 	{
-		network_event("ignoring a message_server_game_over message; came from a bad machine");
+		network_event_where("ignoring a message_server_game_over message; came from a bad machine");
 	}
 
 	return TRUE;
@@ -1856,23 +1856,23 @@ static boolean network_game_client_handle_message_server_switch_to_pregame(
 				&packet_version,
 				_network_game_packet_class_postgame))
 			{
-				network_event("failed to decode a message_server_switch_to_pregame packet");
+				network_event_where("failed to decode a message_server_switch_to_pregame packet");
 			}
 
 			result = network_game_client_switch_to_pregame(client);
 			if (!result)
 			{
-				network_event("network_game_client_switch_to_pregame() failed");
+				network_event_where("network_game_client_switch_to_pregame() failed");
 			}
 		}
 		else
 		{
-			network_event("failed to handle a message_server_switch_to_pregame message; we are not in post-game");
+			network_event_where("failed to handle a message_server_switch_to_pregame message; we are not in post-game");
 		}
 	}
 	else
 	{
-		network_event("ignoring a message_server_switch_to_pregame message; came from a bad machine");
+		network_event_where("ignoring a message_server_switch_to_pregame message; came from a bad machine");
 		result = TRUE;
 	}
 
@@ -1904,19 +1904,19 @@ static boolean network_game_client_handle_message_server_graceful_game_exit_post
 				&packet_version,
 				_network_game_packet_class_postgame))
 			{
-				network_event("failed to decode a message_server_graceful_game_exit_postgame packet (not critical)");
+				network_event_where("failed to decode a message_server_graceful_game_exit_postgame packet (not critical)");
 			}
 
 			network_game_client_game_shutdown(client);
 		}
 		else
 		{
-			network_event("failed to handle a message_server_graceful_game_exit_postgame message; we are not in post-game");
+			network_event_where("failed to handle a message_server_graceful_game_exit_postgame message; we are not in post-game");
 		}
 	}
 	else
 	{
-		network_event("ignoring a message_server_graceful_game_exit_postgame message; came from a bad machine");
+		network_event_where("ignoring a message_server_graceful_game_exit_postgame message; came from a bad machine");
 		result = TRUE;
 	}
 

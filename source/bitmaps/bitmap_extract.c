@@ -463,7 +463,7 @@ boolean bitmaps_extract(
 		0x4000);
 	if (!extract_data.bitmaps)
 	{
-		error(_error_silent, "### ERROR extract: failed to allocate bitmap array");
+		error_where(_error_silent, "### ERROR extract: failed to allocate bitmap array");
 		result = FALSE;
 	}
 
@@ -472,7 +472,7 @@ boolean bitmaps_extract(
 		!tag_block_resize(&group->sequences, 0) ||
 		!tag_data_resize(&group->pixel_data, 0))
 	{
-		error(_error_silent, "### ERROR extract: failed to resize bitmap group tags to zero");
+		error_where(_error_silent, "### ERROR extract: failed to resize bitmap group tags to zero");
 		result = FALSE;
 	}
 	else
@@ -513,13 +513,13 @@ boolean bitmaps_extract(
 			}
 			else
 			{
-				error(_error_silent, "### ERROR extract: failed to decompress color plate");
+				error_where(_error_silent, "### ERROR extract: failed to decompress color plate");
 				result = FALSE;
 			}
 		}
 		else
 		{
-			error(_error_silent, "### ERROR extract: failed to allocate color plate");
+			error_where(_error_silent, "### ERROR extract: failed to allocate color plate");
 			result = FALSE;
 		}
 	}
@@ -598,15 +598,15 @@ boolean bitmaps_extract_from_plate(
 				return bitmaps_extract(group, build_debug_plate);
 			}
 
-			error(_error_silent, "### ERROR extract: failed to realloc color plate");
+			error_where(_error_silent, "### ERROR extract: failed to realloc color plate");
 			return FALSE;
 		}
 
-		error(_error_silent, "### ERROR extract: failed to compress color plate");
+		error_where(_error_silent, "### ERROR extract: failed to compress color plate");
 		return FALSE;
 	}
 
-	error(_error_silent, "### ERROR extract: failed to allocate temporary buffer");
+	error_where(_error_silent, "### ERROR extract: failed to allocate temporary buffer");
 	return FALSE;
 }
 
@@ -832,14 +832,14 @@ static boolean extract_plateless_cube_map(
 				}
 				else
 				{
-					error(_error_silent, "### ERROR extract: failed to allocate temporary bitmap");
+					error_where(_error_silent, "### ERROR extract: failed to allocate temporary bitmap");
 					result = FALSE;
 				}
 			}
 		}
 		else
 		{
-			error(
+			error_where(
 				_error_silent,
 				"### ERROR extract: can't handle more than (#%d) temporary bitmaps",
 				0x400);
@@ -848,7 +848,7 @@ static boolean extract_plateless_cube_map(
 	}
 	else
 	{
-		error(
+		error_where(
 			_error_silent,
 			"### ERROR extract: plateless cube map had invalid dimensions #%dx#%d",
 			bitmap->width,
@@ -1576,7 +1576,7 @@ struct bitmap_data *extract_build_debug_plate(
 				}
 				else
 				{
-					error(_error_silent, "### ERROR failed to allocate debug slice bitmap");
+					error_where(_error_silent, "### ERROR failed to allocate debug slice bitmap");
 				}
 
 				bitmap_delete(slice_bitmap);
@@ -1585,12 +1585,12 @@ struct bitmap_data *extract_build_debug_plate(
 		}
 		else
 		{
-			error(_error_silent, "### ERROR failed to allocate debug plate bitmap");
+			error_where(_error_silent, "### ERROR failed to allocate debug plate bitmap");
 		}
 	}
 	else
 	{
-		error(_error_silent, "### ERROR failed to allocate debug bitmap");
+		error_where(_error_silent, "### ERROR failed to allocate debug bitmap");
 	}
 
 	if (debug_bitmap && debug_bitmap->base_address && alpha_to_rgb)
@@ -1721,7 +1721,7 @@ static void extract_mipmaps_to_bitmap(
 		}
 		else
 		{
-			error(_error_silent, "### ERROR extract: failed to allocate temporary bitmap");
+			error_where(_error_silent, "### ERROR extract: failed to allocate temporary bitmap");
 		}
 	}
 
@@ -2002,7 +2002,7 @@ static boolean extract_bitmap(
 				}
 				else
 				{
-					error(
+					error_where(
 						_error_silent,
 						"### ERROR extract: tried to extract non-2d textures without a valid place but they weren't cube maps and/or EXTRACT_PLATELESS_CUBE_MAPS aren't allowed");
 					result = FALSE;
@@ -2052,14 +2052,14 @@ static boolean extract_bitmap(
 					}
 					else
 					{
-						error(_error_silent, "### ERROR extract: failed to add sprite to sequence");
+						error_where(_error_silent, "### ERROR extract: failed to add sprite to sequence");
 						result = FALSE;
 					}
 				}
 			}
 			else
 			{
-				error(
+				error_where(
 					_error_silent,
 					"### ERROR extract: can't handle more than (#%d) temporary bitmaps",
 					0x400);
@@ -2068,7 +2068,7 @@ static boolean extract_bitmap(
 		}
 		else
 		{
-			error(_error_silent, "### ERROR extract: failed to allocate temporary bitmap");
+			error_where(_error_silent, "### ERROR extract: failed to allocate temporary bitmap");
 			result = FALSE;
 		}
 	}
@@ -2160,7 +2160,7 @@ static boolean extract_3d_textures(
 			}
 			else
 			{
-				error(_error_silent, "### ERROR extract: failed to allocate temporary bitmap");
+				error_where(_error_silent, "### ERROR extract: failed to allocate temporary bitmap");
 				result = FALSE;
 			}
 
@@ -2248,7 +2248,7 @@ static boolean extract_cube_maps(
 		}
 		else if (!skip_cube_map)
 		{
-			error(_error_silent, "### ERROR extract: failed to create temporary bitmap");
+			error_where(_error_silent, "### ERROR extract: failed to create temporary bitmap");
 			result = FALSE;
 		}
 
@@ -2442,7 +2442,7 @@ static boolean extract_sprites(
 		}
 		else
 		{
-			error(
+			error_where(
 				_error_silent,
 				"### ERROR extract_sprite: failed to allocate texture page bitmap");
 			result = FALSE;
@@ -2477,7 +2477,7 @@ static boolean extract_sprites(
 			}
 			else
 			{
-				error(
+				error_where(
 					_error_silent,
 					"### ERROR sprite budget exceeded (%3.0f%%)",
 					budget_fraction * 100.0f);
@@ -2499,7 +2499,7 @@ static boolean extract_without_sequences(
 	if (group->format == _bitmap_group_format_compressed_color_key_transparency &&
 		extract_data.extract_sequences)
 	{
-		error(
+		error_where(
 			_error_silent,
 			"### ERROR extract: compressed color-key transparency format must use a valid plate");
 		result = FALSE;
@@ -2534,12 +2534,12 @@ static boolean extract_without_sequences(
 		}
 
 		case _bitmap_group_type_3d_textures:
-			error(_error_silent, "### ERROR can't extract 3D textures without a valid plate");
+			error_where(_error_silent, "### ERROR can't extract 3D textures without a valid plate");
 			result = FALSE;
 			break;
 
 		case _bitmap_group_type_sprites:
-			error(_error_silent, "### ERROR can't extract sprites without a valid plate");
+			error_where(_error_silent, "### ERROR can't extract sprites without a valid plate");
 			result = FALSE;
 			break;
 
@@ -2713,7 +2713,7 @@ static boolean extract_sequences(
 		sequence_index = (short)tag_block_add_element(&extract_data.group->sequences);
 		if (sequence_index == NONE)
 		{
-			error(_error_silent, "### ERROR extract: failed to allocate sequence");
+			error_where(_error_silent, "### ERROR extract: failed to allocate sequence");
 			return FALSE;
 		}
 
