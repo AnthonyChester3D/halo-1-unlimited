@@ -2361,11 +2361,11 @@ void *oxbox_menus_preview_remember(char const *key)
 		game_engine_get_variant_by_name(&p->variant, "slayer");
 	p->options = game->variant_options;
 	machine = network_game_client_get_machine_index(client);
-	for (k = 0; k < game->player_count; k++)
+	for (k = 0; k < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; k++)
 	{
 		short controller = game->players[k].controller_index;
 
-		if (game->players[k].machine_index == machine && controller >= 0 && controller < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS)
+		if (network_player_is_present(&game->players[k]) && game->players[k].machine_index == machine && controller >= 0 && controller < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS)
 			p->joined[controller] = TRUE;
 	}
 	/* (a game just created has nobody in it yet: whoever picked a profile for it is joined once it's made again) */
