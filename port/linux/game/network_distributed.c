@@ -1359,7 +1359,7 @@ static void distributed_batch_add(
 	{
 		if (distributed_batch_room(sender, entries_size) < entries_size)
 		{
-			error(_error_silent, "distributed message of type #%d is #%d bytes, too large for a datagram; dropped",
+			error(_error_silent, "distributed message #%d: %d bytes, too big; dropped",
 				header.type, size);
 			return;
 		}
@@ -1373,7 +1373,7 @@ static void distributed_batch_add(
 		if (fit <= 0)
 		{
 			error(_error_silent,
-				"distributed message of type #%d has entries of #%d bytes, too large for a datagram; dropped",
+				"distributed message #%d: entries of %d bytes, too big; dropped",
 				header.type, entry_size);
 			return;
 		}

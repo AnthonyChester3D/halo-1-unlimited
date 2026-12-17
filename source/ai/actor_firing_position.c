@@ -2454,7 +2454,7 @@ short actor_select_firing_position(
 
 					error(
 						_error_silent,
-						"fp-eval %s: encounter %3d consider %3d valid %3d nonrejected %3d post-eval %3d skipped %3d",
+						"fp-eval %s: enc %d cons %d valid %d kept %d post %d skip %d",
 						evaluation_mode_names[evaluation_context->evaluation_mode],
 						evaluation_context->debug_encounter_count,
 						evaluation_context->debug_considered_count,

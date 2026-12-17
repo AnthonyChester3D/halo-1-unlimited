@@ -751,7 +751,7 @@ void render_debug_object_damage(
 				_snprintf(
 					buffer,
 					sizeof(buffer),
-					"%s|nbody %0.3f|n  current %0.3f|n  recent %0.3f|nshield %0.3f|n  current %0.3f|n  recent %0.3f|n",
+					"%s|nbody %0.3f|n now %0.3f|n late %0.3f|nshield %0.3f|n now %0.3f|n late %0.3f|n",
 					strrchr(tag_get_name(object->definition_index), '\\'),
 					(double)object->object.body_vitality,
 					(double)object->object.current_body_damage,
