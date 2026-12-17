@@ -27,6 +27,12 @@ enum
 
 /* ---------- macros */
 
+#if defined(HALO_XBOX_TARGET)
+/* oxbox (v1.317): no leaf is known (bsp3d_test_point gives a leaf or NONE: collision_bsp_sphere_center_leaf,
+scenario_location_from_leaf) */
+#define COLLISION_BSP_LEAF_UNKNOWN (-2L)
+#endif
+
 /* ---------- structures */
 
 struct bsp3d

@@ -1543,7 +1543,7 @@ long create_enumerated_saved_game_file(
 		}
 		else
 		{
-			error(_error_silent, "failed to create new saved game file: the hard drive has the maximum number of game files");
+			error(_error_silent, "saved game not made: the drive has as many game files as it can");
 			display_error_deferred(36, NONE, TRUE, FALSE);
 		}
 	}

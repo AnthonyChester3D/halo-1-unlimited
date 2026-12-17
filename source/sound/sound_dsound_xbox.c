@@ -19,6 +19,21 @@ SOUND_DSOUND_XBOX.C
 
 #include <xtl.h>
 
+#if defined(OXBOX_SOUND_COUNT)
+/* lab: DirectSound's calls by kind (count, cycles), logged by sound_manager.c's sound_render: 0 position, 1 velocity,
+2 cone orientation, 3 I3DL2 source, 4 volume, 5 frequency, 6 mode, 7 distances, 8 cone angles, 9 cone volume,
+10 the deferred settings' commit, 11 DirectSoundDoWork */
+unsigned long long oxbox_dsound_lab[12][2];
+#define DSOUND_LAB(kind, call) ({ unsigned long long dsound_lab_t0 = __builtin_ia32_rdtsc(); HRESULT dsound_lab_result = \
+	(call); oxbox_dsound_lab[kind][1] += __builtin_ia32_rdtsc() - dsound_lab_t0; oxbox_dsound_lab[kind][0]++; \
+	dsound_lab_result; })
+#define DSOUND_LAB_VOID(kind, call) { unsigned long long dsound_lab_t0 = __builtin_ia32_rdtsc(); call; \
+	oxbox_dsound_lab[kind][1] += __builtin_ia32_rdtsc() - dsound_lab_t0; oxbox_dsound_lab[kind][0]++; }
+#else
+#define DSOUND_LAB(kind, call) (call)
+#define DSOUND_LAB_VOID(kind, call) call;
+#endif
+
 /* ---------- constants */
 
 enum
@@ -1427,7 +1442,7 @@ static void dsound_channel_update(
 static void dsound_begin_scene(
 	void)
 {
-	DirectSoundDoWork();
+	DSOUND_LAB_VOID(11, DirectSoundDoWork());
 
 	if (strlen(dsound_error_string))
 	{
@@ -1479,7 +1494,7 @@ static void dsound_dispose(
 static void dsound_end_scene(
 	void)
 {
-	HRESULT result= IDirectSound_CommitDeferredSettings(dsound_globals.direct_sound);
+	HRESULT result= DSOUND_LAB(10, IDirectSound_CommitDeferredSettings(dsound_globals.direct_sound));
 
 	if (result<0)
 	{
@@ -1519,9 +1534,9 @@ static void dsound_end_scene(
 
 				if (channel->state!=_sound_channel_idle)
 				{
-					IDirectSoundStream_SetVolume(
+					DSOUND_LAB(4, IDirectSoundStream_SetVolume(
 						channel->stream,
-						dsound_volume_from_gain(dsound_globals.pause_gain*channel->gain, 0));
+						dsound_volume_from_gain(dsound_globals.pause_gain*channel->gain, 0)));
 				}
 			}
 		}
@@ -2086,7 +2101,7 @@ static void dsound_channel_set_I3DL2_properties(
 		i3dl2.Occlusion.lHFLevel= 0;
 	}
 
-	IDirectSoundStream_SetI3DL2Source(channel->stream, &i3dl2, DS3D_DEFERRED);
+	DSOUND_LAB(3, IDirectSoundStream_SetI3DL2Source(channel->stream, &i3dl2, DS3D_DEFERRED));
 
 	return;
 }
@@ -2373,10 +2388,10 @@ static void dsound_channel_set_location(
 
 	if (channel->spatialized!=spatialized || !dsound_globals.initialized)
 	{
-		HRESULT result= IDirectSoundStream_SetMode(
+		HRESULT result= DSOUND_LAB(6, IDirectSoundStream_SetMode(
 			channel->stream,
 			spatialized ? DS3DMODE_NORMAL : DS3DMODE_DISABLE,
-			DS3D_DEFERRED);
+			DS3D_DEFERRED));
 
 		channel->spatialized= spatialized;
 		spatialization_changed= TRUE;
@@ -2392,10 +2407,10 @@ static void dsound_channel_set_location(
 		!realcmp_epsilon(location->position.z, channel->position.z, 0.05f) ||
 		!dsound_globals.initialized)
 	{
-		HRESULT result= IDirectSoundStream_SetPosition(
+		HRESULT result= DSOUND_LAB(0, IDirectSoundStream_SetPosition(
 			channel->stream,
 			DSOUND_POINT3D(location->position),
-			DS3D_DEFERRED);
+			DS3D_DEFERRED));
 
 		if (result<0)
 		{
@@ -2417,10 +2432,10 @@ static void dsound_channel_set_location(
 			933,
 			valid_real_normal3d(&location->forward));
 
-		result= IDirectSoundStream_SetConeOrientation(
+		result= DSOUND_LAB(2, IDirectSoundStream_SetConeOrientation(
 			channel->stream,
 			DSOUND_VECTOR3D(location->forward),
-			DS3D_DEFERRED);
+			DS3D_DEFERRED));
 
 		if (result<0)
 		{
@@ -2435,10 +2450,10 @@ static void dsound_channel_set_location(
 		!realcmp_epsilon(location->translational_velocity.k, channel->translational_velocity.k, 0.01f) ||
 		!dsound_globals.initialized)
 	{
-		HRESULT result= IDirectSoundStream_SetVelocity(
+		HRESULT result= DSOUND_LAB(1, IDirectSoundStream_SetVelocity(
 			channel->stream,
 			DSOUND_VECTOR3D(location->translational_velocity),
-			DS3D_DEFERRED);
+			DS3D_DEFERRED));
 
 		if (result<0)
 		{
@@ -2491,9 +2506,9 @@ static void dsound_channel_set_properties(
 
 	if (!realcmp_epsilon(gain, channel->gain, 0.001f) || !dsound_globals.initialized)
 	{
-		HRESULT result= IDirectSoundStream_SetVolume(
+		HRESULT result= DSOUND_LAB(4, IDirectSoundStream_SetVolume(
 			channel->stream,
-			dsound_volume_from_gain(gain, 0));
+			dsound_volume_from_gain(gain, 0)));
 
 		if (result<0)
 		{
@@ -2509,9 +2524,9 @@ static void dsound_channel_set_properties(
 		{
 			unsigned long samples_per_second= sound_samples_per_second(
 				TEST_FLAG(channel->type_flags, _sound_channel_44k_bit));
-			HRESULT result= IDirectSoundStream_SetFrequency(
+			HRESULT result= DSOUND_LAB(5, IDirectSoundStream_SetFrequency(
 				channel->stream,
-				dsound_frequency_from_pitch(samples_per_second, properties->pitch));
+				dsound_frequency_from_pitch(samples_per_second, properties->pitch)));
 
 			if (result<0)
 			{
@@ -2526,10 +2541,10 @@ static void dsound_channel_set_properties(
 			if (!realcmp_epsilon(properties->maximum_distance, channel->maximum_distance, 0.05f) ||
 				!dsound_globals.initialized)
 			{
-				HRESULT result= IDirectSoundStream_SetMaxDistance(
+				HRESULT result= DSOUND_LAB(7, IDirectSoundStream_SetMaxDistance(
 					channel->stream,
 					properties->maximum_distance,
-					DS3D_DEFERRED);
+					DS3D_DEFERRED));
 
 				if (result<0)
 				{
@@ -2542,10 +2557,10 @@ static void dsound_channel_set_properties(
 			if (!realcmp_epsilon(properties->minimum_distance, channel->minimum_distance, 0.05f) ||
 				!dsound_globals.initialized)
 			{
-				HRESULT result= IDirectSoundStream_SetMinDistance(
+				HRESULT result= DSOUND_LAB(7, IDirectSoundStream_SetMinDistance(
 					channel->stream,
 					properties->minimum_distance,
-					DS3D_DEFERRED);
+					DS3D_DEFERRED));
 
 				if (result<0)
 				{
@@ -2559,11 +2574,11 @@ static void dsound_channel_set_properties(
 				!realcmp_epsilon(properties->cone_outside_angle, channel->cone_outside_angle, 0.034906585f) ||
 				!dsound_globals.initialized)
 			{
-				HRESULT result= IDirectSoundStream_SetConeAngles(
+				HRESULT result= DSOUND_LAB(8, IDirectSoundStream_SetConeAngles(
 					channel->stream,
 					dsound_angle_from_angle(properties->cone_inside_angle),
 					dsound_angle_from_angle(properties->cone_outside_angle),
-					DS3D_IMMEDIATE);
+					DS3D_IMMEDIATE));
 
 				if (result<0)
 				{
@@ -2577,10 +2592,10 @@ static void dsound_channel_set_properties(
 			if (!realcmp_epsilon(properties->cone_outside_gain, channel->cone_outside_gain, 0.001f) ||
 				!dsound_globals.initialized)
 			{
-				HRESULT result= IDirectSoundStream_SetConeOutsideVolume(
+				HRESULT result= DSOUND_LAB(9, IDirectSoundStream_SetConeOutsideVolume(
 					channel->stream,
 					dsound_volume_from_gain(properties->cone_outside_gain, 0),
-					DS3D_DEFERRED);
+					DS3D_DEFERRED));
 
 				if (result<0)
 				{

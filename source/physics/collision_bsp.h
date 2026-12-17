@@ -175,6 +175,11 @@ boolean collision_bsp_test_vector(
 	real_vector3d const *vector,
 	real maximum_t,
 	struct collision_bsp_test_vector_result *result);
+#if defined(HALO_XBOX_TARGET)
+/* oxbox (v1.317): the last sphere test's center's leaf (collision_bsp.c), or COLLISION_BSP_LEAF_UNKNOWN (bsp3d.h)
+when its walk didn't find it */
+long collision_bsp_sphere_center_leaf(void);
+#endif
 
 void render_debug_collision_surface(
 	struct collision_bsp *bsp,

@@ -815,6 +815,31 @@ short scenario_get_structure_reference_index_from_tag_index(
 	return result;
 }
 
+#if defined(HALO_XBOX_TARGET)
+void scenario_location_from_point(
+	struct location *location,
+	const real_point3d *point)
+{
+	scenario_location_from_leaf(location, point, COLLISION_BSP_LEAF_UNKNOWN);
+
+	return;
+}
+
+/* oxbox (v1.317): the point's location when its leaf in the level's BSP is already known (a sphere test's walk
+around it: collision_features_center_leaf), as scenario_location_from_point gives it; COLLISION_BSP_LEAF_UNKNOWN:
+looked up */
+void scenario_location_from_leaf(
+	struct location *location,
+	const real_point3d *point,
+	long leaf_index)
+{
+	long cluster_index;
+
+	location->leaf_index = leaf_index != COLLISION_BSP_LEAF_UNKNOWN ? leaf_index : bsp3d_test_point(
+		global_bsp3d_get(),
+		0,
+		point);
+#else
 void scenario_location_from_point(
 	struct location *location,
 	const real_point3d *point)
@@ -825,6 +850,7 @@ void scenario_location_from_point(
 		global_bsp3d_get(),
 		0,
 		point);
+#endif
 
 	if (location->leaf_index == NONE)
 	{

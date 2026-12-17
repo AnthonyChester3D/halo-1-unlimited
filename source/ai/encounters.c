@@ -580,6 +580,9 @@ static boolean encounter_definition_cluster_index_valid(
 struct data_array *encounter_data;
 struct platoon_datum *platoon_array;
 struct squad_datum *squad_array;
+/* oxbox (v1.317): how many each has room for on this map (game_state.c's tail pools lay them out) */
+static short squad_array_count = MAXIMUM_SQUADS_PER_MAP;
+static short platoon_array_count = MAXIMUM_PLATOONS_PER_MAP;
 struct data_array *pursuit_data;
 
 struct post_combat_possibility const global_empty_possibility =
@@ -603,6 +606,25 @@ short const global_post_combat_translation_table[NUMBER_OF_POST_COMBAT_BEHAVIOR_
 void encounters_initialize(
 	void)
 {
+#if defined(HALO_XBOX_TARGET) && defined(OXBOX_STRIP)
+	/* oxbox (v1.317): nothing uses these on a map without encounters: there they're one element each, and their
+	room is lent with the AI pools' (game_state.c's tail pools; a campaign level has them where they always were) */
+	encounter_data = game_state_ai_tail_pool_new("encounter", MAXIMUM_ENCOUNTERS, sizeof(struct encounter_datum),
+		(void **)&encounter_data, NULL);
+	match_assert("c:\\halo\\SOURCE\\ai\\encounters.c", 110, encounter_data);
+
+	squad_array = game_state_ai_tail_pool_new("squad", MAXIMUM_SQUADS_PER_MAP, sizeof(struct squad_datum),
+		(void **)&squad_array, &squad_array_count);
+	match_assert("c:\\halo\\SOURCE\\ai\\encounters.c", 113, squad_array);
+
+	platoon_array = game_state_ai_tail_pool_new("platoon", MAXIMUM_PLATOONS_PER_MAP, sizeof(struct platoon_datum),
+		(void **)&platoon_array, &platoon_array_count);
+	match_assert("c:\\halo\\SOURCE\\ai\\encounters.c", 116, platoon_array);
+
+	pursuit_data = game_state_ai_tail_pool_new("ai pursuit", MAXIMUM_EXAMINED_PURSUIT_POSITIONS_PER_MAP,
+		sizeof(struct pursuit_datum), (void **)&pursuit_data, NULL);
+	match_assert("c:\\halo\\SOURCE\\ai\\encounters.c", 119, pursuit_data);
+#else
 	encounter_data = game_state_data_new("encounter", MAXIMUM_ENCOUNTERS, sizeof(struct encounter_datum));
 	match_assert("c:\\halo\\SOURCE\\ai\\encounters.c", 110, encounter_data);
 
@@ -614,6 +636,7 @@ void encounters_initialize(
 
 	pursuit_data = game_state_data_new("ai pursuit", MAXIMUM_EXAMINED_PURSUIT_POSITIONS_PER_MAP, sizeof(struct pursuit_datum));
 	match_assert("c:\\halo\\SOURCE\\ai\\encounters.c", 119, pursuit_data);
+#endif
 
 	return;
 }
@@ -1763,14 +1786,15 @@ void encounters_initialize_for_new_map(
 
 	data_make_valid(encounter_data);
 	data_make_valid(pursuit_data);
+	/* oxbox (v1.317): as many as this map has room for (all of them but on a map without encounters) */
 	csmemset(
 		squad_array,
 		0,
-		MAXIMUM_SQUADS_PER_MAP * sizeof(struct squad_datum));
+		squad_array_count * sizeof(struct squad_datum));
 	csmemset(
 		platoon_array,
 		0,
-		MAXIMUM_PLATOONS_PER_MAP * sizeof(struct platoon_datum));
+		platoon_array_count * sizeof(struct platoon_datum));
 
 	for (encounter_index = 0;
 		encounter_index < scenario->ai_encounters.count;

@@ -1999,7 +1999,7 @@ void display_error_when_main_menu_loaded(
 
 	error(
 		_error_silent,
-		"there is already an error message queued for display at the main menu; ignoring this one");
+		"an error message already waits for the main menu: this one dropped");
 	return;
 }
 
@@ -2015,7 +2015,7 @@ void display_error_text_when_main_menu_loaded(
 
 	if (widget_globals.main_menu_deferred_error_code != NONE)
 	{
-		error(_error_silent, "there is already an error message queued for display at the main menu; ignoring this one");
+		error(_error_silent, "an error message already waits for the main menu: this one dropped");
 		return;
 	}
 	ustrncpy(queued_text, text, NUMBEROF(queued_text) - 1);

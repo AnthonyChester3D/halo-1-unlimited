@@ -120,6 +120,27 @@ symbols in this file:
 
 #define MAXIMUM_CLUSTER_SOUND_DISTANCE 256.f
 
+/* oxbox (v1.317): the obstruction ray reads only whether something is hit (collisions.h _collision_test_any_hit_bit) */
+#if defined(HALO_XBOX_TARGET)
+#define SOUND_RAY_ANY_HIT FLAG(_collision_test_any_hit_bit)
+#else
+#define SOUND_RAY_ANY_HIT 0
+#endif
+
+#if defined(OXBOX_SOUND_COUNT) || defined(OXBOX_SOUND_RAY_CHECK)
+/* lab: the sounds' costs (sound_manager.c logs them every 300 frames): 0 obstruction rays, 1 their cycles, 2 rays
+that hit the structure, 3 rays that hit anything; 7 rays checked against the whole test, 8 answers that differ */
+extern unsigned long long oxbox_sound_lab[16];
+#endif
+#if defined(OXBOX_SOUND_COUNT)
+#define SOUND_RAY_COUNT_BEGIN() unsigned long long sound_ray_t0 = __builtin_ia32_rdtsc()
+#define SOUND_RAY_COUNT_END(hit, type) (oxbox_sound_lab[1] += __builtin_ia32_rdtsc() - sound_ray_t0, \
+	oxbox_sound_lab[0]++, oxbox_sound_lab[2] += (hit) && (type) == _collision_result_structure, oxbox_sound_lab[3] += !!(hit))
+#else
+#define SOUND_RAY_COUNT_BEGIN()
+#define SOUND_RAY_COUNT_END(hit, type)
+#endif
+
 enum
 {
 	/* the native builds' larger pool of object looping sounds (halo_port_capacity.h) */
@@ -1051,23 +1072,49 @@ void compute_sound_obstruction(
 			{
 				real_vector3d listener_to_source;
 				struct collision_result collision;
+				boolean hit;
 
 				source->obstruction = 0.45f;
 				vector_from_points3d(
 					&camera->position,
 					&source->location.position,
 					&listener_to_source);
-				if (!collision_test_vector(
+				SOUND_RAY_COUNT_BEGIN();
+				hit = collision_test_vector(
 					FLAG(_collision_test_front_facing_surfaces_bit) |
 						FLAG(_collision_test_structure_bit) |
 						FLAG(_collision_test_media_bit) |
 						FLAG(_collision_test_objects_bit) |
 						FLAG(_collision_test_objects_scenery_bit) |
-						FLAG(_collision_test_objects_machines_bit),
+						FLAG(_collision_test_objects_machines_bit) |
+						SOUND_RAY_ANY_HIT,
 					&camera->position,
 					&listener_to_source,
 					NONE,
-					&collision))
+					&collision);
+				SOUND_RAY_COUNT_END(hit, collision.type);
+#if defined(OXBOX_SOUND_RAY_CHECK)
+				{
+					/* lab: the whole test too: its answer must be the same */
+					struct collision_result check;
+					boolean check_hit = collision_test_vector(
+						FLAG(_collision_test_front_facing_surfaces_bit) |
+							FLAG(_collision_test_structure_bit) |
+							FLAG(_collision_test_media_bit) |
+							FLAG(_collision_test_objects_bit) |
+							FLAG(_collision_test_objects_scenery_bit) |
+							FLAG(_collision_test_objects_machines_bit),
+						&camera->position,
+						&listener_to_source,
+						NONE,
+						&check);
+
+					oxbox_sound_lab[7]++;
+					if (!check_hit != !hit)
+						oxbox_sound_lab[8]++;
+				}
+#endif
+				if (!hit)
 				{
 					source->obstruction = 0.0f;
 					source->occlusion = 0.0f;

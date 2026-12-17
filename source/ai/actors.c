@@ -573,7 +573,14 @@ void actors_initialize(
 	actor_data = game_state_data_new("actor", MAXIMUM_ACTORS, sizeof(struct actor_datum));
 #endif
 	match_assert("c:\\halo\\SOURCE\\ai\\actors.c", 121, actor_data);
+#if defined(HALO_XBOX_TARGET) && defined(OXBOX_STRIP)
+	/* oxbox (v1.317): swarm actors come from encounters only: one on a map without them (game_state.c's tail
+	pools) */
+	swarm_data = game_state_ai_tail_pool_new("swarm", MAXIMUM_SWARMS, sizeof(struct swarm_datum),
+		(void **)&swarm_data, NULL);
+#else
 	swarm_data = game_state_data_new("swarm", MAXIMUM_SWARMS, sizeof(struct swarm_datum));
+#endif
 	match_assert("c:\\halo\\SOURCE\\ai\\actors.c", 124, swarm_data);
 #if defined(HALO_XBOX_TARGET) && defined(OXBOX_STRIP)
 	swarm_component_data = game_state_data_new_ai_pool("swarm component", MAXIMUM_SWARM_COMPONENTS,

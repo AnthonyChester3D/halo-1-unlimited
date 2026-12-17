@@ -656,6 +656,9 @@ static long distributed_game_state_time;
 /* the latest tick of each kind of unreliable message had from each sender
 (a machine, or the host), NONE for none */
 static long distributed_received_times[MAXIMUM_SENDERS][NUMBER_OF_DISTRIBUTED_MESSAGES];
+/* (v1.317) the host: each client machine that asked for the host's objects and has sent nothing else since (a client
+sends nothing but its ready until it has them) */
+static boolean distributed_machine_unready[MAXIMUM_SENDERS];
 /* the host: each client machine's clock, measured (CLIENT_CLOCK_WINDOW_MILLISECONDS):
 its latest tick, and its tick and the host's time as the window began
 (NONE: none begun); how many windows in a row it went fast, and whether
@@ -3916,6 +3919,7 @@ void network_distributed_new_game(
 	for (sender = 0; sender < MAXIMUM_SENDERS; sender++)
 	{
 		distributed_batches[sender].size = 0;
+		distributed_machine_unready[sender] = FALSE;
 		for (type = 0; type < NUMBER_OF_DISTRIBUTED_MESSAGES; type++)
 			distributed_received_times[sender][type] = NONE;
 	}
@@ -4869,6 +4873,13 @@ void network_distributed_handle_message(
 	if (machine_index != NONE)
 	{
 		distributed_note_client_clock(machine_index, header.game_time);
+		/* (v1.317: its first message past its ready: it has the host's objects, and takes the world's messages now) */
+		if (machine_index >= 0 && machine_index < MAXIMUM_SENDERS && distributed_machine_unready[machine_index] &&
+			header.type != _distributed_message_client_ready)
+		{
+			distributed_machine_unready[machine_index] = FALSE;
+			network_coop_machine_ready(machine_index);
+		}
 		if ((header.type == _distributed_message_player_prediction ||
 				header.type == _distributed_message_vehicle_prediction) &&
 			distributed_machine_clock_fast(machine_index))
@@ -5017,6 +5028,9 @@ void network_distributed_handle_message(
 	{
 		boolean loaded = distributed_machine_loaded(machine_index);
 
+		/* (v1.317: until its next message, network_coop_machine_ready) */
+		if (machine_index >= 0 && machine_index < MAXIMUM_SENDERS)
+			distributed_machine_unready[machine_index] = TRUE;
 		/* (its count 1: the client asks again, having failed to make one of
 		the host's objects) */
 		network_objects_client_asked(machine_index, header.count != 0);

@@ -617,6 +617,28 @@ void network_actors_new_game(
 	client_actor_count = 0;
 }
 
+/* (v1.317, the host, before this tick's network_actors_host_tick) whether that tick sends the unit's state: an actor
+drove it this tick (or it runs blindly) and it is a living AI unit, the rule that keeps it in the table there. It
+then goes to each client on the same ticks its object state would (network_objects_send_period), with its position,
+velocity and axes */
+boolean network_actors_host_sends(
+	long unit_index)
+{
+	short index;
+
+	if (game_connection() != _game_connection_network_server || !actor_unit_valid(unit_index))
+		return FALSE;
+	for (index = 0; index < host_actor_count; index++)
+	{
+		if (host_actors[index].unit_index == unit_index)
+		{
+			return host_actors[index].noted ||
+				TEST_FLAG(unit_get(unit_index)->unit.flags, _unit_running_blindly_bit);
+		}
+	}
+	return FALSE;
+}
+
 /* host: unit_control calls this when an actor drives its unit */
 void network_actors_note_control(
 	long unit_index,

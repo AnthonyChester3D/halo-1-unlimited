@@ -760,7 +760,7 @@ void bink_playback_start(
 	}
 	else
 	{
-		error(_error_immediate, "### ERROR bink failed to fucking steal some fucking memory from the fucking texture cache");
+		error(_error_immediate, "### ERROR bink got no memory from the texture cache");
 		bink_free_texture_cache();
 #if defined(HALO_XBOX_TARGET)
 		{

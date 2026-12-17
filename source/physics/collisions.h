@@ -54,6 +54,9 @@ enum
 	/* port: no players' bipeds (a player's own movement in a co-op game
 	without player collisions: network_coop_player_collisions) */
 	_collision_test_skip_player_bipeds_bit,
+	/* oxbox (v1.317): the caller reads only whether anything is hit (collision_test_vector's answer, not where or
+	what): once the structure is hit, the media and objects aren't looked at */
+	_collision_test_any_hit_bit,
 
 	NUMBER_OF_COLLISION_TEST_FLAGS,
 
@@ -197,6 +200,10 @@ void collision_neighbours_begin(
 	real radius);
 void collision_neighbours_end(
 	struct collision_neighbours *neighbours);
+
+/* oxbox (v1.317): the leaf of the last collision_get_features_in_sphere's center in the level's BSP, as
+bsp3d_test_point finds it, or COLLISION_BSP_LEAF_UNKNOWN (collision_bsp.h) */
+extern long collision_features_center_leaf;
 #endif
 boolean collision_fix_pill(
 	unsigned long flags,
