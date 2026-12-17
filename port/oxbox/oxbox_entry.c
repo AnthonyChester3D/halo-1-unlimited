@@ -1252,11 +1252,6 @@ static void read_settings(const char *path)
 			extern int oxbox_setting_log_pools;   /* (oxbox_diagnostics.c) */
 			oxbox_setting_log_pools = value != 0;
 		}
-		else if (same_text(name, "ai_lod"))
-		{
-			extern int oxbox_setting_ai_lod;   /* (source/ai/actors.c actors_update) */
-			oxbox_setting_ai_lod = value;
-		}
 		else if (same_text(name, "map_check"))
 		{
 			extern int oxbox_setting_map_check;

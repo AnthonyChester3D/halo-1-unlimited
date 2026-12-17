@@ -655,27 +655,6 @@ void network_actors_note_control(
 	actor->control = *control_data;
 }
 
-#if defined(HALO_XBOX_TARGET)
-/* host (v1.318, actors.c's AI level of detail): an actor resting this tick keeps its unit on its last control; the unit
-stays in the table with the control noted last (else network_actors_host_tick drops it as no longer driven) */
-void network_actors_note_kept(
-	long unit_index)
-{
-	short index;
-
-	if (game_connection() != _game_connection_network_server)
-		return;
-	for (index = 0; index < host_actor_count; index++)
-	{
-		if (host_actors[index].unit_index == unit_index)
-		{
-			host_actors[index].noted = TRUE;
-			return;
-		}
-	}
-}
-#endif
-
 /* host: an impulse or action for an AI unit, sent in the next few entries */
 static void note_action(
 	long unit_index,
