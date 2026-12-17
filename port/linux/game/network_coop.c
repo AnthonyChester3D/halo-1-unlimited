@@ -97,6 +97,7 @@ index and tag, since the map placed them at the same index everywhere.
 #include "interface/hud_messaging.h"
 #include "interface/hud_unit.h"
 #include "interface/hud_weapon.h"
+#include "items/items.h"
 #include "main/main.h"
 #include "models/model_animation_definitions.h"
 #include "models/model_definitions.h"
@@ -1976,12 +1977,25 @@ static void client_apply_attach(
 	long child_index = object_find((short)PIN(event->reals[0], -1.0f, 32767.0f), event->target, event->tag_index,
 		_object_mask_all);
 	long ancestor_index;
+	boolean off_map;
 
 	if (parent_index == NONE || child_index == NONE || parent_index == child_index)
 		return;
 	/* a resent attach this machine already has */
 	if (event->type == _coop_attach && object_get(child_index)->object.parent_object_index == parent_index)
 		return;
+	/* an item an update called carried is off the map and hidden here
+	(network_objects.c). One in a unit's inventory here waits for that unit's
+	next inventory. Any other goes back on the map for the attach, as an object
+	state would put it back; an inventory that takes it later takes it off
+	again. (objects_scripting_attach leaves a child with a parent as it is) */
+	off_map = event->type == _coop_attach && object_get(child_index)->object.parent_object_index == NONE &&
+		!TEST_FLAG(object_get(child_index)->object.flags, _object_connected_to_map_bit);
+	if (off_map && TEST_FLAG(_object_mask_item, object_get(child_index)->object.type) &&
+		TEST_FLAG(item_get(child_index)->item.flags, _item_attached_to_unit_bit))
+	{
+		return;
+	}
 	/* (not to one of its own children, which objects.c cannot do: copies
 	of the hierarchy that differ here, or a host's mistake) */
 	for (ancestor_index = object_get(parent_index)->object.parent_object_index; event->type == _coop_attach &&
@@ -1994,6 +2008,11 @@ static void client_apply_attach(
 		objects_scripting_detach(parent_index, child_index);
 	else
 	{
+		if (off_map)
+		{
+			object_reconnect_to_map(child_index, NULL);
+			object_set_visibility(child_index, TRUE);
+		}
 		objects_scripting_attach(parent_index, object_marker_name(parent_index, event->value), child_index,
 			object_marker_name(child_index, event->frame));
 	}
@@ -2893,6 +2912,25 @@ static void send_nav_point(
 	event->reals[0] = vertical_offset;
 }
 
+/* host: whether a nav point is on an object that is gone or dead, which a
+player's HUD drops (hud_update_nav_point_local_player). It is kept, not
+forgotten: the list is outside the checkpoint, and a revert brings the
+object back with the script that marked it already past. */
+static boolean host_nav_point_object_dead(
+	short index)
+{
+	struct object_datum *object;
+
+	if (host_hud_state.nav_points[index].kind != _coop_nav_point_team_object &&
+		host_hud_state.nav_points[index].kind != _coop_nav_point_unit_object)
+	{
+		return FALSE;
+	}
+	object = object_try_and_get(host_hud_state.nav_points[index].marker);
+
+	return !object || TEST_FLAG(object->object.damage_flags, _object_dead_bit);
+}
+
 void network_coop_note_nav_point(
 	short kind,
 	short nav_index,
@@ -2921,9 +2959,19 @@ void network_coop_note_nav_point(
 	}
 	if (index == host_hud_state.nav_point_count)
 	{
+		/* (full: one on a dead object makes way, the dead kept but never sent) */
 		if (index == MAXIMUM_NAV_POINTS)
-			return;
-		host_hud_state.nav_point_count++;
+		{
+			for (index = 0; index < host_hud_state.nav_point_count && !host_nav_point_object_dead(index); index++)
+			{
+			}
+			if (index == host_hud_state.nav_point_count)
+				return;
+		}
+		else
+		{
+			host_hud_state.nav_point_count++;
+		}
 	}
 	host_hud_state.nav_points[index].kind = kind;
 	host_hud_state.nav_points[index].nav_index = nav_index;
@@ -2953,6 +3001,11 @@ static void host_send_hud_state(
 	}
 	for (index = 0; index < host_hud_state.nav_point_count; index++)
 	{
+		/* (not one on a dead object: a script rarely takes one off a dead
+		enemy, and resent, it flashed up on every client until the client
+		dropped it again) */
+		if (host_nav_point_object_dead(index))
+			continue;
 		send_nav_point(host_hud_state.nav_points[index].kind, host_hud_state.nav_points[index].nav_index,
 			host_hud_state.nav_points[index].target, host_hud_state.nav_points[index].marker,
 			host_hud_state.nav_points[index].vertical_offset);

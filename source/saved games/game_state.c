@@ -125,6 +125,7 @@ symbols in this file:
 #include "lruv_cache.h"
 #include "memory_pool.h"
 #include "cluster_partitions.h"
+#include "cutscene/cinematics.h" /* port: cinematic_port_checkpoint */
 /* port: object_bounds_cache.c's */
 void object_bounds_cache_invalidate(void);
 
@@ -217,7 +218,9 @@ static game_state_after_load_proc after_load_procs[] =
 	director_initialize_for_saved_game,
 	scripted_hud_messages_clear,
 	/* port: restore matching homes or forget an unrelated disk/core load. */
-	coop_vehicles_after_load
+	coop_vehicles_after_load,
+	/* port: a cinematic's skip goes back to the checkpoint gone back to */
+	cinematic_port_checkpoint
 };
 
 /* ---------- public code */
@@ -396,6 +399,11 @@ void game_state_save(
 		game_state_globals.saved_game_valid = (game_state_write_to_file()!=FALSE);
 		platform_log("checkpoint: %s at %ld s (%ld KB, %lu ms)", game_state_globals.saved_game_valid ? "saved" : "NOT saved",
 			(long)(game_time_get() / 30), (long)(GAME_STATE_SIZE / 1024), system_milliseconds() - started);
+		if (game_state_globals.saved_game_valid)
+		{
+			/* port: (the one a cinematic's skip goes back to) */
+			cinematic_port_checkpoint();
+		}
 	}
 	/* port: never associate new players with an older or failed save. */
 	if (game_state_globals.saved_game_valid)
