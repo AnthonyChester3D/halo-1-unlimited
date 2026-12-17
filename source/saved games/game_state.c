@@ -123,6 +123,7 @@ symbols in this file:
 #include "lruv_cache.h"
 #include "memory_pool.h"
 #include "cluster_partitions.h"
+#include "cutscene/cinematics.h" /* port: cinematic_port_checkpoint */
 /* port: object_bounds_cache.c's */
 void object_bounds_cache_invalidate(void);
 
@@ -208,7 +209,9 @@ static game_state_after_load_proc after_load_procs[] =
 	game_state_set_revert_time,
 	player_control_fix_for_loaded_game_state,
 	director_initialize_for_saved_game,
-	scripted_hud_messages_clear
+	scripted_hud_messages_clear,
+	/* port: a cinematic's skip goes back to the checkpoint gone back to */
+	cinematic_port_checkpoint
 };
 
 /* ---------- public code */
@@ -384,6 +387,11 @@ void game_state_save(
 		game_state_globals.saved_game_valid = (game_state_write_to_file()!=FALSE);
 		platform_log("checkpoint: %s at %ld s (%ld KB, %lu ms)", game_state_globals.saved_game_valid ? "saved" : "NOT saved",
 			(long)(game_time_get() / 30), (long)(GAME_STATE_SIZE / 1024), system_milliseconds() - started);
+		if (game_state_globals.saved_game_valid)
+		{
+			/* port: (the one a cinematic's skip goes back to) */
+			cinematic_port_checkpoint();
+		}
 	}
 	main_start_time();
 	game_state_note_event("checkpoint saved");
