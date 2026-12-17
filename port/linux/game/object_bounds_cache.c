@@ -19,11 +19,8 @@ it too, its copy in memory the AI's pools leave unused on the map.
 #include <string.h>
 
 /* oxbox (v1.214): the copy lives in the room the AI's pools leave on a map that doesn't need it (cache_files.c, after
-the host's damage checks: object_bounds_cache_memory), 20 bytes an object (40 KB). v1.319: a map whose AI leaves no
-room (a campaign level) gets 40 KB of pages of its own while at least OBJECT_BOUNDS_LEAST_FREE_KB stays free, given
-back when the map closes (the console's a50/b30 fights: a moving body's gather tested ~110 far scenery objects in
-full, ~8% of the processor); with neither, every object is read as before. No epoch: invalidating fills the entries
-with NONE */
+the host's damage checks: object_bounds_cache_memory), 20 bytes an object (40 KB); none when there's no room (a
+campaign level's AI), and every object is read as before. No epoch: invalidating fills the entries with NONE */
 struct object_bounds
 {
 	long object_index;
@@ -32,24 +29,6 @@ struct object_bounds
 };
 
 static struct object_bounds *object_bounds;
-static void *object_bounds_pages;
-
-void *oxbox_pages_take(unsigned long bytes);
-void oxbox_pages_free(void *base);
-unsigned long oxbox_free_kb(void);
-
-#define OBJECT_BOUNDS_LEAST_FREE_KB 512
-
-void object_bounds_cache_map_closing(
-	void)
-{
-	object_bounds = NULL;
-	if (object_bounds_pages)
-	{
-		oxbox_pages_free(object_bounds_pages);
-		object_bounds_pages = NULL;
-	}
-}
 
 void object_bounds_cache_invalidate(
 	void)
@@ -64,20 +43,14 @@ void object_bounds_cache_memory(
 {
 	long size = (long)((MAXIMUM_OBJECTS_PER_MAP * sizeof(struct object_bounds) + 0xFFF) & ~0xFFFUL);
 
-	object_bounds_cache_map_closing();
+	object_bounds = NULL;
 	if (idle && *idle && *idle_size >= size)
 	{
 		object_bounds = (struct object_bounds *)*idle;
 		*idle = (byte *)*idle + size;
 		*idle_size -= size;
+		object_bounds_cache_invalidate();
 	}
-#if !defined(OXBOX_LAB_NO_BOUNDS_PAGES)   /* (lab: v1.318's rule, for a before-and-after) */
-	else if (idle && oxbox_free_kb() >= OBJECT_BOUNDS_LEAST_FREE_KB + (unsigned long)size / 1024)
-	{
-		object_bounds = (struct object_bounds *)(object_bounds_pages = oxbox_pages_take((unsigned long)size));
-	}
-#endif
-	object_bounds_cache_invalidate();
 }
 
 void object_bounds_cache_update(

@@ -657,13 +657,6 @@ void scenario_tags_unload(
 
 		structure_level_triangles_map_closing();
 	}
-	/* oxbox (v1.319): and collision's copy of the objects' bounding spheres lets go of its own pages, if it took any
-	(port/linux/game/object_bounds_cache.c) */
-	{
-		extern void object_bounds_cache_map_closing(void);
-
-		object_bounds_cache_map_closing();
-	}
 #endif
 	/* port: the menus' tags go, and the map's own table comes back
 	(port/linux/game/menu_tags.c): after the texture cache, which writes to
@@ -1555,8 +1548,7 @@ static void cache_file_lend_free_tag_memory(
 		game_state_ai_pools_lay_out(scenario, &idle, &idle_size);
 		/* (a network game's host takes the start of it for its damage checks) */
 		network_damage_check_memory(&idle, &idle_size);
-		/* (and every game, 40 KB of it for collision's copy of the objects' bounding spheres, v1.214; with no room, its
-		own pages, v1.319) */
+		/* (and every game, 40 KB of it for collision's copy of the objects' bounding spheres, v1.214) */
 		object_bounds_cache_memory(&idle, &idle_size);
 #if defined(OXBOX_CROSSPLAY)
 		/* (a client in someone else's PC game on a linked map, for its tag tables: port/linux/game/hmp_links.c) */
