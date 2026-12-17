@@ -83,9 +83,9 @@ symbols in this file:
 void network_distributed_tick(void);
 
 /* port: the tick loop's steps, timed in the profiling build */
-PROFILE_SECTION(game_time_network_distributed_tick_section, "network_distributed_tick")
+OXBOX_PROFILE_SECTION(game_time_network_distributed_tick_section, "network_distributed_tick")
 PROFILE_SECTION(game_time_render_interpolation_tick_section, "render_interpolation_tick")
-PROFILE_SECTION(game_time_game_frame_section, "game_frame")
+OXBOX_PROFILE_SECTION(game_time_game_frame_section, "game_frame")
 
 /* ---------- constants */
 
@@ -623,7 +623,7 @@ void game_time_update(
 						/* the distributed netcode's per-tick state (port: none of
 						the main menu's scene, which a lobby's machines do not share) */
 						if (!game_time_menu_scene())
-							profile_scope(game_time_network_distributed_tick_section, network_distributed_tick();)
+							oxbox_profile_scope(game_time_network_distributed_tick_section, network_distributed_tick();)
 					}
 				}
 
@@ -639,7 +639,7 @@ void game_time_update(
 		(port/linux/game/render_interpolation.c). The frames of one tick share
 		the fraction, so what they hang off is drawn where they put it. */
 		render_interpolation_frame_begin();
-		profile_scope(game_time_game_frame_section, game_frame(game_time_get_speed()*time_delta_sec);)
+		oxbox_profile_scope(game_time_game_frame_section, game_frame(game_time_get_speed()*time_delta_sec);)
 		render_interpolation_frame_end();
 	}
 	else

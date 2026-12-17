@@ -92,6 +92,8 @@ symbols in this file:
 #define OXBOX_PERF_WEATHER(particles, sprites, boxes, polyhedra)
 #endif
 
+#include "profile_sections.h" /* port: port/linux/include/profile_sections.h */
+
 /* ---------- constants */
 
 enum
@@ -319,6 +321,8 @@ static void weather_particle_system_render(
 	short local_player_index);
 
 /* ---------- globals */
+
+OXBOX_PROFILE_SECTION(weather_update_section, "weather_update")
 
 real const one_over_char_max = 1.f/255.f;
 
@@ -572,7 +576,9 @@ static void weather_particle_system_render(
 	struct structure_bsp *structure = global_structure_bsp_get();
 	short type_index;
 
-	weather_particle_system_update(local_player_index);
+	/* oxbox (v1.316): the flakes' own update (their physics, a frame) timed apart from their drawing in the perf log
+	(weather_update_ms, inside render_weather_ms) */
+	oxbox_profile_scope(weather_update_section, weather_particle_system_update(local_player_index);)
 
 	for (type_index = 0; type_index<weather_particle_system_type_count(definition); type_index++)
 	{

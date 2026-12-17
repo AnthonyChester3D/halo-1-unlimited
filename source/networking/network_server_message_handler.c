@@ -968,6 +968,9 @@ static struct network_game_server_client_machine *network_game_server_client_mac
 	return game_machine_index == machine_index ? machine : NULL;
 }
 
+/* port/linux/game/network_distributed.c's count of what a host sends (v1.316) */
+void network_distributed_traffic_sent(long machine_index, void const *message, word size, boolean reliable);
+
 /* the distributed netcode's per-tick state (port/linux/game/network_distributed.c),
 unreliably (a lost one is overtaken by the next) to one machine in the game */
 boolean network_distributed_server_send_to_machine(
@@ -1001,6 +1004,8 @@ boolean network_distributed_server_send_to_machine(
 		address = network_distributed_return_addresses[machine_index].address;
 	}
 	csmemcpy(buffer, message, size);
+	/* oxbox (v1.316): the host's upload, counted ("net up" lines) */
+	network_distributed_traffic_sent(machine_index, message, size, FALSE);
 	return network_game_server_write(network_game_server_get_connection(server), buffer, size, &address, 0);
 }
 
@@ -1027,6 +1032,7 @@ boolean network_distributed_server_send_to_machine_reliably(
 	if (!connection || !network_connection_active(connection))
 		return FALSE;
 	csmemcpy(buffer, message, size);
+	network_distributed_traffic_sent(machine_index, message, size, TRUE);
 #if !defined(HALO_XBOX_TARGET)
 	linked_map_translate_for_machine(buffer, size, machine_index);
 #endif
@@ -1059,6 +1065,7 @@ boolean network_distributed_server_send_to_all_reliably(
 			if (connection && network_connection_active(connection) && size <= sizeof(buffer))
 			{
 				csmemcpy(buffer, message, size);
+				network_distributed_traffic_sent(machine_index, message, size, TRUE);
 #if !defined(HALO_XBOX_TARGET)
 				linked_map_translate_for_machine(buffer, size, machine_index);
 #endif

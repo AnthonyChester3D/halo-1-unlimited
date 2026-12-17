@@ -13,6 +13,10 @@ opence.ini (read again here, D:\ then T:\, the later winning):
 	perf_log = 1             on
 	perf_slow_frame_ms = 34  a frame longer than this gets a line of its own (S)
 	perf_gpu_sample_ms = 1   how often the graphics chip is asked whether it's busy (gpu_busy_pct); 0: never
+	perf_gpu_steps = 1       (v1.316) the graphics chip's time by drawing step: at each step's end the frame's commands
+	                         are sent and waited for, and the busy samples since the last step's end are that step's;
+	                         a sweep run then logs "perf sweep: graphics chip by step". It costs frame rate (the
+	                         processor and the chip no longer work at once): a pass of its own, not the normal sweep
 
 The log: a CSV file a map session, perf\<map>_<yyyymmdd-hhmmss>.csv beside the XBE (T:\perf when the XBE's folder
 can't be written; the time is the console's clock, UTC). Header lines start with #:
@@ -326,6 +330,12 @@ enum
 	a host) */
 	_section_game_frame,
 	_section_network_distributed_tick,
+	/* (v1.316: the sounds' time: sound_render (sound_manager.c, at each frame's drawing's start: the listener, each
+	playing sound's place, gain and obstruction) and game_sound_update (game.c's frame step: looping sounds, the
+	scripted ones, the obstruction rays' cache)) */
+	_section_sound_render,
+	_section_game_sound_update,
+	_section_weather_update,  /* (v1.316: the weather's flakes moved, inside render_weather) */
 	NUMBER_OF_SECTIONS,
 
 	/* (a profile section's field_C: this tag and its slot, 0xFFFF for one the log leaves alone) */
@@ -343,6 +353,9 @@ static char const *const section_names[NUMBER_OF_SECTIONS] =
 	"objects_update",
 	"game_frame",
 	"network_distributed_tick",
+	"sound_render",
+	"game_sound_update",
+	"weather_update",
 };
 static struct
 {
@@ -424,6 +437,18 @@ static unsigned long inline_mark_cycles, hook_call_cycles;
 static volatile __int64 writer_pass_start, writer_pass_end;
 
 static struct oxbox_perf_hooks perf_hooks;
+
+/* v1.316, opence.ini perf_gpu_steps: the graphics chip's busy samples (gpu_sample) since the last drawing step's end
+(perf_mark waits for the chip there), and this frame's by step: a step's are the ones from its start to its end, as
+the chip worked on nothing else then. _oxbox_perf_draw_start's are the frame's before its drawing: the last frame's
+present and what followed its last step. */
+static boolean gpu_steps;
+static volatile long gpu_step_pending;
+static unsigned long gpu_step_frame[NUMBER_OF_OXBOX_PERF_STEPS];
+/* (the waits' time this frame, kept out of the steps' processor times) */
+static unsigned long gpu_step_wait_frame;
+/* (a wait longer than this gives up: the chip on something that never ends) */
+#define GPU_STEP_WAIT_LIMIT_CYCLES (733333333UL / 5)
 
 static void window_reset(void);
 static unsigned long session_hook_calls, session_frames, hook_calls_at_window_start;
@@ -1006,7 +1031,11 @@ static void __stdcall gpu_sample(
 
 		gpu_samples++;
 		if (D3DDevice_IsBusy())
+		{
 			gpu_busy_samples++;
+			if (gpu_steps)
+				gpu_step_pending++;
+		}
 		gpu_sample_cycles += cycles_now() - start;
 	}
 }
@@ -1249,6 +1278,8 @@ static char const frame_fields[] =
 	"render_contrails_ms,render_transparent_ms,render_detail_objects_ms,render_hud_ms,render_other_ms,"
 	/* (v1.298, P rows: two profile sections, ms a frame) */
 	"game_frame_ms,network_tick_ms,"
+	/* (v1.316, P rows: the sounds' two profile sections, ms a frame) */
+	"sound_render_ms,sound_update_ms,weather_update_ms,"
 	/* (phase 2, P rows only: counts a frame) */
 	"objects_drawn,objects_updated,actors_active,effects_alive,particles_alive,dynamic_lights,level_triangles,"
 	"clusters_rendered,dynamic_triangles,dynamic_triangles_peak,"
@@ -1303,6 +1334,7 @@ static short const window_time_columns[] =
 	STEP_COLUMN(_oxbox_perf_draw_detail_objects), HUD_COLUMN,
 	STEP_COLUMN(_oxbox_perf_draw_other),   /* (and _oxbox_perf_draw_end's) */
 	_section_game_frame, _section_network_distributed_tick,
+	_section_sound_render, _section_game_sound_update, _section_weather_update,
 };
 enum { NUMBER_OF_WINDOW_COUNT_COLUMNS = 10 };
 
@@ -2672,6 +2704,8 @@ static struct
 	__int64 under[4];                           /* (frames longer than 34, 41, 51, 68 ms) */
 	unsigned long frames, histogram[SWEEP_HISTOGRAM];
 	unsigned long gpu_busy, gpu_samples, texture_bytes, texture_waits;
+	unsigned long gpu_steps[NUMBER_OF_OXBOX_PERF_STEPS];   /* (v1.316 perf_gpu_steps: busy samples by drawing step) */
+	unsigned __int64 gpu_step_waits;
 	unsigned long objects_peak, actors_peak, particles_peak, effects_peak, free_kb_min;
 	unsigned __int64 columns[NUMBEROF(window_time_columns)];
 	unsigned long level_triangles, window_frames;   /* (the P rows' seconds the run measured, and their frames) */
@@ -3412,6 +3446,82 @@ static void sweep_map_info(
 	}
 }
 
+/* v1.316, opence.ini perf_gpu_steps: the run's graphics chip time by drawing step, in ms a frame, the biggest
+first: the P rows' drawing column names for the steps that have one, the HUD's parts (and the screen flash and the
+menus) as "hud", the window's end with render_other's, and "before_drawing" for the frame's time before its first
+step (the last frame's present) */
+static void sweep_gpu_steps_log(
+	void)
+{
+	enum { BUCKETS = 32 };
+	char const *names[BUCKETS];
+	unsigned long samples[BUCKETS], total = 0;
+	long buckets = 0, step, n, shown;
+	char text[480];
+	long length;
+	double ms;
+
+	if (!gpu_steps || !sweep.frames || !perf.gpu_sample_ms)
+		return;
+	for (step = _oxbox_perf_draw_start; step < NUMBER_OF_OXBOX_PERF_STEPS; step++)
+	{
+		char const *name = NULL;
+		long column;
+
+		if (!sweep.gpu_steps[step])
+			continue;
+		if (step == _oxbox_perf_draw_start)
+			name = "before_drawing";
+		else if (step >= _oxbox_perf_hud_screen_effect)
+			name = "hud";
+		else
+		{
+			long find = step == _oxbox_perf_draw_end ? _oxbox_perf_draw_other : step;
+
+			for (column = 0; column < (long)NUMBEROF(window_time_columns); column++)
+			{
+				if (window_time_columns[column] == STEP_COLUMN(find))
+				{
+					name = sweep.column_names[column];
+					break;
+				}
+			}
+			if (!name)
+				name = "other";
+		}
+		for (n = 0; n < buckets && strcmp(names[n], name); n++)
+			;
+		if (n == buckets)
+		{
+			if (buckets == BUCKETS)
+				continue;
+			names[buckets] = name;
+			samples[buckets++] = 0;
+		}
+		samples[n] += sweep.gpu_steps[step];
+		total += sweep.gpu_steps[step];
+	}
+	ms = (double)perf.gpu_sample_ms / (double)sweep.frames;
+	length = _snprintf(text, sizeof(text), "perf sweep: graphics chip by step, %s run %ld: %.1f ms a frame busy, "
+		"%.1f ms a frame waited for (perf_gpu_steps):", sweep.key, sweep.run, total * ms,
+		cycles_to_ms((double)sweep.gpu_step_waits) / sweep.frames);
+	for (shown = 0; shown < 12 && length > 0 && length < (long)sizeof(text) - 40; shown++)
+	{
+		long best = NONE;
+
+		for (n = 0; n < buckets; n++)
+		{
+			if (samples[n] && (best == NONE || samples[n] > samples[best]))
+				best = n;
+		}
+		if (best == NONE)
+			break;
+		length += _snprintf(text + length, sizeof(text) - length, " %s %.2f", names[best], samples[best] * ms);
+		samples[best] = 0;
+	}
+	platform_log("%s", text);
+}
+
 /* the measures cleared, for a run starting (or written without one) */
 static void sweep_clear_measures(
 	void)
@@ -3422,6 +3532,8 @@ static void sweep_clear_measures(
 	sweep.frames = 0;
 	memset(sweep.histogram, 0, sizeof(sweep.histogram));
 	sweep.gpu_busy = sweep.gpu_samples = sweep.texture_bytes = sweep.texture_waits = 0;
+	memset(sweep.gpu_steps, 0, sizeof(sweep.gpu_steps));
+	sweep.gpu_step_waits = 0;
 	sweep.objects_peak = sweep.actors_peak = sweep.particles_peak = sweep.effects_peak = 0;
 	sweep.free_kb_min = 0;
 	memset(sweep.columns, 0, sizeof(sweep.columns));
@@ -3567,6 +3679,7 @@ static void sweep_row(
 	line.text[line.length++] = '\r';
 	line.text[line.length++] = '\n';
 	sweep_append(line.text, line.length);
+	sweep_gpu_steps_log();
 	sweep.have |= (unsigned char)(1 << sweep.run);
 	sweep_take(sweep_find(sweep_hash(sweep.key), sweep.identity, TRUE), sweep.run, status,
 		sweep.frames && seconds > 0.0 ? sweep.frames / seconds : 0.0,
@@ -5531,6 +5644,17 @@ static void perf_mark(
 
 	window.mark_last = now;
 	session_hook_calls++;
+	if (gpu_steps && step >= _oxbox_perf_draw_start && step < NUMBER_OF_OXBOX_PERF_STEPS && global_d3d_device)
+	{
+		/* (the step's commands sent, and the chip waited for: its samples since the last wait are this step's; the
+		wait itself is in no step's processor time) */
+		IDirect3DDevice8_KickPushBuffer(global_d3d_device);
+		while (D3DDevice_IsBusy() && cycles_now() - now < GPU_STEP_WAIT_LIMIT_CYCLES)
+			;
+		gpu_step_frame[step] += (unsigned long)__atomic_exchange_n(&gpu_step_pending, 0, __ATOMIC_SEQ_CST);
+		window.mark_last = cycles_now();
+		gpu_step_wait_frame += window.mark_last - now;
+	}
 	if (step == _oxbox_perf_draw_start || step < 0 || step >= NUMBER_OF_OXBOX_PERF_STEPS)
 		return;
 	window.steps[step] += elapsed;
@@ -6324,6 +6448,20 @@ static void perf_frame(
 	session_frames++;
 	if (sweep.measuring)
 		sweep_sample(&sample, now);
+	if (gpu_steps)
+	{
+		long step;
+
+		for (step = 0; step < NUMBER_OF_OXBOX_PERF_STEPS; step++)
+		{
+			if (sweep.measuring)
+				sweep.gpu_steps[step] += gpu_step_frame[step];
+			gpu_step_frame[step] = 0;
+		}
+		if (sweep.measuring)
+			sweep.gpu_step_waits += gpu_step_wait_frame;
+		gpu_step_wait_frame = 0;
+	}
 
 	/* this second */
 	perf.second.frames++;
@@ -6452,6 +6590,8 @@ static void read_settings(
 			sweep.ffa = value != 0;
 		else if (!strcmp(name, "perf_sweep_views"))
 			sweep.views_rounds = value != 0;
+		else if (!strcmp(name, "perf_gpu_steps"))
+			gpu_steps = value != 0;
 		else if (!strcmp(name, "perf_sweep_redo"))
 			sweep.redo_all = value != 0;
 		else if (!strcmp(name, "perf_sweep_seconds") && value >= 10)
