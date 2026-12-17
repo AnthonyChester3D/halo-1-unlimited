@@ -150,6 +150,8 @@ extern boolean recover_saved_games_hack;
 struct scenario;
 struct data_array *game_state_data_new_ai_pool(const char *name, short campaign_count, short multiplayer_count,
 	short few_count, short size, struct data_array **owner);
+/* (v1.317: the encounters' arrays, made where they always were, right after the block, and laid out with it) */
+void *game_state_ai_tail_pool_new(const char *name, short count, short size, void **owner, short *element_count);
 void game_state_ai_pools_lay_out(struct scenario const *scenario, void **idle, long *idle_size);
 #endif
 

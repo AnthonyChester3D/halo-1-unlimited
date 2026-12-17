@@ -298,9 +298,17 @@ the frame's share of a tick. This is the ticks the current update crosses. */
 static long weather_particle_update_ticks = 1;
 
 static void weather_particle_update_physics(
-	short local_player_index,
-	short type_index,
-	short particle_index);
+	struct weather_particle_system *system,
+	struct weather_particle_type const *type,
+	struct weather_particle_type_definition const *type_definition,
+	struct point_physics_definition const *physics_definition,
+	unsigned long flags,
+	real jitter,
+	short particle_index,
+	struct weather_particle *particle);
+static real weather_particle_wrap_coordinate(
+	real value,
+	real box_width);
 static void weather_particle_system_build_clipping_planes(
 	real_plane3d *planes,
 	real far_clip_distance);
@@ -330,6 +338,24 @@ boolean weather = TRUE;
 
 static struct weather_particle_system_globals weather_particle_system_globals = { 0 };
 struct data_array *weather_particle_data;
+
+#if defined(OXBOX_WEATHER_CHECK)
+/* lab: v1.317's shortcuts checked against the old way, bit for bit: kind 0 a flake's sprite index (fmod), 1 its place
+and speed after point_physics_update (location test kept, or skipped), 2 its wrapped place (fmod); compared values and
+differences, logged every 300 frames by weather_particle_systems_render */
+static unsigned long weather_check_lab[3][2];
+static unsigned long weather_check_frames;
+
+static void weather_check_note(
+	int kind,
+	real got,
+	real want)
+{
+	weather_check_lab[kind][0]++;
+	if (*(unsigned long *)&got != *(unsigned long *)&want)
+		weather_check_lab[kind][1]++;
+}
+#endif
 
 /* ---------- public code */
 
@@ -554,14 +580,46 @@ static void weather_particle_system_update(
 			0.f, 1.f);
 		weather_particle_system_update_particle_count(local_player_index, type_index, scale);
 
-		for (particle_index = type->first_particle_index; particle_index!=NONE; particle_index = particle->next_particle_index)
+		if (type->first_particle_index!=NONE)
 		{
-			particle = datum_get(weather_particle_data, particle_index);
-			particle->sprite_index = (real)fmod(
-				particle->sprite_index+= particle->animation_rate*system->time_delta_sec,
-				TAG_BLOCK_GET_ELEMENT(&bitmap_group->sequences, particle->sequence_index, struct bitmap_group_sequence)->sprites.count);
-			particle->rotation+= (particle_index&1 ? -1 : 1)*particle->rotation_rate*system->time_delta_sec;
-			weather_particle_update_physics(local_player_index, type_index, particle_index);
+			/* oxbox (v1.317): what each flake's update looked up again for itself (its system, definition, type, type
+			definition, physics definition, point physics flags and drift distance) looked up once a type: the same
+			values, the same calls in the same order for each flake */
+			struct point_physics_definition const *physics_definition = point_physics_definition_get(type_definition->physics.index);
+			unsigned long flags = system->under_water ?
+				FLAG(_point_physics_ignore_position_bit)|FLAG(_point_physics_ignore_position_under_water_bit)|FLAG(_point_physics_force_no_collisions_bit) :
+				FLAG(_point_physics_ignore_position_bit)|FLAG(_point_physics_force_no_collisions_bit);
+			real jitter = 0.001f*system->time_delta_sec*TICKS_PER_SECOND;
+
+#if defined(HALO_XBOX_TARGET)
+			/* oxbox (v1.317): a flake tests nothing (no structure, no water), so point_physics_update's collision test
+			gave it only its new place and the location there: a whole point test of the level (bsp3d_test_point) a
+			flake a frame, at the flake's place in its box (0 to the box's width, not where it is drawn), into the
+			system's location, which nothing reads before weather_particle_systems_render sets it again from the
+			camera. Asked to keep the location, point_physics_update moves it the same (v*dt + p) and skips the test */
+			flags|= FLAG(_point_physics_keep_location_bit);
+#endif
+
+			for (particle_index = type->first_particle_index; particle_index!=NONE; particle_index = particle->next_particle_index)
+			{
+				real sprite_index;
+				long sprite_count;
+
+				particle = datum_get(weather_particle_data, particle_index);
+				sprite_index = particle->sprite_index + particle->animation_rate*system->time_delta_sec;
+				sprite_count = TAG_BLOCK_GET_ELEMENT(&bitmap_group->sequences, particle->sequence_index, struct bitmap_group_sequence)->sprites.count;
+#if defined(OXBOX_WEATHER_CHECK)
+				weather_check_note(0, sprite_index<(real)sprite_count && sprite_index>-(real)sprite_count ?
+					sprite_index : (real)fmod(sprite_index, sprite_count), (real)fmod(sprite_index, sprite_count));
+#endif
+				/* oxbox (v1.317): fmod of a value within the divisor either side is that value (fmod is exact): the x87
+				remainder only for one that ran past the sequence's end */
+				particle->sprite_index = sprite_index<(real)sprite_count && sprite_index>-(real)sprite_count ?
+					sprite_index : (real)fmod(sprite_index, sprite_count);
+				particle->rotation+= (particle_index&1 ? -1 : 1)*particle->rotation_rate*system->time_delta_sec;
+				weather_particle_update_physics(system, type, type_definition, physics_definition, flags, jitter,
+					(short)particle_index, particle);
+			}
 		}
 	}
 
@@ -804,6 +862,18 @@ void weather_particle_systems_render(
 			}
 		}
 	}
+#if defined(OXBOX_WEATHER_CHECK)
+	if (++weather_check_frames>=300)
+	{
+		void platform_log(char const *format, ...);
+
+		platform_log("weather check: sprite %lu of %lu differ, moved %lu of %lu, wrapped %lu of %lu",
+			weather_check_lab[0][1], weather_check_lab[0][0], weather_check_lab[1][1], weather_check_lab[1][0],
+			weather_check_lab[2][1], weather_check_lab[2][0]);
+		csmemset(weather_check_lab, 0, sizeof(weather_check_lab));
+		weather_check_frames = 0;
+	}
+#endif
 
 	return;
 }
@@ -895,14 +965,10 @@ static void weather_particle_system_wrap_point(
 	real_point3d const *point,
 	real_point3d *result)
 {
-	real offset;
-
-	offset = point->x<0.f ? box_width : 0.f;
-	result->x = (real)fmod(point->x, box_width) + offset;
-	offset = point->y<0.f ? box_width : 0.f;
-	result->y = (real)fmod(point->y, box_width) + offset;
-	offset = point->z<0.f ? box_width : 0.f;
-	result->z = (real)fmod(point->z, box_width) + offset;
+	/* oxbox (v1.317): each coordinate as before, through weather_particle_wrap_coordinate */
+	result->x = weather_particle_wrap_coordinate(point->x, box_width);
+	result->y = weather_particle_wrap_coordinate(point->y, box_width);
+	result->z = weather_particle_wrap_coordinate(point->z, box_width);
 
 	return;
 }
@@ -981,19 +1047,15 @@ static void weather_particle_system_box_offset_from_point3d(
 }
 
 static void weather_particle_update_physics(
-	short local_player_index,
-	short type_index,
-	short particle_index)
+	struct weather_particle_system *system,
+	struct weather_particle_type const *type,
+	struct weather_particle_type_definition const *type_definition,
+	struct point_physics_definition const *physics_definition,
+	unsigned long flags,
+	real jitter,
+	short particle_index,
+	struct weather_particle *particle)
 {
-	struct weather_particle_system *system = weather_particle_system_get(local_player_index);
-	struct weather_particle_system_definition *definition = weather_particle_system_definition_get(system->definition_index);
-	struct weather_particle_type *type = weather_particle_system_get_type(system, type_index);
-	struct weather_particle_type_definition *type_definition = TAG_BLOCK_GET_ELEMENT(
-		&definition->particle_types,
-		type_index,
-		struct weather_particle_type_definition);
-	struct weather_particle *particle = datum_get(weather_particle_data, particle_index);
-	unsigned long flags;
 	real_vector3d random_direction;
 
 	if ((type_definition->acceleration_lower_bound!=0.f || type_definition->acceleration_upper_bound!=0.f) &&
@@ -1020,12 +1082,20 @@ static void weather_particle_update_physics(
 	{
 		unsigned long seed = particle_index;
 
-		flags = system->under_water ?
-			FLAG(_point_physics_ignore_position_bit)|FLAG(_point_physics_ignore_position_under_water_bit)|FLAG(_point_physics_force_no_collisions_bit) :
-			FLAG(_point_physics_ignore_position_bit)|FLAG(_point_physics_force_no_collisions_bit);
+#if defined(OXBOX_WEATHER_CHECK)
+		/* lab: the same flake moved the old way too (its location test into a copy of the system's location), the two
+		places and speeds compared bit for bit */
+		real_point3d check_position = particle->position;
+		real_vector3d check_velocity = particle->velocity;
+		struct location check_location = system->location;
+
+		point_physics_update(flags & ~FLAG(_point_physics_keep_location_bit), physics_definition, &check_location,
+			system->weather_palette_index, &check_position, &check_velocity, NULL, NULL, NULL, particle->radius,
+			system->time_delta_sec);
+#endif
 		point_physics_update(
 			flags,
-			point_physics_definition_get(type_definition->physics.index),
+			physics_definition,
 			&system->location,
 			system->weather_palette_index,
 			&particle->position,
@@ -1035,9 +1105,44 @@ static void weather_particle_update_physics(
 			NULL,
 			particle->radius,
 			system->time_delta_sec);
-		point_from_line3d(&particle->position, seed_random_direction3d(&seed, &random_direction), 0.001f*system->time_delta_sec*TICKS_PER_SECOND, &particle->position);
+#if defined(OXBOX_WEATHER_CHECK)
+		weather_check_note(1, particle->position.x, check_position.x);
+		weather_check_note(1, particle->position.y, check_position.y);
+		weather_check_note(1, particle->position.z, check_position.z);
+		weather_check_note(1, particle->velocity.i, check_velocity.i);
+		weather_check_note(1, particle->velocity.j, check_velocity.j);
+		weather_check_note(1, particle->velocity.k, check_velocity.k);
+#endif
+		point_from_line3d(&particle->position, seed_random_direction3d(&seed, &random_direction), jitter, &particle->position);
 	}
+#if defined(OXBOX_WEATHER_CHECK)
+	{
+		real_point3d check_position;
+
+		check_position.x = (real)fmod(particle->position.x, type->box_width) + (particle->position.x<0.f ? type->box_width : 0.f);
+		check_position.y = (real)fmod(particle->position.y, type->box_width) + (particle->position.y<0.f ? type->box_width : 0.f);
+		check_position.z = (real)fmod(particle->position.z, type->box_width) + (particle->position.z<0.f ? type->box_width : 0.f);
+		weather_particle_system_wrap_point(type->box_width, &particle->position, &particle->position);
+		weather_check_note(2, particle->position.x, check_position.x);
+		weather_check_note(2, particle->position.y, check_position.y);
+		weather_check_note(2, particle->position.z, check_position.z);
+	}
+#else
 	weather_particle_system_wrap_point(type->box_width, &particle->position, &particle->position);
+#endif
 
 	return;
+}
+
+/* oxbox (v1.317): weather_particle_system_wrap_point's answer for one coordinate. fmod is exact, so for a value within
+the box's width either side (a flake moves a few hundredths a frame: nearly all of them) fmod gives the value itself:
+the x87 remainder (and its trip through doubles) only for the others. The same offset is added, so -0 still comes out +0 */
+static __attribute__((noinline)) real weather_particle_wrap_coordinate(
+	real value,
+	real box_width)
+{
+	real offset = value<0.f ? box_width : 0.f;
+	real remainder = value<box_width && value>-box_width ? value : (real)fmod(value, box_width);
+
+	return remainder + offset;
 }

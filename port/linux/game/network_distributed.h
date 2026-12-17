@@ -420,6 +420,8 @@ word network_chat_config_entry_size(void);
 /* ---------- prototypes/NETWORK_ACTORS.C */
 
 void network_actors_new_game(void);
+/* (v1.317, the host, before network_actors_host_tick) whether this tick sends the unit's actor state */
+boolean network_actors_host_sends(long unit_index);
 /* (the host, after each tick) the units its actors drove this tick, to
 each client */
 void network_actors_host_tick(void);
@@ -433,6 +435,12 @@ void network_actors_drive(void);
 /* ---------- prototypes/NETWORK_COOP.C */
 
 void network_coop_new_game(void);
+/* (v1.317) the map's objects placed, before the first tick (network_objects_placed): a co-op host records its device
+groups' starting state */
+void network_coop_objects_placed(void);
+/* (v1.317, the host) a client machine has the host's objects (its first message past its ready): what a late joiner
+lacks goes again on the next tick */
+void network_coop_machine_ready(long machine_index);
 /* after each tick, on the host and on a client */
 void network_coop_host_tick(void);
 void network_coop_client_tick(void);

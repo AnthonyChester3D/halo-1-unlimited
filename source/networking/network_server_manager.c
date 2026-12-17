@@ -5537,7 +5537,7 @@ void network_game_server_port_set_cooperative(
 	server->game.maximum_players = MIN(16, MAXIMUM_NETWORK_PLAYER_COUNT);
 #endif
 	if (!network_game_server_send_game_data_pregame(server))
-		network_event("network_game_server_port_set_cooperative() failed to send updated game settings to clients");
+		network_event("co-op: game settings not sent to clients");
 
 	return;
 }

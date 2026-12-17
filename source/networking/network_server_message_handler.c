@@ -1127,7 +1127,7 @@ boolean network_game_server_send_message_to_all_machines(
 					1))
 				{
 					network_event(
-						"network_game_server_write() failed in network_game_server_send_message_to_all_machines()");
+						"server: a message to all machines failed");
 					result = FALSE;
 				}
 			}

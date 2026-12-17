@@ -1155,8 +1155,15 @@ campaign level, a quarter for a multiplayer map with encounters, a few for any o
 menus). What a map leaves of the block is lent to the texture cache until the map closes (cache_files.c). The
 pools are empty at that point (each map's AI starts afresh), and a map's layout is the same every time it loads,
 so a checkpoint finds them where it left them. A map that lends some of the block saves no checkpoint (that
-memory holds textures then): multiplayer maps keep none anyway. */
-#define GAME_STATE_AI_POOL_MAXIMUM 4
+memory holds textures then): multiplayer maps keep none anyway.
+
+v1.317: the encounters' arrays (swarms, encounters, squads, platoons, pursuits: 64 KB), which nothing uses on a map
+without encounters, are the block's tail pools: made as they always were, by game_state_malloc, right after the
+block (where they always lay), but laid out with it. A campaign level has each at its own place, as before (the
+game state's layout and its allocation checksum are the same: older saves load); a multiplayer map with
+encounters packs them, whole, after the quarter-sized pools; any other map packs them at one element each, so
+their room is lent with the rest. */
+#define GAME_STATE_AI_POOL_MAXIMUM 8
 
 enum
 {
@@ -1166,31 +1173,55 @@ enum
 	NUMBER_OF_GAME_STATE_AI_POOL_SIZES
 };
 
+enum
+{
+	_game_state_ai_pool_group_block,    /* in the block (HALO_PORT_GAME_STATE_AI_POOLS_SIZE) */
+	_game_state_ai_pool_group_tail,     /* after it (the encounters' arrays, v1.317) */
+	NUMBER_OF_GAME_STATE_AI_POOL_GROUPS
+};
+
 static struct
 {
 	byte *block;
 	long pool_count;
+	long tail_size;                     /* the tail pools' bytes at campaign sizes, right after the block */
 	struct
 	{
 		char const *name;
 		short counts[NUMBER_OF_GAME_STATE_AI_POOL_SIZES];
 		short size;
-		struct data_array **owner;
+		short group;
+		void **owner;
+		short *element_count;           /* elements alone: how many a map has room for (NULL: a data array) */
 		long allocation_index;
 	} pools[GAME_STATE_AI_POOL_MAXIMUM];
 	short sizes;                        /* the layout in place (NONE: the first map's not laid out yet) */
 	boolean lending;                    /* the layout leaves some of the block to lend */
-} game_state_ai_pools = { NULL, 0, { { 0 } }, NONE, FALSE };
+} game_state_ai_pools = { NULL, 0, 0, { { 0 } }, NONE, FALSE };
+
+static long game_state_ai_pool_size(
+	long index,
+	short sizes)
+{
+	long count = game_state_ai_pools.pools[index].counts[sizes];
+	long size = game_state_ai_pools.pools[index].size;
+
+	return game_state_ai_pools.pools[index].element_count ? count * size :
+		data_allocation_size((short)count, (short)size);
+}
 
 static long game_state_ai_pool_bytes(
 	short sizes,
+	short group,
 	long count)
 {
 	long index, bytes = 0;
 
 	for (index = 0; index < count; index++)
 	{
-		bytes += data_allocation_size(game_state_ai_pools.pools[index].counts[sizes], game_state_ai_pools.pools[index].size);
+		if (game_state_ai_pools.pools[index].group != group)
+			continue;
+		bytes += game_state_ai_pool_size(index, sizes);
 		bytes = (bytes + 3) & ~3;
 	}
 	return bytes;
@@ -1212,7 +1243,7 @@ struct data_array *game_state_data_new_ai_pool(
 
 	if (!game_state_ai_pools.block)
 		game_state_ai_pools.block = game_state_malloc("ai pools", "data arrays", HALO_PORT_GAME_STATE_AI_POOLS_SIZE);
-	offset = game_state_ai_pool_bytes(_game_state_ai_pools_campaign, index);
+	offset = game_state_ai_pool_bytes(_game_state_ai_pools_campaign, _game_state_ai_pool_group_block, index);
 	if (index >= GAME_STATE_AI_POOL_MAXIMUM ||
 		offset + data_allocation_size(campaign_count, size) > HALO_PORT_GAME_STATE_AI_POOLS_SIZE)
 	{
@@ -1225,7 +1256,9 @@ struct data_array *game_state_data_new_ai_pool(
 	game_state_ai_pools.pools[index].counts[_game_state_ai_pools_multiplayer] = MAX(1, MIN(multiplayer_count, campaign_count));
 	game_state_ai_pools.pools[index].counts[_game_state_ai_pools_few] = MAX(1, MIN(few_count, campaign_count));
 	game_state_ai_pools.pools[index].size = size;
-	game_state_ai_pools.pools[index].owner = owner;
+	game_state_ai_pools.pools[index].group = _game_state_ai_pool_group_block;
+	game_state_ai_pools.pools[index].owner = (void **)owner;
+	game_state_ai_pools.pools[index].element_count = NULL;
 	game_state_ai_pools.pools[index].allocation_index = game_state_allocation_count;
 	game_state_ai_pools.pool_count++;
 
@@ -1244,6 +1277,50 @@ struct data_array *game_state_data_new_ai_pool(
 	return data;
 }
 
+/* v1.317: a tail pool (the encounters' arrays): count elements of size bytes, made as before (a data array by
+game_state_data_new when element_count is NULL, else elements alone by game_state_malloc, how many a map has room
+for in *element_count), so the game state's layout and allocation checksum don't change. It's laid out with the
+block (all of them on a map with encounters, one without) when it lies right after the block and the tail pools
+before it; else it's an ordinary allocation, never laid out again. */
+void *game_state_ai_tail_pool_new(
+	const char *name,
+	short count,
+	short size,
+	void **owner,
+	short *element_count)
+{
+	long index = game_state_ai_pools.pool_count;
+	long records = game_state_allocation_count;
+	boolean pooled = game_state_ai_pools.block && index < GAME_STATE_AI_POOL_MAXIMUM &&
+		(byte *)game_state_globals.base_address + game_state_globals.cpu_allocation_size ==
+			game_state_ai_pools.block + HALO_PORT_GAME_STATE_AI_POOLS_SIZE + game_state_ai_pools.tail_size;
+	void *pointer = element_count ?
+		game_state_malloc(name, name, (long)count * size) : (void *)game_state_data_new(name, count, size);
+	long bytes = (long)((byte *)game_state_globals.base_address + game_state_globals.cpu_allocation_size -
+		(byte *)pointer);
+
+	if (element_count)
+		*element_count = count;
+	if (!pooled)
+	{
+		error(_error_silent, "%s: not with the AI pools", name);
+		return pointer;
+	}
+	game_state_ai_pools.pools[index].name = name;
+	game_state_ai_pools.pools[index].counts[_game_state_ai_pools_campaign] = count;
+	game_state_ai_pools.pools[index].counts[_game_state_ai_pools_multiplayer] = count;
+	game_state_ai_pools.pools[index].counts[_game_state_ai_pools_few] = 1;
+	game_state_ai_pools.pools[index].size = size;
+	game_state_ai_pools.pools[index].group = _game_state_ai_pool_group_tail;
+	game_state_ai_pools.pools[index].owner = owner;
+	game_state_ai_pools.pools[index].element_count = element_count;
+	game_state_ai_pools.pools[index].allocation_index = game_state_allocation_count > records ? records : NONE;
+	game_state_ai_pools.pool_count++;
+	game_state_ai_pools.tail_size += bytes;
+
+	return pointer;
+}
+
 /* the sizes a map's AI needs: all for a campaign level (or a map whose type isn't known), a quarter for a
 multiplayer map with encounters, a few for the rest */
 static short game_state_ai_pool_sizes_for(
@@ -1254,42 +1331,55 @@ static short game_state_ai_pool_sizes_for(
 	return scenario->ai_encounters.count > 0 ? _game_state_ai_pools_multiplayer : _game_state_ai_pools_few;
 }
 
-/* the pools laid out for a map (the same layout again if it's in place), and what's left of the block in whole
-16 KB pages (none: *idle NULL) */
+/* the pools laid out for a map (the same layout again if it's in place), and what's left of the block and the
+tail pools' room in whole 16 KB pages (none: *idle NULL). At campaign sizes the block's pools lie one after
+another from its start and the tail pools from its end, as they were made; else the tail pools follow the
+block's */
 void game_state_ai_pools_lay_out(
 	struct scenario const *scenario,
 	void **idle,
 	long *idle_size)
 {
 	short sizes = game_state_ai_pool_sizes_for(scenario);
-	long index, offset = 0;
+	long index, offsets[NUMBER_OF_GAME_STATE_AI_POOL_GROUPS], used;
+	long room = HALO_PORT_GAME_STATE_AI_POOLS_SIZE + game_state_ai_pools.tail_size;
 	byte *start, *end;
 
 	*idle = NULL;
 	*idle_size = 0;
 	if (!game_state_ai_pools.block || !game_state_ai_pools.pool_count)
 		return;
+	offsets[_game_state_ai_pool_group_block] = 0;
+	offsets[_game_state_ai_pool_group_tail] = sizes == _game_state_ai_pools_campaign ?
+		HALO_PORT_GAME_STATE_AI_POOLS_SIZE :
+		game_state_ai_pool_bytes(sizes, _game_state_ai_pool_group_block, game_state_ai_pools.pool_count);
 	for (index = 0; index < game_state_ai_pools.pool_count; index++)
 	{
-		struct data_array *data = (struct data_array *)(game_state_ai_pools.block + offset);
+		short group = game_state_ai_pools.pools[index].group;
+		byte *pointer = game_state_ai_pools.block + offsets[group];
 		short count = game_state_ai_pools.pools[index].counts[sizes];
 
-		data_initialize(data, game_state_ai_pools.pools[index].name, count, game_state_ai_pools.pools[index].size);
-		*game_state_ai_pools.pools[index].owner = data;
+		if (game_state_ai_pools.pools[index].element_count)
+			*game_state_ai_pools.pools[index].element_count = count;
+		else
+			data_initialize((struct data_array *)pointer, game_state_ai_pools.pools[index].name, count,
+				game_state_ai_pools.pools[index].size);
+		*game_state_ai_pools.pools[index].owner = pointer;
 		if (game_state_ai_pools.pools[index].allocation_index != NONE)
 		{
 			struct game_state_allocation *allocation =
 				&game_state_allocations[game_state_ai_pools.pools[index].allocation_index];
 
-			allocation->address = data;
+			allocation->address = pointer;
 			allocation->maximum_count = count;
 			allocation->good_time = NONE;
 		}
-		offset += data_allocation_size(count, game_state_ai_pools.pools[index].size);
-		offset = (offset + 3) & ~3;
+		offsets[group] += game_state_ai_pool_size(index, sizes);
+		offsets[group] = (offsets[group] + 3) & ~3;
 	}
-	start = (byte *)(((unsigned long)(game_state_ai_pools.block + offset) + 0x3FFF) & ~0x3FFFUL);
-	end = (byte *)((unsigned long)(game_state_ai_pools.block + HALO_PORT_GAME_STATE_AI_POOLS_SIZE) & ~0x3FFFUL);
+	used = MAX(offsets[_game_state_ai_pool_group_block], offsets[_game_state_ai_pool_group_tail]);
+	start = (byte *)(((unsigned long)(game_state_ai_pools.block + used) + 0x3FFF) & ~0x3FFFUL);
+	end = (byte *)((unsigned long)(game_state_ai_pools.block + room) & ~0x3FFFUL);
 	game_state_ai_pools.lending = sizes != _game_state_ai_pools_campaign && end > start;
 	if (game_state_ai_pools.lending)
 	{
@@ -1302,7 +1392,7 @@ void game_state_ai_pools_lay_out(
 			"a campaign level's (all)", "a multiplayer map with encounters' (a quarter)", "a map without encounters' (a few)"};
 
 		platform_log("game state: AI pools at %s sizes: %ld of %ld KB, %ld KB left for textures",
-			names[sizes], offset / 1024, (long)HALO_PORT_GAME_STATE_AI_POOLS_SIZE / 1024, *idle_size / 1024);
+			names[sizes], used / 1024, room / 1024, *idle_size / 1024);
 		game_state_ai_pools.sizes = sizes;
 	}
 }

@@ -669,6 +669,38 @@ boolean physics_test_vector(
 	return hit;
 }
 
+#if defined(HALO_XBOX_TARGET)
+/* oxbox (v1.317): a mass point's ground is the deepest gathered feature that holds the point itself
+(collision_features_test_point: a vertex's sphere, an edge's cylinder or a surface's prism, each the mass point's
+radius wide). collision_get_features_in_sphere gathers 1/16 beyond the radius asked (room for moves through the
+features); here a feature out there can't hold the point, so the gather reaches 1/64 beyond the radius (room for
+rounding, and for BSP data a little off its planes): every feature that can hold the point is still gathered, and
+none that can is dropped, so the same one is deepest. A quarter fewer surface tests and leaves, a sixth fewer BSP
+nodes (Bigass Night's mongooses, 15 mass points). Lab -DOXBOX_GROUND_GATHER_CHECK gathers as before too and counts
+any different answer (two features exactly as deep could come in another order) */
+#define GROUND_GATHER_RADIUS(radius) ((radius) - (0.0625f - 0.015625f))
+#else
+#define GROUND_GATHER_RADIUS(radius) (radius)
+#endif
+
+#if defined(OXBOX_GROUND_GATHER_CHECK)
+/* lab: [0] ground gathers, [1] answers unlike the full gather's, [2] locations looked up, [3] locations unlike
+scenario_location_from_point's, [4] of them from the gather's walk (the rest looked up) */
+unsigned long ground_gather_check[5];
+static struct collision_feature_list ground_gather_check_features;   /* (static: a second 48 KB list on the stack) */
+
+static void ground_gather_check_report(
+	void)
+{
+	void platform_log(char const *format, ...);
+
+	if ((++ground_gather_check[0] & 0x3FFF) == 0)
+		platform_log("ground gather check: %lu gathers, %lu different; %lu locations (%lu from the walk), %lu different",
+			ground_gather_check[0], ground_gather_check[1], ground_gather_check[2], ground_gather_check[4],
+			ground_gather_check[3]);
+}
+#endif
+
 static void compute_ground_plane(
 	long object_index,
 	struct mass_point_datum *mass_point,
@@ -676,21 +708,62 @@ static void compute_ground_plane(
 {
 	struct collision_feature_list features;
 	struct collision_plane collision;
+	boolean grounded;
 
 	mass_point->ground_plane = depths_of_hell;
 	mass_point->ground_material_type = NONE;
 	mass_point->ground_depth = mass_point_definition->radius -
 		plane3d_distance_to_point(&mass_point->ground_plane, &mass_point->position);
 
-	if (collision_get_features_in_sphere(
+	grounded = collision_get_features_in_sphere(
 			_collision_test_for_bipeds_dead_flags,
 			&mass_point->position,
-			mass_point_definition->radius,
+			GROUND_GATHER_RADIUS(mass_point_definition->radius),
 			0.0f,
 			mass_point_definition->radius,
 			object_index,
 			&features) &&
-		collision_features_test_point(&features, &mass_point->position, &collision))
+		collision_features_test_point(&features, &mass_point->position, &collision);
+#if defined(OXBOX_GROUND_GATHER_CHECK)
+	{
+		long center_leaf = collision_features_center_leaf;
+		struct collision_plane full;
+		boolean full_grounded = collision_get_features_in_sphere(
+				_collision_test_for_bipeds_dead_flags,
+				&mass_point->position,
+				mass_point_definition->radius,
+				0.0f,
+				mass_point_definition->radius,
+				object_index,
+				&ground_gather_check_features) &&
+			collision_features_test_point(&ground_gather_check_features, &mass_point->position, &full);
+
+		collision_features_center_leaf = center_leaf;
+		if (full_grounded != grounded ||
+			(grounded &&
+				(memcmp(&full.t, &collision.t, sizeof(full.t)) ||
+				memcmp(&full.plane, &collision.plane, sizeof(full.plane)) ||
+				full.object_index != collision.object_index ||
+				full.surface_index != collision.surface_index ||
+				full.flags != collision.flags ||
+				full.breakable_surface_index != collision.breakable_surface_index ||
+				full.material_index != collision.material_index)))
+		{
+			void platform_log(char const *format, ...);
+
+			if (ground_gather_check[1]++ < 20)
+				platform_log("ground gather check: different at %.4f %.4f %.4f (radius %.3f): %d %d, depth %.6f %.6f, "
+					"surface %ld %ld, object %lx %lx", mass_point->position.x, mass_point->position.y,
+					mass_point->position.z, mass_point_definition->radius, (int)full_grounded, (int)grounded,
+					full_grounded ? full.t : 0.0f, grounded ? collision.t : 0.0f, full_grounded ? full.surface_index : -1L,
+					grounded ? collision.surface_index : -1L, full_grounded ? (unsigned long)full.object_index : 0UL,
+					grounded ? (unsigned long)collision.object_index : 0UL);
+		}
+		ground_gather_check_report();
+	}
+#endif
+
+	if (grounded)
 	{
 		mass_point->ground_plane = collision.plane;
 		mass_point->ground_depth = collision.t;
@@ -898,7 +971,9 @@ void physics_compute_new(
 			matrix4x3_transform_normal(&instance->world_matrix, &mass_point_definition->forward, &mass_point->forward);
 			matrix4x3_transform_normal(&instance->world_matrix, &mass_point_definition->up, &mass_point->up);
 		}
+#if !defined(HALO_XBOX_TARGET)
 		scenario_location_from_point(&mass_point->location, &mass_point->position);
+#endif
 
 		vector_from_points3d(&object->object.position, &mass_point->position, &mass_point->radius);
 		cross_product3d(&object->object.angular_velocity, &mass_point->radius, &mass_point->velocity);
@@ -916,6 +991,25 @@ void physics_compute_new(
 		}
 #else
 		compute_ground_plane(instance->object_index, mass_point, mass_point_definition);
+#endif
+#if defined(HALO_XBOX_TARGET)
+		/* oxbox (v1.317): the point's location after its ground's gather, from the leaf that gather's walk met its
+		center in (the same tests bsp3d_test_point makes): one walk down the level's BSP a mass point fewer */
+		scenario_location_from_leaf(&mass_point->location, &mass_point->position, collision_features_center_leaf);
+#if defined(OXBOX_GROUND_GATHER_CHECK)
+		{
+			struct location looked_up;
+
+			scenario_location_from_point(&looked_up, &mass_point->position);
+			ground_gather_check[2]++;
+			ground_gather_check[4] += collision_features_center_leaf >= NONE;   /* (a leaf or NONE: found) */
+			if (looked_up.leaf_index != mass_point->location.leaf_index ||
+				looked_up.cluster_index != mass_point->location.cluster_index)
+			{
+				ground_gather_check[3]++;
+			}
+		}
+#endif
 #endif
 		mass_point->water_depth = scenario_location_water_depth(&mass_point->location, &mass_point->position);
 

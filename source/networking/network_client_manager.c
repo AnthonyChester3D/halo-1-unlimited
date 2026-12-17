@@ -1417,7 +1417,7 @@ boolean network_game_client_game_settings_updated(
 			sizeof(client->game.local_data));
 
 		network_event(
-			"received updated game settings from the server; there are %d players on %d machines in the game",
+			"new game settings from the server: %d players on %d machines",
 			message_packet->player_count,
 			message_packet->machine_count);
 		network_event(
@@ -3433,7 +3433,7 @@ static boolean network_game_client_idle_pregame(
 
 			if (!(success = network_connection_idle(client->connection, NETWORK_GAME_CLIENT_LOBBY_TIMEOUT, NULL)))
 			{
-				network_event("network_connection_idle() failed in network_game_client_idle_pregame()");
+				network_event("client pregame: connection idle failed");
 				if (network_game_client_process_last_messages(client))
 				{
 					return TRUE;
@@ -3441,7 +3441,7 @@ static boolean network_game_client_idle_pregame(
 			}
 			else if (!(success = network_game_client_process_incoming_messages(client)))
 			{
-				network_event("network_game_client_process_incoming_messages() failed in network_game_client_idle_pregame()");
+				network_event("client pregame: reading messages failed");
 			}
 			/* port: a start put off while the map was downloaded (map
 			sharing), once the download is over: the game loaded if the map
@@ -3549,7 +3549,7 @@ static boolean network_game_client_idle_ingame(
 
 			if (!success)
 			{
-				network_event("network_game_client_process_incoming_messages() failed in network_game_client_idle_ingame()");
+				network_event("client in game: reading messages failed");
 			}
 		}
 		else
@@ -3562,7 +3562,7 @@ static boolean network_game_client_idle_ingame(
 				success = FALSE;
 			}
 
-			network_event("network_connection_idle() failed in network_game_client_idle_ingame()");
+			network_event("client in game: connection idle failed");
 		}
 	}
 

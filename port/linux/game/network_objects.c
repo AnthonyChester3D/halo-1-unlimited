@@ -682,11 +682,12 @@ boolean network_objects_client_deleting(
 }
 
 /* the map's objects placed (game.c): a client's own come from the upper
-half from now on */
+half from now on; a co-op host records its devices' starting state */
 void network_objects_placed(
 	void)
 {
 	objects_client_local_allocation = network_game_distributed_client();
+	network_coop_objects_placed();
 }
 
 /* ---------- common */
@@ -1652,6 +1653,15 @@ enum
 	_host_state_to_all,
 };
 
+/* (v1.317) A co-op host sent a moving AI unit's object state and its actor state (network_actors.c) to a client on
+the same ticks (both by network_objects_send_period), the actor state with the unit's position, velocity and axes
+too, which a client puts right the same way: the object state only adds its light (scripts switch AI flashlights),
+so it goes on one tick in this many (a multiple of every period, 1 to MAXIMUM_OBJECT_PERIOD_TICKS, so one of those),
+and at rest as before. Only H1U builds take actor states, so this is for co-op games alone (no OpenCE PC plays co-op
+with an H1U host), and not in a cinematic. ~1.3 KB/s to each client for each AI unit moving near its players */
+#define ACTOR_UNIT_STATE_TICKS 24
+typedef char actor_unit_state_ticks_assert[ACTOR_UNIT_STATE_TICKS % 12 == 0 && MAXIMUM_OBJECT_PERIOD_TICKS == 4 ? 1 : -1];
+
 /* whether an object at rest is due to every client again: it came to rest
 this tick, or REST_STATE_REPEAT_TICKS after one of its sends */
 static boolean distributed_host_rest_state_due(
@@ -1690,6 +1700,8 @@ static void distributed_host_send_states(
 	long absolute_index = 0;
 	long step = 0;
 	short machine_number;
+	/* (v1.317: ACTOR_UNIT_STATE_TICKS) */
+	boolean actor_units = network_coop_active() && !cinematic_in_progress();
 
 	do
 	{
@@ -1710,6 +1722,12 @@ static void distributed_host_send_states(
 			objects_host_rest_times[absolute_index] = game_time_get();
 		if (at_rest && !distributed_host_rest_state_due(absolute_index))
 			continue;
+		/* (an AI unit its actor state places: ACTOR_UNIT_STATE_TICKS) */
+		if (!at_rest && actor_units && (game_time_get() + absolute_index) % ACTOR_UNIT_STATE_TICKS != 0 &&
+			object_get(object_index)->object.type == _object_type_biped && network_actors_host_sends(object_index))
+		{
+			continue;
+		}
 		distributed_state_from_object(object_index, &states[state_count]);
 		kinds[state_count++] = at_rest ? _host_state_to_all : _host_state_moving;
 	}

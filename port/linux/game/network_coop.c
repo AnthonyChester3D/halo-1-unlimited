@@ -7,14 +7,16 @@ A network game on a campaign map, with no game engine running, is co-op.
 Only the host runs the map's scripts (game.c), so everything the scripts do
 that clients need to see is sent from this file:
 
-- Presentation, every tick: whether a cinematic is playing, the letterbox,
-  the camera, the screen fade, the HUD settings the scripts control (what
-  is shown, the mission timer), the players' maximum vitality, and the
-  cutscene skip vote. A client plays them one a tick by the host's clock, a
-  couple of ticks behind the newest, so the camera keeps an even pace. It
-  starts and stops its own cinematic to match, and looks through the host's
-  camera meanwhile. If the host goes quiet for two seconds, the client ends
-  the cinematic so its players aren't stuck.
+- Presentation, every tick in a cinematic: whether a cinematic is playing, the
+  letterbox, the camera, the screen fade, the HUD settings the scripts
+  control (what is shown, the mission timer), the players' maximum vitality,
+  and the cutscene skip vote. A client plays them one a tick by the host's
+  clock, a couple of ticks behind the newest, so the camera keeps an even
+  pace. It starts and stops its own cinematic to match, and looks through
+  the host's camera meanwhile. If the host goes quiet for two seconds, the
+  client ends the cinematic so its players aren't stuck. Out of a cinematic
+  (v1.317) it goes when anything but the camera changes and every fourth
+  tick (host_presentation_due).
 - Events, which happen once: script sounds (dialogue, music, ambience),
   chapter titles, help and objective text, "Checkpoint" messages, screen
   shake, nav points, and custom animations on units and scenery. Each is
@@ -26,9 +28,10 @@ that clients need to see is sent from this file:
   but this file: doors a player walks up to and switches a player uses are
   decided by the host (the player's action is relayed to it). The host
   sends a group's value for three ticks when it changes, plus a few groups
-  every tick in rotation, those that have moved since the map loaded more
-  often. A scenario group is identified by its index, which is the same on
-  every machine; a device's own group by the device.
+  every fourth tick in rotation, those that have moved since the map loaded
+  more often, and every moved one when a machine joins or is ready. A
+  scenario group is identified by its index, which is the same on every
+  machine; a device's own group by the device.
 - Breakable surfaces (glass) the host breaks, each once as it breaks and
   a few at a time again in rotation (for a late joiner or a lost message).
 - Named objects (scenery and devices) the scripts create or destroy.
@@ -160,6 +163,9 @@ enum
 	so they keep an even pace however unevenly the network delivers them. */
 	PRESENTATION_DELAY_TICKS = 2,
 	PRESENTATION_BUFFER_COUNT = 8,
+	/* (v1.317) out of a cinematic the host sends its presentation when anything but the camera changes, and every this
+	many ticks (well inside PRESENTATION_SILENCE_TICKS and PRESENTATION_BUFFER_COUNT): host_presentation_due */
+	PRESENTATION_REFRESH_TICKS = 4,
 	/* the field of view (radians) is sent as a word, scaled by this */
 	FIELD_OF_VIEW_SCALE = 10000,
 
@@ -172,8 +178,16 @@ enum
 	MAXIMUM_DEVICE_GROUPS = 1024,
 	/* a changed group is sent in this many ticks' messages */
 	DEVICE_GROUP_SENDS = 3,
-	/* unchanged groups sent each tick, in rotation */
-	DEVICE_GROUP_REFRESHES_PER_TICK = 8,
+	/* Unchanged groups sent again in rotation, a turn every DEVICE_GROUP_REFRESH_TICKS: this many of those moved since
+	the map loaded (for a client that lost a change's three sends), and this many of all (in case). (v1.317: the map's
+	starting state is taken where the map placed its objects, before the first tick's scripts, so a client that loaded
+	the map has every group that hasn't moved; and every moved one goes when a machine is ready, host_resend. It was
+	8 of each every tick: 5-10 KB/s to each client, a group that had moved sent every tick while 8 or fewer had) */
+	DEVICE_GROUP_REFRESH_TICKS = 4,
+	DEVICE_GROUP_MOVED_REFRESHES = 2,
+	DEVICE_GROUP_REFRESHES = 1,
+	/* (v1.317) host_devices.sends: the change was made at once (host_device_groups_record) */
+	DEVICE_GROUP_SNAPPED_BIT = 7,
 
 	OBJECT_NAMES_INTERVAL_TICKS = TICKS_PER_SECOND / 2,
 	OBJECT_NAME_BYTES = MAXIMUM_OBJECT_NAMES_PER_SCENARIO / 8,
@@ -541,13 +555,18 @@ static struct
 /* host: the client machines it had last tick. On the tick a new one
 appears, and every OBJECT_REFRESH_TICKS, the state a client that joined
 since would lack is sent again (refresh), and on the join every device that
-has moved since the map loaded too (joined). */
+has moved since the map loaded too (joined). (v1.317) And all of that but
+the objective again on the tick after a machine has the host's objects
+(loaded, then caught_up): a machine appears in the list as it joins, long
+before it takes any of it. */
 static struct
 {
 	long machines[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
 	short machine_count;
 	boolean joined;
 	boolean refresh;
+	boolean loaded;
+	boolean caught_up;
 } host_resend;
 
 /* Checkpoints restore player_data, but not the live machines' player
@@ -684,9 +703,11 @@ static void host_resend_update(
 	}
 	csmemcpy(host_resend.machines, machines, count * sizeof(machines[0]));
 	host_resend.machine_count = count;
-	host_resend.refresh = host_resend.joined || game_time_get() % OBJECT_REFRESH_TICKS == 0;
 	if (host_resend.joined)
 		error(_error_silent, "co-op: a machine joined; resending the game's state");
+	host_resend.caught_up = host_resend.joined || host_resend.loaded;
+	host_resend.loaded = FALSE;
+	host_resend.refresh = host_resend.caught_up || game_time_get() % OBJECT_REFRESH_TICKS == 0;
 }
 
 /* whether the object is a player's unit or carries one (scripts never delete those) */
@@ -927,31 +948,36 @@ static short device_group_find(
 		device_group_network_get(group_index, &value, &flags, &runtime) && runtime ? group_index : NONE;
 }
 
-/* host: sends the groups that changed, plus the next few in each rotation:
-one through every group, and a quicker one through the groups that have
-moved since the map loaded. A late joiner loaded the same map, so those are
-the ones it lacks, and a level's few moved devices (a light bridge) reach it
-within a tick or two instead of after a pass through hundreds. */
-static void host_send_device_groups(
-	void)
+#if !defined(OXBOX_STRIP)
+static short host_device_group_indices[MAXIMUM_DEVICE_GROUPS];
+#endif
+
+/* host: every device group listed (device_group_entries) into the message's
+entries (each one's group index in group_indices), and each that differs from
+its state as last recorded recorded again, and marked to be sent as a change
+and as moved once the starting state is recorded (started). Returns the
+count, 0 for a host without its records. */
+static short host_device_groups_record(
+	struct distributed_coop_device_group **entries_out,
+	short **group_indices_out)
 {
 #if defined(OXBOX_STRIP)
 	short *group_indices = host_devices_block ? host_devices_block->group_indices : NULL;
 	struct distributed_coop_device_group *entries = host_devices_block ? host_devices.message.groups : NULL;
 #else
-	static short group_indices[MAXIMUM_DEVICE_GROUPS];
+	short *group_indices = host_device_group_indices;
 	struct distributed_coop_device_group *entries = host_devices.message.groups;
 #endif
 	short count;
-	short moved_count = 0, moved_index = 0;
-	short index, sent = 0;
+	short index;
 
+	*entries_out = entries;
+	*group_indices_out = group_indices;
 #if defined(OXBOX_STRIP)
 	if (!host_devices_block)
-		return;
+		return 0;
 #endif
 	count = device_group_entries(entries, group_indices);
-
 	for (index = 0; index < count; index++)
 	{
 		struct distributed_coop_device_group const *entry = &entries[index];
@@ -964,15 +990,43 @@ static void host_send_device_groups(
 		{
 			host_devices.values[group_index] = entry->value;
 			host_devices.flags[group_index] = entry->flags;
-			host_devices.snaps[group_index] = entry->snaps;
-			/* clients loaded the same map, so the starting state isn't sent */
+			/* clients loaded the same map, so the starting state isn't sent. (v1.317) A change the host made at once
+			(its snap count moved) goes as an unchanged entry, which a client that disagrees jumps to: a client that
+			never had the group's snap count from the rotation (once 8 groups a tick) would have moved it slowly */
 			if (host_devices.started)
 			{
-				host_devices.sends[group_index] = DEVICE_GROUP_SENDS;
+				host_devices.sends[group_index] = (byte)(DEVICE_GROUP_SENDS |
+					(entry->snaps != host_devices.snaps[group_index] ? FLAG(DEVICE_GROUP_SNAPPED_BIT) : 0));
 				host_devices.moved[group_index] = TRUE;
 			}
+			host_devices.snaps[group_index] = entry->snaps;
 		}
-		if (host_devices.moved[group_index])
+	}
+	host_devices.started = TRUE;
+	return count;
+}
+
+/* host: sends the groups that changed, plus, every DEVICE_GROUP_REFRESH_TICKS,
+the next few in each rotation: one through every group, and a quicker one
+through the groups that have moved since the map loaded (a client that lost
+a change's sends). A late joiner loaded the same map, so the moved ones are
+those it lacks: every one of them goes when it joins and when it is ready
+(host_resend). */
+static void host_send_device_groups(
+	void)
+{
+	struct distributed_coop_device_group *entries;
+	short *group_indices;
+	short count = host_device_groups_record(&entries, &group_indices);
+	boolean turn = game_time_get() % DEVICE_GROUP_REFRESH_TICKS == 0;
+	short moved_count = 0, moved_index = 0;
+	short index, sent = 0;
+
+	if (count <= 0)
+		return;
+	for (index = 0; index < count; index++)
+	{
+		if (host_devices.moved[group_indices[index]])
 			moved_count++;
 	}
 	if (host_devices.refresh_next >= count)
@@ -983,25 +1037,32 @@ static void host_send_device_groups(
 	{
 		struct distributed_coop_device_group *entry = &entries[index];
 		short group_index = group_indices[index];
-		boolean refresh = (index - host_devices.refresh_next + count) % count < DEVICE_GROUP_REFRESHES_PER_TICK;
+		boolean refresh = turn && (index - host_devices.refresh_next + count) % count < DEVICE_GROUP_REFRESHES;
 
 		if (host_devices.moved[group_index])
 		{
-			refresh = refresh || host_resend.joined ||
-				(moved_index - host_devices.moved_refresh_next + moved_count) % moved_count < DEVICE_GROUP_REFRESHES_PER_TICK;
+			refresh = refresh || host_resend.caught_up || (turn &&
+				(moved_index - host_devices.moved_refresh_next + moved_count) % moved_count < DEVICE_GROUP_MOVED_REFRESHES);
 			moved_index++;
 		}
-		entry->changed = host_devices.sends[group_index] != 0;
-		if (entry->changed)
+		entry->changed = FALSE;
+		if (host_devices.sends[group_index])
+		{
+			entry->changed = !TEST_FLAG(host_devices.sends[group_index], DEVICE_GROUP_SNAPPED_BIT);
 			host_devices.sends[group_index]--;
+			if (!(host_devices.sends[group_index] & ~FLAG(DEVICE_GROUP_SNAPPED_BIT)))
+				host_devices.sends[group_index] = 0;
+		}
 		else if (!refresh)
 			continue;
 		entries[sent++] = *entry;
 	}
-	host_devices.started = TRUE;
-	host_devices.refresh_next = count ? (short)((host_devices.refresh_next + DEVICE_GROUP_REFRESHES_PER_TICK) % count) : 0;
-	host_devices.moved_refresh_next = moved_count ?
-		(short)((host_devices.moved_refresh_next + DEVICE_GROUP_REFRESHES_PER_TICK) % moved_count) : 0;
+	if (turn)
+	{
+		host_devices.refresh_next = (short)((host_devices.refresh_next + DEVICE_GROUP_REFRESHES) % count);
+		host_devices.moved_refresh_next = moved_count ?
+			(short)((host_devices.moved_refresh_next + DEVICE_GROUP_MOVED_REFRESHES) % moved_count) : 0;
+	}
 	/* (in messages of at most MAXIMUM_DEVICE_GROUPS_PER_MESSAGE, since a
 	message counts its entries in a byte: each moved to the front, where the
 	message's entries begin, over those already sent) */
@@ -1598,6 +1659,36 @@ static void host_presentation(
 	presentation->timer_corner = timer.corner;
 }
 
+/* host (v1.317): whether this tick's presentation goes to the clients: every tick in a cinematic or while the scripts
+have the camera (a client looks through it), on a machine's join, every PRESENTATION_REFRESH_TICKS, and whenever
+anything but the camera (and the fade's age, which a client counts itself from the fade's start) differs from what it
+last sent. Out of a cutscene the camera is the host's own view, which only a client with nobody alive to watch looks
+at (from behind, eased: client_watch_host_from_behind); the rest is state that changes when the scripts change it. A
+client plays a missing tick's presentation from the one before (client_play_presentation), as it did a lost one. It
+went every tick: ~4 KB/s to each client */
+static struct distributed_coop_presentation host_sent_presentation;
+
+static boolean host_presentation_due(
+	struct distributed_coop_presentation const *presentation)
+{
+	struct distributed_coop_presentation compared = *presentation;
+	boolean due;
+
+	compared.fade_elapsed = host_sent_presentation.fade_elapsed;
+	compared.camera_position = host_sent_presentation.camera_position;
+	compared.camera_forward = host_sent_presentation.camera_forward;
+	compared.camera_up = host_sent_presentation.camera_up;
+	compared.camera_field_of_view = host_sent_presentation.camera_field_of_view;
+	compared.camera_object_index = host_sent_presentation.camera_object_index;
+	compared.camera_object_offset = host_sent_presentation.camera_object_offset;
+	due = TEST_FLAG(presentation->flags, _presentation_cinematic_bit) || presentation->camera_scripted ||
+		host_resend.caught_up || game_time_get() % PRESENTATION_REFRESH_TICKS == 0 ||
+		csmemcmp(&compared, &host_sent_presentation, sizeof(compared)) != 0;
+	if (due)
+		host_sent_presentation = *presentation;
+	return due;
+}
+
 static void client_cinematic_end(
 	void)
 {
@@ -2179,6 +2270,7 @@ void network_coop_new_game(
 	csmemset(host_player_structure_bsps, NONE, sizeof(host_player_structure_bsps));
 	csmemset(host_friendly_fire, 0, sizeof(host_friendly_fire));
 	csmemset(&host_sent_screen_effect, 0, sizeof(host_sent_screen_effect));
+	csmemset(&host_sent_presentation, 0, sizeof(host_sent_presentation));
 	csmemset(&host_resend, 0, sizeof(host_resend));
 	csmemset(&checkpoint_players, 0, sizeof(checkpoint_players));
 	csmemset(&players_vitality, 0, sizeof(players_vitality));
@@ -2618,6 +2710,31 @@ boolean network_coop_set_players_vitality(
 			unit_scripting_set_current_vitality_of(player->unit_index, body, shield);
 	}
 	return TRUE;
+}
+
+/* (v1.317) the map's objects placed, before the first tick: a co-op host records its device groups' starting state,
+which every machine that loads the map has. Recorded at the first tick instead, as before, what the first tick's
+scripts set (a door opened at the start) never went as a change, only in the rotation through every group, which went
+8 a tick to make up for it */
+void network_coop_objects_placed(
+	void)
+{
+	struct distributed_coop_device_group *entries;
+	short *group_indices;
+
+	if (coop_host())
+		host_device_groups_record(&entries, &group_indices);
+}
+
+/* (v1.317) the host: a client machine has the host's objects (network_distributed.c: its first message past its
+ready; a client takes none of the world's messages before, and sends none): on the next tick everything a late joiner
+lacks but the objective goes to the clients (host_resend), as when a machine joins. (Only a co-op host's tick reads
+it; a new game clears it.) */
+void network_coop_machine_ready(
+	long machine_index)
+{
+	(void)machine_index;
+	host_resend.loaded = TRUE;
 }
 
 void network_coop_note_device_snap(
@@ -3223,9 +3340,10 @@ void network_coop_host_tick(
 	coop_vehicles_update();
 	host_count_skip_votes();
 	host_presentation(&message.presentation);
-	send_to_clients(&message, _distributed_message_coop_presentation, 1, sizeof(message.presentation));
+	if (host_presentation_due(&message.presentation))
+		send_to_clients(&message, _distributed_message_coop_presentation, 1, sizeof(message.presentation));
 	host_send_device_groups();
-	if (host_resend.joined || game_time_get() % OBJECT_NAMES_INTERVAL_TICKS == 0)
+	if (host_resend.caught_up || game_time_get() % OBJECT_NAMES_INTERVAL_TICKS == 0)
 		host_send_object_names();
 	host_send_object_transforms();
 	host_send_device_states();

@@ -530,7 +530,7 @@ void hs_object_destroy(
 
 		error(
 			_error_silent,
-			"### ERROR a script tried to delete the player (or the horse he rode in on, or his six-shooter)");
+			"### ERROR a script tried to delete a player's unit, vehicle or weapon");
 	}
 
 	return;

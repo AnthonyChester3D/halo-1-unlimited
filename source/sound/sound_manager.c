@@ -4161,6 +4161,65 @@ static void detail_sound_random_offset(
 	return;
 }
 
+#if defined(OXBOX_SOUND_COUNT) || defined(OXBOX_SOUND_RAY_CHECK)
+/* lab: the sounds' costs, logged every 300 frames: 0-3 and 7-8 game_sound.c's obstruction rays (compute_sound_obstruction);
+sound_render_lab the cycles of sound_render's steps (0 begin_scene: DirectSoundDoWork, 1 the listener, 2 looping sounds'
+details, 3 refresh_sounds (rays included), 4 prioritize_sounds, 5 update_channels, 6 end_scene: the deferred settings'
+commit, 7 the sound cache's idle, 8 frames, 9 sounds, 10 busy channels); oxbox_dsound_lab sound_dsound_xbox.c's calls
+(count, cycles) by kind */
+unsigned long long oxbox_sound_lab[16];
+#endif
+#if defined(OXBOX_SOUND_COUNT)
+static unsigned long long sound_render_lab[11];
+extern unsigned long long oxbox_dsound_lab[12][2];
+#define SOUND_LAB_STEP(slot, statement) { unsigned long long sound_lab_t0 = __builtin_ia32_rdtsc(); statement \
+	sound_render_lab[slot] += __builtin_ia32_rdtsc() - sound_lab_t0; }
+
+static void sound_render_lab_report(
+	void)
+{
+	void platform_log(char const *format, ...);
+	unsigned long long frames = sound_render_lab[8] ? sound_render_lab[8] : 1;
+	unsigned long long all = 0;
+	static char const *const kinds[12] = { "position", "velocity", "cone", "i3dl2", "volume", "frequency", "mode",
+		"distances", "cone angles", "cone volume", "commit", "do work" };
+	long index;
+
+	for (index = 0; index < 8; index++)
+		all += sound_render_lab[index];
+	/* (cycles a frame / 733 = microseconds a frame at the console's 733 MHz; xemu's guest counter runs at the same rate) */
+	platform_log("sound lab: %lu frames, %lu Kc a frame: work %lu, listener %lu, details %lu, refresh %lu (rays %lu Kc), "
+		"prioritize %lu, channels %lu, commit %lu, cache %lu; %lu sounds, %lu busy channels a frame",
+		(unsigned long)frames, (unsigned long)(all / frames / 1000), (unsigned long)(sound_render_lab[0] / frames / 1000),
+		(unsigned long)(sound_render_lab[1] / frames / 1000), (unsigned long)(sound_render_lab[2] / frames / 1000),
+		(unsigned long)(sound_render_lab[3] / frames / 1000), (unsigned long)(oxbox_sound_lab[1] / frames / 1000),
+		(unsigned long)(sound_render_lab[4] / frames / 1000), (unsigned long)(sound_render_lab[5] / frames / 1000),
+		(unsigned long)(sound_render_lab[6] / frames / 1000), (unsigned long)(sound_render_lab[7] / frames / 1000),
+		(unsigned long)(sound_render_lab[9] / frames), (unsigned long)(sound_render_lab[10] / frames));
+	platform_log("sound lab: rays %lu a frame (%lu Kc each), %lu%% hit the structure, %lu%% hit anything; game_sound_update's "
+		"rays included",
+		(unsigned long)(oxbox_sound_lab[0] / frames),
+		(unsigned long)(oxbox_sound_lab[0] ? oxbox_sound_lab[1] / oxbox_sound_lab[0] / 1000 : 0),
+		(unsigned long)(oxbox_sound_lab[0] ? oxbox_sound_lab[2] * 100 / oxbox_sound_lab[0] : 0),
+		(unsigned long)(oxbox_sound_lab[0] ? oxbox_sound_lab[3] * 100 / oxbox_sound_lab[0] : 0));
+	for (index = 0; index < 12; index++)
+	{
+		if (oxbox_dsound_lab[index][0])
+		{
+			platform_log("sound lab: dsound %s: %lu.%02lu calls a frame, %lu cycles each", kinds[index],
+				(unsigned long)(oxbox_dsound_lab[index][0] / frames),
+				(unsigned long)(oxbox_dsound_lab[index][0] * 100 / frames % 100),
+				(unsigned long)(oxbox_dsound_lab[index][1] / oxbox_dsound_lab[index][0]));
+		}
+	}
+	csmemset(sound_render_lab, 0, sizeof(sound_render_lab));
+	csmemset(oxbox_dsound_lab, 0, sizeof(oxbox_dsound_lab));
+	oxbox_sound_lab[0] = oxbox_sound_lab[1] = oxbox_sound_lab[2] = oxbox_sound_lab[3] = 0;
+}
+#else
+#define SOUND_LAB_STEP(slot, statement) statement
+#endif
+
 void sound_render(
 	void)
 {
@@ -4168,7 +4227,7 @@ void sound_render(
 
 	if (sound_manager_globals.initialized && sound_manager_globals.enabled)
 	{
-		sound_manager_globals.platform_definition->begin_scene();
+		SOUND_LAB_STEP(0, sound_manager_globals.platform_definition->begin_scene();)
 
 		if (!sound_manager_globals.paused)
 		{
@@ -4191,21 +4250,52 @@ void sound_render(
 				leftover_ticks -= (real)ticks;
 				sound_classes_update(ticks);
 			}
-			refresh_listener();
-			process_looping_sounds();
-			refresh_sounds();
-			prioritize_sounds();
-			update_channels();
+			SOUND_LAB_STEP(1, refresh_listener();)
+			SOUND_LAB_STEP(2, process_looping_sounds();)
+			SOUND_LAB_STEP(3, refresh_sounds();)
+			SOUND_LAB_STEP(4, prioritize_sounds();)
+			SOUND_LAB_STEP(5, update_channels();)
 			sound_manager_globals.flip_flop = !sound_manager_globals.flip_flop;
+#if defined(OXBOX_SOUND_COUNT)
+			{
+				long sound_index;
+				short channel_index;
+
+				for (sound_index = data_next_index(sound_data, NONE); sound_index != NONE;
+					sound_index = data_next_index(sound_data, sound_index))
+					sound_render_lab[9]++;
+				for (channel_index = 0; channel_index < sound_manager_globals.channel_count; channel_index++)
+					sound_render_lab[10] += channel_get(channel_index)->sound_index != NONE;
+			}
+#endif
 		}
 
-		sound_manager_globals.platform_definition->end_scene();
+		SOUND_LAB_STEP(6, sound_manager_globals.platform_definition->end_scene();)
 	}
 
 	if (!sound_manager_globals.paused)
 	{
-		sound_cache_idle();
+		SOUND_LAB_STEP(7, sound_cache_idle();)
 	}
+#if defined(OXBOX_SOUND_COUNT)
+	if (++sound_render_lab[8] >= 300)
+		sound_render_lab_report();
+#endif
+#if defined(OXBOX_SOUND_RAY_CHECK)
+	{
+		static long check_frames;
+
+		if (++check_frames >= 300)
+		{
+			void platform_log(char const *format, ...);
+
+			platform_log("sound ray check: %lu of %lu answers differ", (unsigned long)oxbox_sound_lab[8],
+				(unsigned long)oxbox_sound_lab[7]);
+			oxbox_sound_lab[7] = oxbox_sound_lab[8] = 0;
+			check_frames = 0;
+		}
+	}
+#endif
 
 	profile_exit(sound_render_section);
 

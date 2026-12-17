@@ -154,6 +154,10 @@ objects of the one big cluster). */
 
 static struct collision_neighbours *collision_neighbours_active;
 
+/* oxbox (v1.317): the leaf of the last gather's center in the level's BSP (collision_bsp_sphere_center_leaf), or
+COLLISION_BSP_LEAF_UNKNOWN: a vehicle's mass point's location comes from its ground's gather (physics.c) */
+long collision_features_center_leaf;
+
 void collision_neighbours_begin(
 	struct collision_neighbours *neighbours,
 	real_point3d const *center,
@@ -793,6 +797,13 @@ boolean collision_test_vector_counted(
 			_collision_function_vector_structure,
 			collision_usage_times.vector_structure.QuadPart);
 
+		/* oxbox (v1.317): only whether anything is hit, from a caller that reads nothing else (the sounds' obstruction
+		ray): once the structure is, the media and objects are passed over, and the answer is the same */
+		if (hit && TEST_FLAG(flags, _collision_test_any_hit_bit))
+		{
+			goto any_hit_known;
+		}
+
 		if (TEST_FLAG(flags, _collision_test_media_bit) &&
 			collision->location.cluster_index != NONE)
 		{
@@ -953,6 +964,7 @@ boolean collision_test_vector_counted(
 				collision_usage_times.vector_objects.QuadPart);
 		}
 
+	any_hit_known:
 		if (!hit)
 		{
 			collision->t = 1.0f;
@@ -1148,6 +1160,9 @@ boolean collision_get_features_in_sphere(
 	unsigned long structure_flags;
 
 	collision_features_new(features);
+#if defined(HALO_XBOX_TARGET)
+	collision_features_center_leaf = COLLISION_BSP_LEAF_UNKNOWN;
+#endif
 	structure_flags = flags & FLAG(_collision_test_structure_bit);
 	if (structure_flags ||
 		(flags & (FLAG(_collision_test_media_bit) | FLAG(_collision_test_objects_bit))))
@@ -1175,14 +1190,18 @@ boolean collision_get_features_in_sphere(
 		cp[10] += (unsigned long long)(radius * 1000.0f);
 #endif
 
-		if (collision_bsp_test_sphere(
+		boolean bsp_found = collision_bsp_test_sphere(
 			collision_bsp,
 			MAXIMUM_BREAKABLE_SURFACES_PER_MAP,
 			breakable_surface_flags_get(),
 			center,
 			radius,
-			&result) &&
-			structure_flags)
+			&result);
+
+#if defined(HALO_XBOX_TARGET)
+		collision_features_center_leaf = collision_bsp_sphere_center_leaf();
+#endif
+		if (bsp_found && structure_flags)
 		{
 #if defined(OXBOX_COLLISION_PROFILE)
 			cp_u = __builtin_ia32_rdtsc(); cp[0] += cp_u - cp_t; cp_t = cp_u;

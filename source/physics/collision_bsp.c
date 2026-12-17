@@ -203,6 +203,14 @@ The list is on collision_bsp_test_sphere's stack, not in the resident image */
 static long (*sphere_tested)[2];
 static short sphere_tested_count;
 static long sphere_designator;
+#if defined(HALO_XBOX_TARGET)
+/* oxbox (v1.317): the leaf bsp3d_test_point finds for the sphere's center, met on the sphere's way down: every node
+on the center's way is visited (where the sphere lies wholly on one side, the center does too), and at each the same
+test picks the center's child. sphere_center_node: the next node on the center's way, NONE once its leaf is found
+(sphere_center_leaf); a walk cut short (a bsp that's no tree) finds nothing: collision_bsp_sphere_center_leaf */
+static long sphere_center_node;
+static long sphere_center_leaf;
+#endif
 #if defined(OXBOX_COLLISION_PROFILE)
 /* lab: inside the BSP sphere tests (oxbox_collision_lab.c): calls, 3D nodes, leaves, 2D references looked at, those on
 the walk's planes (a 2D walk each), 2D nodes, surface tests, surface tests passed over as already tested, cycles in
@@ -1233,6 +1241,9 @@ boolean collision_bsp_test_sphere(
 	result->edge_count = 0;
 	result->vertex_count = 0;
 	sphere_tested_count = 0;
+#if defined(HALO_XBOX_TARGET)
+	sphere_center_node = 0;
+#endif
 #if defined(OXBOX_COLLISION_PROFILE)
 	oxbox_cp_bsp[0]++;
 #endif
@@ -1244,6 +1255,16 @@ boolean collision_bsp_test_sphere(
 
 	return result->surface_count > 0 || result->edge_count > 0;
 }
+
+#if defined(HALO_XBOX_TARGET)
+/* oxbox (v1.317): the leaf of the last sphere test's center, as bsp3d_test_point(bsp, 0, center) gives it (NONE:
+solid), or COLLISION_BSP_LEAF_UNKNOWN when its walk didn't reach it */
+long collision_bsp_sphere_center_leaf(
+	void)
+{
+	return sphere_center_node == NONE ? sphere_center_leaf : COLLISION_BSP_LEAF_UNKNOWN;
+}
+#endif
 
 boolean collision_bsp_test_vector(
 	unsigned long flags,
@@ -2090,6 +2111,20 @@ static void bsp3d_test_sphere_recursive(
 		distance = plane3d_distance_to_point(plane, data->center);
 		reaches_second_child = distance < data->radius;
 		child_index = distance > -data->radius;
+#if defined(HALO_XBOX_TARGET)
+		/* oxbox (v1.317): (sphere_center_node: bsp3d_test_point's step) */
+		if (node_index == sphere_center_node)
+		{
+			long center_child = node->children[distance >= 0.f];
+
+			if (center_child & LONG_MIN)
+			{
+				sphere_center_leaf = center_child != NONE ? center_child & LONG_MAX : NONE;
+				center_child = NONE;
+			}
+			sphere_center_node = center_child;
+		}
+#endif
 
 		if (child_index && reaches_second_child)
 		{
