@@ -288,6 +288,8 @@ char const *global_game_difficulty_level_names[NUMBER_OF_GAME_DIFFICULTY_LEVELS]
 static struct profile_section game_update_section = {"game_update", NONE, TRUE};
 /* port: game_tick's steps, timed in the profiling build */
 PROFILE_SECTION(game_tick_cheats_enforce_section, "game_tick.cheats_enforce")
+/* oxbox (v1.316): the sounds' frame step, timed in the perf log (sound_update_ms) */
+OXBOX_PROFILE_SECTION(game_frame_sound_update_section, "game_sound_update")
 PROFILE_SECTION(game_tick_remove_quitting_players_section, "game_tick.remove_quitting_players")
 PROFILE_SECTION(game_tick_allegiance_section, "game_tick.allegiance")
 PROFILE_SECTION(game_tick_units_section, "game_tick.units")
@@ -1185,7 +1187,7 @@ void game_frame(
 	contrails_update(frame_dt);
 	particle_systems_update(frame_dt);
 	widgets_update(frame_dt);
-	game_sound_update(frame_dt);
+	oxbox_profile_scope(game_frame_sound_update_section, game_sound_update(frame_dt);)
 	scenario_frame_update(frame_dt);
 	rasterizer_frame_update(frame_dt);
 	numeric_countdown_timer_update();

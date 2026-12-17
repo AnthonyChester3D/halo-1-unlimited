@@ -910,6 +910,121 @@ real distributed_angle_unpack(
 	return angle;
 }
 
+/* oxbox (v1.316): what a host sends its clients, counted where it goes out (network_server_message_handler.c's
+network_distributed_server_send_to_machine and ..._reliably: everything the netcode sends a machine) and by kind as
+messages go into the batches (distributed_batch_append) or out whole; a line every 10 seconds (60 off the Xbox)
+while the host has a client: "net up". The datagrams' own headers (UDP, IP, and online the tunnel's) aren't in it. */
+enum
+{
+	TRAFFIC_KINDS = NUMBER_OF_DISTRIBUTED_MESSAGES,
+#if defined(HALO_XBOX_TARGET)
+	TRAFFIC_REPORT_TICKS = 10 * TICKS_PER_SECOND
+#else
+	TRAFFIC_REPORT_TICKS = 60 * TICKS_PER_SECOND
+#endif
+};
+static boolean distributed_machine_is_local(long machine_index);
+static unsigned long distributed_traffic_kinds[TRAFFIC_KINDS];
+static unsigned long distributed_traffic_machines[DISTRIBUTED_HOSTED_MACHINES];
+static unsigned long distributed_traffic_sends[DISTRIBUTED_HOSTED_MACHINES];
+static unsigned long distributed_traffic_reliable;
+static long distributed_traffic_since = NONE;
+
+static void distributed_traffic_kind(
+	byte type,
+	unsigned long bytes)
+{
+	if (type < TRAFFIC_KINDS)
+		distributed_traffic_kinds[type] += bytes;
+}
+
+void network_distributed_traffic_sent(
+	long machine_index,
+	void const *message,
+	word size,
+	boolean reliable)
+{
+	struct distributed_message_header const *header = (struct distributed_message_header const *)message;
+
+	/* (not the host's own machine: it is in the game as its clients are, and its messages never leave it) */
+	if (machine_index < 0 || machine_index >= DISTRIBUTED_HOSTED_MACHINES || !message ||
+		distributed_machine_is_local(machine_index))
+	{
+		return;
+	}
+	distributed_traffic_machines[machine_index] += size;
+	distributed_traffic_sends[machine_index]++;
+	if (reliable)
+		distributed_traffic_reliable += size;
+	/* (a batch's messages counted as they went in) */
+	if (size >= sizeof(*header) && header->type != _distributed_message_batch)
+		distributed_traffic_kind(header->type, size);
+}
+
+/* the 10 seconds' line, from the host's tick */
+static void distributed_traffic_report(
+	void)
+{
+	long now = game_time_get(), seconds, machine, kind, machines = 0, shown;
+	unsigned long total = 0, most = 0, sends = 0;
+	char kinds[160];
+	int length = 0;
+
+	if (distributed_traffic_since == NONE || now < distributed_traffic_since)
+		distributed_traffic_since = now;
+	if (now - distributed_traffic_since < TRAFFIC_REPORT_TICKS)
+		return;
+	seconds = (now - distributed_traffic_since) / TICKS_PER_SECOND;
+	distributed_traffic_since = now;
+	for (machine = 0; machine < DISTRIBUTED_HOSTED_MACHINES; machine++)
+	{
+		if (!distributed_traffic_machines[machine])
+			continue;
+		machines++;
+		total += distributed_traffic_machines[machine];
+		sends += distributed_traffic_sends[machine];
+		if (distributed_traffic_machines[machine] > most)
+			most = distributed_traffic_machines[machine];
+	}
+	kinds[0] = 0;
+	for (shown = 0; machines && shown < 8 && length < (int)sizeof(kinds) - 16; shown++)
+	{
+		long best = NONE;
+
+		for (kind = 0; kind < TRAFFIC_KINDS; kind++)
+		{
+			if (distributed_traffic_kinds[kind] && (best == NONE ||
+				distributed_traffic_kinds[kind] > distributed_traffic_kinds[best]))
+			{
+				best = kind;
+			}
+		}
+		if (best == NONE)
+			break;
+		length += snprintf(kinds + length, sizeof(kinds) - (size_t)length, " %ld:%lu", best,
+			(distributed_traffic_kinds[best] * 10 / 1024 + 5) / 10 / (unsigned long)seconds);
+		distributed_traffic_kinds[best] = 0;
+	}
+	if (machines)
+	{
+		void platform_log(char const *format, ...);
+
+		/* (KB a second: a machine's on average and the busiest's; the kinds' over all machines, network_distributed.h's
+		numbers) */
+		platform_log("net up %lds: %ld machines, %lu.%lu KB/s each (most %lu.%lu), %lu sends/s each, %lu%% reliable; "
+			"kinds KB/s:%s", seconds, machines,
+			total * 10 / 1024 / (unsigned long)machines / (unsigned long)seconds / 10,
+			total * 10 / 1024 / (unsigned long)machines / (unsigned long)seconds % 10,
+			most * 10 / 1024 / (unsigned long)seconds / 10, most * 10 / 1024 / (unsigned long)seconds % 10,
+			sends / (unsigned long)machines / (unsigned long)seconds,
+			total ? distributed_traffic_reliable * 100 / total : 0, kinds);
+	}
+	csmemset(distributed_traffic_kinds, 0, sizeof(distributed_traffic_kinds));
+	csmemset(distributed_traffic_machines, 0, sizeof(distributed_traffic_machines));
+	csmemset(distributed_traffic_sends, 0, sizeof(distributed_traffic_sends));
+	distributed_traffic_reliable = 0;
+}
+
 static void distributed_batch_flush(
 	short sender)
 {
@@ -980,6 +1095,8 @@ static void distributed_batch_append(
 		sizeof(*header) - sizeof(message_header));
 	csmemcpy(batch->data + batch->size + BATCH_MESSAGE_OVERHEAD, entries, entries_size);
 	batch->size += (word)(BATCH_MESSAGE_OVERHEAD + entries_size);
+	if (sender != HOST_SENDER && !distributed_machine_is_local(sender))
+		distributed_traffic_kind(header->type, BATCH_MESSAGE_OVERHEAD + entries_size);
 }
 
 /* where a message's bytes past its message header go: a machine's batch,
@@ -3900,6 +4017,8 @@ void network_distributed_tick(
 		profile_scope(distributed_tick_coop_client_tick_section, network_coop_client_tick();)
 	}
 	profile_scope(distributed_tick_batches_flush_section, distributed_batches_flush();)
+	if (connection == _game_connection_network_server)
+		distributed_traffic_report();
 	distributed_machines.in_tick = FALSE;
 	distributed_machines.valid = FALSE;
 }

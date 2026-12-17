@@ -611,6 +611,14 @@ static void game_state_allocation_record(
 	// retaining one out-of-line copy under its private address-derived name.
 	FILE *file = bss_004d27b0;
 
+#if defined(OXBOX_GAME_STATE_LIST)
+	/* oxbox lab (v1.316): the game state's allocations in the log, for what multiplayer leaves idle */
+	{
+		void platform_log(const char *format, ...);
+
+		platform_log("game state: %s, %s, %ld%s", name, type, size, gpu ? " (gpu)" : "");
+	}
+#endif
 #if defined(OXBOX_STRIP)
 	/* oxbox (test build 24): no d:\gamestate.txt on the Xbox: a developer's list of the game state's allocations,
 	which kept a file open (and its buffer) all session, and on a disc failed and went in the log at every one */
