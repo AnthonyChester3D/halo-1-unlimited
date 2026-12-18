@@ -119,6 +119,10 @@ static short cluster_partitions_port_count;
 (cluster_partition_get_first_reference) */
 static long cluster_partition_port_no_cluster_first_reference;
 
+#if defined(HALO_XBOX_TARGET)
+void object_bounds_cache_moved(void);
+#endif
+
 /* ---------- public code */
 
 void reference_list_remove(
@@ -329,6 +333,15 @@ void cluster_partition_reconnect(
 	float radius,
 	struct location const *location)
 {
+#if defined(OXBOX_VECTOR_SPLIT)
+	extern unsigned long oxbox_vs_generation;
+
+	oxbox_vs_generation++;
+#endif
+#if defined(HALO_XBOX_TARGET)
+	/* oxbox (v1.322): collision's kept lists of a cluster's objects are made again (object_bounds_cache.c) */
+	object_bounds_cache_moved();
+#endif
 	short cluster_indices[64];
 	short cluster_count;
 	short cluster_index_index;
@@ -383,6 +396,15 @@ void cluster_partition_disconnect(
 	long datum_index,
 	long *first_cluster_reference)
 {
+#if defined(OXBOX_VECTOR_SPLIT)
+	extern unsigned long oxbox_vs_generation;
+
+	oxbox_vs_generation++;
+#endif
+#if defined(HALO_XBOX_TARGET)
+	/* oxbox (v1.322): collision's kept lists of a cluster's objects are made again (object_bounds_cache.c) */
+	object_bounds_cache_moved();
+#endif
 	long cluster_reference_index = *first_cluster_reference;
 
 	while (cluster_reference_index != NONE)

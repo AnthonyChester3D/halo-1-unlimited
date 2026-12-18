@@ -40,6 +40,13 @@ feature; collision_fix_pill's parts: calls, cycles, the gather's cycles, feature
 cycles, the nudges' point tests, the nudges' cycles, -, the largest call) */
 unsigned long long oxbox_cp_types[2][16][3];
 unsigned long long oxbox_cp_fix[10];
+#if defined(OXBOX_COLLISION_CHECK)
+unsigned long long oxbox_kept_check[4];
+#endif
+#if defined(OXBOX_VECTOR_SPLIT)
+unsigned long long oxbox_vs[24][18];
+unsigned long oxbox_vs_generation;
+#endif
 #if defined(OXBOX_NEIGHBOUR_CHECK)
 extern unsigned long long oxbox_neighbour_check[4];
 #endif
@@ -128,6 +135,10 @@ void oxbox_cp_dump(void)
 				"the copy: vectors %lu (hit anyway %lu), gathers %lu (features anyway %lu)",
 				(unsigned long)(b[10] & 0xFFFF), (unsigned long)(b[11] >> 32), (unsigned long)(b[11] & 0xFFFFFFFF),
 				(unsigned long)(b[10] >> 32), (unsigned long)((b[10] >> 16) & 0xFFFF));
+			platform_log("collision check: kept lists read %lu (different from a walk now %lu); their objects passed "
+				"over %lu (hit anyway %lu)", (unsigned long)oxbox_kept_check[0], (unsigned long)oxbox_kept_check[1],
+				(unsigned long)oxbox_kept_check[2], (unsigned long)oxbox_kept_check[3]);
+			memset(oxbox_kept_check, 0, sizeof(oxbox_kept_check));
 #endif
 		}
 		{
@@ -164,6 +175,41 @@ void oxbox_cp_dump(void)
 				(unsigned long)oxbox_neighbour_check[3]);
 #endif
 		}
+#if defined(OXBOX_VECTOR_SPLIT)
+		{
+			extern unsigned long long oxbox_vs[24][18];
+
+			if (oxbox_vs[23][5])
+			{
+				unsigned long long *v = oxbox_vs[23];
+
+				platform_log("collision gathers' cluster walks: %lu, objects walked %lu (passed over %lu); walks again "
+					"unchanged %lu (%lu objects)", (unsigned long)v[5], (unsigned long)v[6], (unsigned long)v[7],
+					(unsigned long)v[16], (unsigned long)v[17]);
+			}
+			for (k = 0; k < 23; k++)
+			{
+				unsigned long long *v = oxbox_vs[k], c = v[0];
+
+				if (!c)
+					continue;
+				platform_log("collision vectors (user %ld): %lu calls, %lu Kc; a call: %lu c, level %lu c (%lu%% hit), %lu.%lu "
+					"leaves, %lu.%lu clusters, %lu.%lu m; objects walked %lu.%lu (%lu.%lu of a tested type), passed over %lu.%lu, "
+					"tested %lu.%lu (%lu c), loop %lu c (in %lu%% of calls), hit an object %lu%%; cluster walks from kept lists "
+					"%lu of %lu (%lu objects of %lu)", k, (unsigned long)c,
+					(unsigned long)(v[1] / 1000), (unsigned long)(v[1] / c), (unsigned long)(v[2] / c),
+					(unsigned long)(v[3] * 100 / c), (unsigned long)(v[4] / c), (unsigned long)(v[4] * 10 / c % 10),
+					(unsigned long)(v[5] / c), (unsigned long)(v[5] * 10 / c % 10), (unsigned long)(v[11] / c / 1000),
+					(unsigned long)(v[11] / c / 100 % 10), (unsigned long)(v[6] / c), (unsigned long)(v[6] * 10 / c % 10),
+					(unsigned long)(v[12] / c), (unsigned long)(v[12] * 10 / c % 10), (unsigned long)(v[7] / c),
+					(unsigned long)(v[7] * 10 / c % 10), (unsigned long)(v[8] / c), (unsigned long)(v[8] * 10 / c % 10),
+					(unsigned long)(v[15] / c), (unsigned long)(v[10] / c), (unsigned long)(v[14] * 100 / c),
+					(unsigned long)(v[9] * 100 / c), (unsigned long)v[16], (unsigned long)v[5], (unsigned long)v[17],
+					(unsigned long)v[6]);
+			}
+			memset(oxbox_vs, 0, sizeof(oxbox_vs));
+		}
+#endif
 		for (n = 0; n < CP_SHOWN; n++)
 		{
 			long best = -1;

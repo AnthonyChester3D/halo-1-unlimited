@@ -1813,7 +1813,10 @@ void rasterizer_models_begin(
 	struct collision_result collision;
 	real_vector3d vector;
 
-	if (!skip_obscurer_test)
+	/* port (v1.322): the object straight ahead is only for the debug display of a model's vertices
+	(rasterizer_debug_model_vertices_enabled, its only reader): without it, the 10,000 world unit vector a frame
+	through the level and its objects (~130 K cycles a frame on the console in the a50 fights) is not cast */
+	if (!skip_obscurer_test && rasterizer_debug_model_vertices_enabled)
 	{
 		match_assert(
 			"c:\\halo\\SOURCE\\rasterizer\\rasterizer.c",

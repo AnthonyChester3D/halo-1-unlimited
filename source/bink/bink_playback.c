@@ -831,6 +831,8 @@ static void bink_draw_frame(
 
 	rasterizer_psuedo_dynamic_screen_quad_draw(&bink_globals.screen_geometry, vertices);
 
+#if !defined(OXBOX_STRIP)   /* oxbox (v1.322): the debug display of the player's timings, set only from a developer's
+	console (debug_bink), compiled out of the Xbox's resident code */
 	if (debug_bink)
 	{
 		char string[4096];
@@ -893,6 +895,7 @@ static void bink_draw_frame(
 		draw_string_set_color(global_real_argb_red);
 		rasterizer_draw_string(&bounds, NULL, &cursor, -4, string);
 	}
+#endif
 
 	return;
 }

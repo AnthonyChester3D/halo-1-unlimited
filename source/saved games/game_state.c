@@ -126,6 +126,7 @@ symbols in this file:
 #include "cutscene/cinematics.h" /* port: cinematic_port_checkpoint */
 /* port: object_bounds_cache.c's */
 void object_bounds_cache_invalidate(void);
+void object_bounds_cache_refill(void);
 
 void platform_log(const char *format, ...);
 
@@ -211,7 +212,10 @@ static game_state_after_load_proc after_load_procs[] =
 	director_initialize_for_saved_game,
 	scripted_hud_messages_clear,
 	/* port: a cinematic's skip goes back to the checkpoint gone back to */
-	cinematic_port_checkpoint
+	cinematic_port_checkpoint,
+	/* port (v1.322): collision's copy of the objects' bounding spheres, from the objects loaded
+	(object_bounds_cache.c) */
+	object_bounds_cache_refill
 };
 
 /* ---------- public code */
