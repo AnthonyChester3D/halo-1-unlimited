@@ -79,6 +79,7 @@ symbols in this file:
 #include "cseries/cseries.h"
 #include "cseries/errors.h" /* port: error */
 #include "collision_bsp.h"
+#include "breakable_surfaces.h" /* oxbox (v1.323): kept sphere tests */
 #include "collision_bsp_definitions.h"
 #include "collision_usage.h"
 #include "collisions.h"
@@ -214,8 +215,84 @@ static long sphere_center_leaf;
 #if defined(OXBOX_COLLISION_PROFILE)
 /* lab: inside the BSP sphere tests (oxbox_collision_lab.c): calls, 3D nodes, leaves, 2D references looked at, those on
 the walk's planes (a 2D walk each), 2D nodes, surface tests, surface tests passed over as already tested, cycles in
-the 2D walks, cycles in the surface tests; [10] (OXBOX_COLLISION_CHECK) passed-over tests that would have added */
-extern unsigned long long oxbox_cp_bsp[12];
+the 2D walks, cycles in the surface tests; [10] (OXBOX_COLLISION_CHECK) passed-over tests that would have added; [11]
+(collisions.c's checks), [13] kept answers handed back (v1.323), [12] (OXBOX_COLLISION_CHECK) kept answers the walk
+gave differently */
+extern unsigned long long oxbox_cp_bsp[16];
+#endif
+#if defined(HALO_XBOX_TARGET) && !defined(OXBOX_LAB_NO_SPHERE_KEPT)
+/* oxbox (v1.323): the level's sphere tests kept, by whose they are: collision_move_pill's gather for a moving object
+(collision_bsp_sphere_kept_owner says whose, set around the call; two ways in each of 32 sets). An object that
+stands still asks the same sphere, to the bit, tick after tick (a fifth of the enemies' moves in xemu's b30 fight),
+and the level answers the same while nothing in it changes: its BSP (a switch or a load) or its breakable surfaces
+(collision_bsp_spheres_forget). The test's answer is all it leaves (the result, and the center's leaf it found), so
+a kept one handed back is the walk's to the bit. Room: object_bounds_cache.c's pages (NULL: every test walks) */
+enum
+{
+	SPHERE_KEPT_SLOTS = 64,
+	SPHERE_KEPT_INDICES = 96
+};
+
+struct sphere_kept
+{
+	unsigned long stamp;   /* (sphere_kept_stamp when kept; 0 empty) */
+	long owner;
+	unsigned long used;   /* (sphere_kept_clock when last asked: the older way of a set is the one replaced) */
+	struct collision_bsp const *bsp;
+	real_point3d center;
+	real radius;
+	long center_node;
+	long center_leaf;
+	short leaf_count;
+	short surface_count;
+	short edge_count;
+	short vertex_count;
+	long indices[SPHERE_KEPT_INDICES];   /* (leaves, surfaces, edges, vertices) */
+};
+
+static struct sphere_kept *sphere_kept;
+static unsigned long sphere_kept_stamp = 1;
+static unsigned long sphere_kept_clock;
+long collision_bsp_sphere_kept_owner = NONE;
+
+unsigned long collision_bsp_sphere_kept_bytes(
+	void)
+{
+	return SPHERE_KEPT_SLOTS * sizeof(struct sphere_kept);
+}
+
+void collision_bsp_sphere_kept_room(
+	void *room)
+{
+	sphere_kept = (struct sphere_kept *)room;
+	if (sphere_kept)
+	{
+		long k;
+
+		csmemset(sphere_kept, 0, SPHERE_KEPT_SLOTS * sizeof(struct sphere_kept));
+		for (k = 0; k < SPHERE_KEPT_SLOTS; k++)
+			sphere_kept[k].owner = NONE;
+	}
+	collision_bsp_spheres_forget();
+}
+
+void collision_bsp_spheres_forget(
+	void)
+{
+	if (!++sphere_kept_stamp)
+		sphere_kept_stamp = 1;
+}
+
+static void sphere_kept_copy_out(
+	long *to,
+	long count,
+	long const *from)
+{
+	long k;
+
+	for (k = 0; k < count; k++)
+		to[k] = from[k];
+}
 #endif
 typedef char collision_bsp_test_sphere_context_size_assert[
 	sizeof(struct test_sphere_data) == 0x228 + 8 ? 1 : -1];
@@ -1227,6 +1304,52 @@ boolean collision_bsp_test_sphere(
 	collision_log_start_time(&collision_bsp_usage_times.sphere);
 	sphere_tested = tested;
 
+#if defined(HALO_XBOX_TARGET) && !defined(OXBOX_LAB_NO_SPHERE_KEPT)
+	struct sphere_kept *kept = NULL;
+
+	if (sphere_kept && collision_bsp_sphere_kept_owner != NONE && bsp == global_collision_bsp &&
+		breakable_surface_count == MAXIMUM_BREAKABLE_SURFACES_PER_MAP &&
+		breakable_surface_flags == breakable_surface_flags_get())
+	{
+		struct sphere_kept *set = &sphere_kept[(collision_bsp_sphere_kept_owner & (SPHERE_KEPT_SLOTS / 2 - 1)) * 2];
+
+		kept = set[1].owner == collision_bsp_sphere_kept_owner ? &set[1] :
+			set[0].owner == collision_bsp_sphere_kept_owner ? &set[0] :
+			set[1].used < set[0].used ? &set[1] : &set[0];
+		kept->used = ++sphere_kept_clock;
+		if (kept->owner == collision_bsp_sphere_kept_owner && kept->stamp == sphere_kept_stamp && kept->bsp == bsp &&
+			kept->center.x == center->x &&
+			kept->center.y == center->y && kept->center.z == center->z && kept->radius == radius)
+		{
+			long const *from = kept->indices;
+
+#if defined(OXBOX_COLLISION_PROFILE)
+			oxbox_cp_bsp[13]++;
+#endif
+#if defined(OXBOX_COLLISION_CHECK)
+			/* (lab: walked anyway below, and compared: oxbox_cp_bsp[12]) */
+			goto sphere_kept_check;
+#endif
+			result->leaf_count = kept->leaf_count;
+			sphere_kept_copy_out(result->leaf_indices, kept->leaf_count, from);
+			from += kept->leaf_count;
+			result->surface_count = kept->surface_count;
+			sphere_kept_copy_out(result->surface_indices, kept->surface_count, from);
+			from += kept->surface_count;
+			result->edge_count = kept->edge_count;
+			sphere_kept_copy_out(result->edge_indices, kept->edge_count, from);
+			from += kept->edge_count;
+			result->vertex_count = kept->vertex_count;
+			sphere_kept_copy_out(result->vertex_indices, kept->vertex_count, from);
+			sphere_center_node = kept->center_node;
+			sphere_center_leaf = kept->center_leaf;
+			return result->surface_count > 0 || result->edge_count > 0;
+		}
+	}
+#if defined(OXBOX_COLLISION_CHECK)
+sphere_kept_check:
+#endif
+#endif
 	context.bsp = bsp;
 	context.breakable_surface_count = breakable_surface_count;
 	context.breakable_surface_flags = breakable_surface_flags;
@@ -1252,6 +1375,64 @@ boolean collision_bsp_test_sphere(
 	collision_log_end_time(
 		collision_function,
 		collision_bsp_usage_times.sphere.QuadPart);
+
+#if defined(HALO_XBOX_TARGET) && !defined(OXBOX_LAB_NO_SPHERE_KEPT)
+	if (kept)
+	{
+#if defined(OXBOX_COLLISION_CHECK)
+		/* (lab: a kept answer the walk now gives differently) */
+		if (kept->owner == collision_bsp_sphere_kept_owner && kept->stamp == sphere_kept_stamp && kept->bsp == bsp &&
+			kept->center.x == center->x && kept->center.y == center->y && kept->center.z == center->z &&
+			kept->radius == radius)
+		{
+			long const *from = kept->indices;
+			boolean same = kept->leaf_count == result->leaf_count && kept->surface_count == result->surface_count &&
+				kept->edge_count == result->edge_count && kept->vertex_count == result->vertex_count &&
+				kept->center_node == sphere_center_node && kept->center_leaf == sphere_center_leaf;
+
+			if (same)
+			{
+				same = !memcmp(from, result->leaf_indices, result->leaf_count * sizeof(long)) &&
+					!memcmp(from + result->leaf_count, result->surface_indices, result->surface_count * sizeof(long)) &&
+					!memcmp(from + result->leaf_count + result->surface_count, result->edge_indices,
+						result->edge_count * sizeof(long)) &&
+					!memcmp(from + result->leaf_count + result->surface_count + result->edge_count,
+						result->vertex_indices, result->vertex_count * sizeof(long));
+			}
+			if (!same)
+				oxbox_cp_bsp[12]++;
+		}
+#endif
+		if (result->leaf_count + result->surface_count + result->edge_count + result->vertex_count <=
+			SPHERE_KEPT_INDICES)
+		{
+			long *to = kept->indices;
+
+			kept->stamp = sphere_kept_stamp;
+			kept->owner = collision_bsp_sphere_kept_owner;
+			kept->bsp = bsp;
+			kept->center = *center;
+			kept->radius = radius;
+			kept->center_node = sphere_center_node;
+			kept->center_leaf = sphere_center_leaf;
+			kept->leaf_count = (short)result->leaf_count;
+			sphere_kept_copy_out(to, result->leaf_count, result->leaf_indices);
+			to += result->leaf_count;
+			kept->surface_count = (short)result->surface_count;
+			sphere_kept_copy_out(to, result->surface_count, result->surface_indices);
+			to += result->surface_count;
+			kept->edge_count = (short)result->edge_count;
+			sphere_kept_copy_out(to, result->edge_count, result->edge_indices);
+			to += result->edge_count;
+			kept->vertex_count = (short)result->vertex_count;
+			sphere_kept_copy_out(to, result->vertex_count, result->vertex_indices);
+		}
+		else
+		{
+			kept->stamp = 0;
+		}
+	}
+#endif
 
 	return result->surface_count > 0 || result->edge_count > 0;
 }

@@ -526,7 +526,11 @@ void render_debug(
 	sound_cache_debug_render();
 	render_debug_recording();
 	render_debug_detail_objects();
+#if !defined(OXBOX_STRIP)
+	/* oxbox (v1.323): collision's debug drawing (the collision_debug script globals, a developer's) left out of the Xbox
+	build: 4.8 KB of the resident image, which v1.323's kept sphere tests and lists need */
 	collision_debug_render();
+#endif
 	collision_log_render();
 	render_debug_obstacle_path();
 	render_debug_fog_planes();

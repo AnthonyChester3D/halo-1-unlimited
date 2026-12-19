@@ -120,7 +120,11 @@ static short cluster_partitions_port_count;
 static long cluster_partition_port_no_cluster_first_reference;
 
 #if defined(HALO_XBOX_TARGET)
-void object_bounds_cache_moved(void);
+/* (object_bounds_cache.c, v1.323: collision's kept lists of a cluster's objects follow its list) */
+void object_bounds_cache_cluster_joined(short cluster_index, long object_index);
+void object_bounds_cache_cluster_left(short cluster_index, long object_index);
+/* (objects.c: the partition collision's object loops walk; lights and objects without collision models are in others) */
+extern struct cluster_partition collideable_object_cluster_partition;
 #endif
 
 /* ---------- public code */
@@ -338,10 +342,6 @@ void cluster_partition_reconnect(
 
 	oxbox_vs_generation++;
 #endif
-#if defined(HALO_XBOX_TARGET)
-	/* oxbox (v1.322): collision's kept lists of a cluster's objects are made again (object_bounds_cache.c) */
-	object_bounds_cache_moved();
-#endif
 	short cluster_indices[64];
 	short cluster_count;
 	short cluster_index_index;
@@ -381,6 +381,11 @@ void cluster_partition_reconnect(
 			partition->port_previous_references);
 
 		partition->port_modification_count++;
+#if defined(HALO_XBOX_TARGET)
+		/* oxbox (v1.323): put first in the cluster's list: collision's kept list of it too (object_bounds_cache.c) */
+		if (data_reference_index != NONE && partition == &collideable_object_cluster_partition)
+			object_bounds_cache_cluster_joined(cluster_index, datum_index);
+#endif
 		if (cluster_reference_index != NONE && partition->port_cluster_data_references)
 		{
 			partition->port_cluster_data_references[DATUM_INDEX_TO_ABSOLUTE_INDEX(cluster_reference_index)] =
@@ -400,10 +405,6 @@ void cluster_partition_disconnect(
 	extern unsigned long oxbox_vs_generation;
 
 	oxbox_vs_generation++;
-#endif
-#if defined(HALO_XBOX_TARGET)
-	/* oxbox (v1.322): collision's kept lists of a cluster's objects are made again (object_bounds_cache.c) */
-	object_bounds_cache_moved();
 #endif
 	long cluster_reference_index = *first_cluster_reference;
 
@@ -425,6 +426,11 @@ void cluster_partition_disconnect(
 			cluster_partition_get_first_reference(partition, cluster_index),
 			datum_index,
 			data_reference_index);
+#if defined(HALO_XBOX_TARGET)
+		/* oxbox (v1.323): out of the cluster's list: out of collision's kept list of it too (object_bounds_cache.c) */
+		if (partition == &collideable_object_cluster_partition)
+			object_bounds_cache_cluster_left(cluster_index, datum_index);
+#endif
 
 		cluster_reference_index = cluster_reference->next_reference_index;
 	}

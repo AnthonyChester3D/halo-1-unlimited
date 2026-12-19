@@ -10,11 +10,14 @@ profile.bin (v1.183's sampler, oxbox_perf.c sampler_save): every window's whole 
 keeps the Nth run of windows (the session's clock starts again at each map load, so a part is about a map).
 v2 (v1.211's dense sweep build): each window also says the sweep run it was in (key, run, bots, measuring) and the
 boot, and the file keeps every boot's; --runs adds up each sweep run's measured windows and shows its top functions
-(--top N each), --csv FILE writes them as rows (key, run, bots, samples, waiting %, then function:percent pairs)."""
+(--top N each), --csv FILE writes them as rows (key, run, bots, samples, waiting %, then function:percent pairs).
+--newest keeps each run's last measurement only (a later boot's sweep of the same list replaces it).
+--boot last (or N) keeps one boot's windows: each boot's build has its own addresses, so name them with its ELF."""
 import os, re, struct, subprocess, sys, bisect, collections
 
-args, opts = [], {'--from': None, '--to': None, '--top': '24', '--part': None, '--csv': None}
+args, opts = [], {'--from': None, '--to': None, '--top': '24', '--part': None, '--csv': None, '--boot': None, '--newest': None}
 runs_mode = '--runs' in sys.argv
+if '--newest' in sys.argv: sys.argv = [a for a in sys.argv if a != '--newest'] + ['--newest', '1']
 sys.argv = [a for a in sys.argv if a != '--runs']
 it = iter(sys.argv[1:])
 for a in it:
@@ -125,13 +128,27 @@ def show(title, ws):
         print('   %5.1f%%  %s' % (100.0 * c / samples, fn))
 
 
+if opts['--boot'] is not None:
+    # (--boot last: only the newest boot's windows (a profile.bin keeps every boot's, each build's own addresses);
+    # --boot N: the Nth boot in the file, from 1)
+    boots = []
+    for w in windows:
+        if w[9] and w[9][4] not in boots: boots.append(w[9][4])
+    pick = boots[-1] if opts['--boot'] == 'last' else boots[int(opts['--boot']) - 1]
+    windows = [w for w in windows if w[9] and w[9][4] == pick]
 if runs_mode:
     # (each sweep run: the windows taken while it measured, in order; a run met again (another boot, or measured again)
     # is added to)
     groups = collections.OrderedDict()
+    last_key = None
     for w in windows:
         if w[9] and w[9][3] and w[9][1] >= 0:
-            groups.setdefault((w[9][0], w[9][1], w[9][2]), []).append(w)
+            k = (w[9][0], w[9][1], w[9][2])
+            # (--newest: a run measured again later (the next boot's sweep of the same list) replaces the earlier one)
+            if opts['--newest'] and k in groups and last_key != k:
+                del groups[k]
+            groups.setdefault(k, []).append(w)
+            last_key = k
     out = open(opts['--csv'], 'w') if opts['--csv'] else None
     if out: out.write('key,run,bots,samples,waiting_pct,top\n')
     for (key, run, bots), ws in groups.items():

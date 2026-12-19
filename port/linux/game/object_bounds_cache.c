@@ -35,43 +35,44 @@ struct object_bounds
 static struct object_bounds *object_bounds;
 static void *object_bounds_pages;
 
-/* oxbox (v1.322): the objects of a cluster as a vector test last walked them (collisions.c), each with its entry
-here, kept after the copy until anything changes: an object's bounding sphere (object_bounds_cache_update), an
-object joining or leaving a cluster's list (cluster_partitions.c: object_bounds_cache_moved) or the game state
-(invalidate). The AI's lines of sight (the console's a50/b30 fights: ~100 K cycles a ray, most of it walking the
-clusters' ~60 objects) cross the same clusters with nothing moved between them ~95% of the time, the sounds'
-obstruction ~75%: the second walk keeps the list, the rest read it. The same objects in the same order with the
-same spheres: what the test finds does not change */
-#define CLUSTER_LISTS_SLOTS 16
-#define CLUSTER_LISTS_BYTES 0x5000
+/* oxbox (v1.322, v1.323): a cluster's objects (collideable_object_cluster_partition's list for it, in its order) kept
+here for collision's object loops (collisions.c), each with a copy of its entry above. v1.322 walked the list again
+whenever anything moved; v1.323 follows every change to the list instead (cluster_partitions.c tells: an object put
+first in it, object_bounds_cache_cluster_joined, or taken out, _left), so a kept list is the list, always, and only
+the copies are made again (from the entries above, not by walking it: object_bounds_cache_cluster_list) once a
+sphere has changed (objects_generation). A moving body's gather (~130 objects in an a50 fight's cluster) and the
+bullets' tests read it then too, not only the AI's lines of sight. Same objects, same order, same spheres: what a
+test finds does not change. KEPT_SLOTS clusters, the least recently used one given up for a new one; a cluster with
+more objects than a slot holds isn't kept (count TOO_MANY until its slot is taken) */
+enum
+{
+	KEPT_SLOTS = 8,
+	KEPT_ENTRIES = 192,
+	KEPT_EMPTY = -1,
+	KEPT_TOO_MANY = -2
+};
 
-struct cluster_list_slot
+struct kept_slot
 {
 	short cluster_index;
-	short count;   /* (-1 walked once, -2 being written or no room) */
-	short first;
-	short unused;
+	short count;   /* (KEPT_EMPTY, KEPT_TOO_MANY or the objects) */
+	unsigned long generation;   /* (objects_generation when the copies were made) */
+	unsigned long used;
+	struct object_bounds entries[KEPT_ENTRIES];
 };
 
-struct cluster_lists
-{
-	unsigned long generation;
-	short slots_used;
-	short entries_used;
-	short recording;   /* (the slot being written, NONE) */
-	short unused;
-	struct cluster_list_slot slots[CLUSTER_LISTS_SLOTS];
-	struct object_bounds entries[1];
-};
+#define CLUSTER_LISTS_BYTES ((long)((KEPT_SLOTS * sizeof(struct kept_slot) + 15) & ~15UL))
 
-#define CLUSTER_LISTS_ENTRIES \
-	((short)((CLUSTER_LISTS_BYTES - offsetof(struct cluster_lists, entries)) / sizeof(struct object_bounds)))
-
-static struct cluster_lists *cluster_lists;
+static struct kept_slot *kept_slots;
+static unsigned long kept_clock;
 static unsigned long objects_generation;
 
 void *oxbox_pages_take(unsigned long bytes);
 void oxbox_pages_free(void *base);
+/* (collision_bsp.c, v1.323: the level's kept sphere tests live after the kept cluster lists) */
+unsigned long collision_bsp_sphere_kept_bytes(void);
+void collision_bsp_sphere_kept_room(void *room);
+void collision_bsp_spheres_forget(void);
 unsigned long oxbox_free_kb(void);
 
 #define OBJECT_BOUNDS_LEAST_FREE_KB 512
@@ -80,7 +81,8 @@ void object_bounds_cache_map_closing(
 	void)
 {
 	object_bounds = NULL;
-	cluster_lists = NULL;
+	kept_slots = NULL;
+	collision_bsp_sphere_kept_room(NULL);
 	if (object_bounds_pages)
 	{
 		oxbox_pages_free(object_bounds_pages);
@@ -88,18 +90,27 @@ void object_bounds_cache_map_closing(
 	}
 }
 
-void object_bounds_cache_moved(
-	void)
-{
-	objects_generation++;
-}
 
 void object_bounds_cache_invalidate(
 	void)
 {
+	short k;
+
 	objects_generation++;
+	/* (v1.323: a load or a new map: the level's kept sphere tests too) */
+	collision_bsp_spheres_forget();
 	if (object_bounds)
 		memset(object_bounds, 0xFF, MAXIMUM_OBJECTS_PER_MAP * sizeof(struct object_bounds));
+	/* (the clusters' lists were read or made anew: kept ones are made again when next asked) */
+	if (kept_slots)
+	{
+		for (k = 0; k < KEPT_SLOTS; k++)
+		{
+			kept_slots[k].cluster_index = NONE;
+			kept_slots[k].count = KEPT_EMPTY;
+			kept_slots[k].used = 0;
+		}
+	}
 }
 
 void object_bounds_cache_memory(
@@ -107,7 +118,7 @@ void object_bounds_cache_memory(
 	long *idle_size)
 {
 	long bounds_size = (long)((MAXIMUM_OBJECTS_PER_MAP * sizeof(struct object_bounds) + 0xFFF) & ~0xFFFUL);
-	long size = bounds_size + CLUSTER_LISTS_BYTES;
+	long size = bounds_size + CLUSTER_LISTS_BYTES + (long)((collision_bsp_sphere_kept_bytes() + 15) & ~15UL);
 
 	object_bounds_cache_map_closing();
 	if (idle && *idle && *idle_size >= size)
@@ -122,103 +133,152 @@ void object_bounds_cache_memory(
 		object_bounds = (struct object_bounds *)(object_bounds_pages = oxbox_pages_take((unsigned long)size));
 	}
 #endif
-#if !defined(OXBOX_LAB_NO_CLUSTER_LISTS)   /* (lab: every vector test walks, as v1.321) */
 	if (object_bounds)
-	{
-		cluster_lists = (struct cluster_lists *)((byte *)object_bounds + bounds_size);
-		cluster_lists->generation = objects_generation - 1;
-		cluster_lists->recording = NONE;
-	}
+		collision_bsp_sphere_kept_room((byte *)object_bounds + bounds_size + CLUSTER_LISTS_BYTES);
+#if !defined(OXBOX_LAB_NO_CLUSTER_LISTS)   /* (lab: every object loop walks, as v1.321) */
+	if (object_bounds)
+		kept_slots = (struct kept_slot *)((byte *)object_bounds + bounds_size);
 #endif
 	object_bounds_cache_invalidate();
 }
 
-/* the cluster's kept list and its count; NULL when there's none, and then *count 1 asks the caller to write this
-walk's objects into one (object_bounds_cache_cluster_list_add each, then _end), 0 not */
-struct object_bounds const *object_bounds_cache_cluster_list(
-	short cluster_index,
-	short *count)
+static struct kept_slot *kept_slot_find(
+	short cluster_index)
 {
-	struct cluster_lists *lists = cluster_lists;
-	struct cluster_list_slot *slot;
 	short k;
 
-	*count = 0;
-	if (!lists)
-		return NULL;
-	if (lists->generation != objects_generation)
+	for (k = 0; k < KEPT_SLOTS; k++)
 	{
-		lists->generation = objects_generation;
-		lists->slots_used = 0;
-		lists->entries_used = 0;
-	}
-	lists->recording = NONE;
-	for (k = 0; k < lists->slots_used; k++)
-	{
-		slot = &lists->slots[k];
-		if (slot->cluster_index == cluster_index)
-		{
-			if (slot->count >= 0)
-			{
-				*count = slot->count;
-				return &lists->entries[slot->first];
-			}
-			if (slot->count == -1)
-			{
-				slot->count = -2;
-				slot->first = lists->entries_used;
-				lists->recording = k;
-				*count = 1;
-			}
-			return NULL;
-		}
-	}
-	if (lists->slots_used < CLUSTER_LISTS_SLOTS)
-	{
-		slot = &lists->slots[lists->slots_used++];
-		slot->cluster_index = cluster_index;
-		slot->count = -1;
+		if (kept_slots[k].cluster_index == cluster_index)
+			return &kept_slots[k];
 	}
 	return NULL;
 }
 
-void object_bounds_cache_cluster_list_add(
+/* (an entry's copy, or radius -1: the object isn't in the copy, so it's tested in full each time, as the walk does) */
+static void kept_entry_copy(
+	struct object_bounds *entry,
 	long object_index)
 {
-	struct cluster_lists *lists = cluster_lists;
-	struct object_bounds *entry;
+	struct object_bounds const *bounds = &object_bounds[DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index)];
 
-	if (lists->recording == NONE)
-		return;
-	if (lists->entries_used >= CLUSTER_LISTS_ENTRIES)
+	if (bounds->object_index == object_index)
 	{
-		lists->recording = NONE;
-		return;
+		*entry = *bounds;
 	}
-	entry = &lists->entries[lists->entries_used++];
-	*entry = object_bounds[DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index)];
-	if (entry->object_index != object_index)
+	else
 	{
-		/* (not in the copy: tested in full each time, as the walk does) */
 		entry->object_index = object_index;
 		entry->radius = -1.0f;
 	}
 }
 
-void object_bounds_cache_cluster_list_end(
-	void)
+/* the cluster's objects in its list's order with their entries, and their count; NULL (count 0) when it isn't kept:
+the caller walks the list */
+struct object_bounds const *object_bounds_cache_cluster_list(
+	short cluster_index,
+	short *count)
 {
-	struct cluster_lists *lists = cluster_lists;
+	struct kept_slot *slot;
+	short k;
 
-	if (lists && lists->recording != NONE)
+	*count = 0;
+	if (!kept_slots)
+		return NULL;
+	slot = kept_slot_find(cluster_index);
+	if (!slot)
 	{
-		if (lists->generation == objects_generation)
-		{
-			struct cluster_list_slot *slot = &lists->slots[lists->recording];
+		long reference_index;
+		long object_index;
 
-			slot->count = lists->entries_used - slot->first;
+		/* (the least recently asked slot made this cluster's) */
+		slot = &kept_slots[0];
+		for (k = 1; k < KEPT_SLOTS; k++)
+		{
+			if (kept_slots[k].used < slot->used)
+				slot = &kept_slots[k];
 		}
-		lists->recording = NONE;
+		slot->cluster_index = cluster_index;
+		slot->count = 0;
+		for (object_index = cluster_get_first_collideable_object(&reference_index, cluster_index);
+			object_index != NONE;
+			object_index = cluster_get_next_collideable_object(&reference_index))
+		{
+			if (slot->count >= KEPT_ENTRIES)
+			{
+				slot->count = KEPT_TOO_MANY;
+				break;
+			}
+			kept_entry_copy(&slot->entries[slot->count++], object_index);
+		}
+		slot->generation = objects_generation;
+	}
+	slot->used = ++kept_clock;
+	if (slot->count < 0)
+		return NULL;
+	if (slot->generation != objects_generation)
+	{
+		for (k = 0; k < slot->count; k++)
+			kept_entry_copy(&slot->entries[k], slot->entries[k].object_index);
+		slot->generation = objects_generation;
+	}
+	*count = slot->count;
+	return slot->entries;
+}
+
+/* cluster_partitions.c: the object put first in the cluster's list (reference_list_add) */
+void object_bounds_cache_cluster_joined(
+	short cluster_index,
+	long object_index)
+{
+	struct kept_slot *slot;
+	short k;
+
+	if (!kept_slots || !(slot = kept_slot_find(cluster_index)) || slot->count < 0)
+		return;
+	if (slot->count >= KEPT_ENTRIES)
+	{
+		slot->count = KEPT_TOO_MANY;
+		return;
+	}
+	for (k = slot->count; k > 0; k--)
+		slot->entries[k] = slot->entries[k - 1];
+	slot->count++;
+	kept_entry_copy(&slot->entries[0], object_index);
+}
+
+/* cluster_partitions.c: the object taken out of the cluster's list (reference_list_remove) */
+void object_bounds_cache_cluster_left(
+	short cluster_index,
+	long object_index)
+{
+	struct kept_slot *slot;
+	short k;
+
+	short found = NONE;
+
+	if (!kept_slots || !(slot = kept_slot_find(cluster_index)) || slot->count < 0)
+		return;
+	for (k = 0; k < slot->count; k++)
+	{
+		if (slot->entries[k].object_index == object_index)
+		{
+			if (found != NONE)
+			{
+				/* (in the list twice: a full reference pool left one behind. Which went isn't known here: the
+				list is read again when next asked) */
+				slot->cluster_index = NONE;
+				slot->count = KEPT_EMPTY;
+				return;
+			}
+			found = k;
+		}
+	}
+	if (found != NONE)
+	{
+		slot->count--;
+		for (k = found; k < slot->count; k++)
+			slot->entries[k] = slot->entries[k + 1];
 	}
 }
 
@@ -236,10 +296,20 @@ void object_bounds_cache_update(
 		oxbox_vs_generation++;
 	}
 #endif
-	objects_generation++;
 	if (!object_bounds)
+	{
+		objects_generation++;
 		return;
+	}
 	bounds = &object_bounds[DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index)];
+	/* oxbox (v1.323): the same sphere written again (an object that didn't move: most scenery and still bodies each
+	tick) changes no kept list */
+	if (bounds->object_index == object_index && bounds->center.x == center->x && bounds->center.y == center->y &&
+		bounds->center.z == center->z && bounds->radius == radius)
+	{
+		return;
+	}
+	objects_generation++;
 	bounds->object_index = object_index;
 	bounds->center = *center;
 	bounds->radius = radius;

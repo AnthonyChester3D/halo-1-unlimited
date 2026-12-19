@@ -150,8 +150,6 @@ struct object_bounds
 	real radius;
 };
 struct object_bounds const *object_bounds_cache_cluster_list(short cluster_index, short *count);
-void object_bounds_cache_cluster_list_add(long object_index);
-void object_bounds_cache_cluster_list_end(void);
 #endif
 
 #if defined(HALO_XBOX_TARGET)
@@ -312,6 +310,44 @@ static void collision_neighbours_check(
 		cluster_get_first_collideable_object(&(reference_index), (short)(cluster_index)))
 #define COLLISION_CLUSTER_NEXT(listed, listed_count, k, reference_index) \
 	((listed) ? (++(k) < (listed_count) ? (listed)[k] : NONE) : cluster_get_next_collideable_object(&(reference_index)))
+#endif
+
+#if defined(HALO_XBOX_TARGET) && defined(OXBOX_COLLISION_CHECK)
+/* lab: a kept list (object_bounds_cache.c) against the cluster's list walked now and its objects' spheres:
+oxbox_kept_check[0] lists read, [1] different */
+static void collision_kept_check(
+	struct object_bounds const *kept,
+	short kept_count,
+	short cluster_index)
+{
+	extern unsigned long long oxbox_kept_check[4];
+	long reference_index;
+	long check_index = cluster_get_first_collideable_object(&reference_index, cluster_index);
+	short check_count = 0;
+	boolean same = TRUE;
+
+	for (; check_index != NONE; check_index = cluster_get_next_collideable_object(&reference_index), check_count++)
+	{
+		struct object_datum const *check_object;
+
+		if (check_count >= kept_count || kept[check_count].object_index != check_index)
+		{
+			same = FALSE;
+			continue;
+		}
+		check_object = object_get(check_index);
+		if (kept[check_count].radius >= 0.0f &&
+			(kept[check_count].radius != check_object->object.bounding_sphere_radius ||
+				kept[check_count].center.x != check_object->object.bounding_sphere_center.x ||
+				kept[check_count].center.y != check_object->object.bounding_sphere_center.y ||
+				kept[check_count].center.z != check_object->object.bounding_sphere_center.z))
+		{
+			same = FALSE;
+		}
+	}
+	oxbox_kept_check[0]++;
+	oxbox_kept_check[1] += !same || check_count != kept_count;
+}
 #endif
 
 #undef REAL_MATH_EXTERNAL_POINT_FROM_LINE3D
@@ -964,18 +1000,6 @@ boolean collision_test_vector_counted(
 					struct object_bounds const *kept = listed ? NULL :
 						object_bounds_cache_cluster_list((short)cluster_index, &kept_count);
 
-					if (!kept && kept_count)
-					{
-						/* (this walk is kept, then read as the later ones will be) */
-						for (object_index = cluster_get_first_collideable_object(&reference_index, (short)cluster_index);
-							object_index != NONE;
-							object_index = cluster_get_next_collideable_object(&reference_index))
-						{
-							object_bounds_cache_cluster_list_add(object_index);
-						}
-						object_bounds_cache_cluster_list_end();
-						kept = object_bounds_cache_cluster_list((short)cluster_index, &kept_count);
-					}
 					if (kept)
 					{
 						short kept_index;
@@ -984,36 +1008,7 @@ boolean collision_test_vector_counted(
 						vs[16]++;
 #endif
 #if defined(OXBOX_COLLISION_CHECK)
-						{
-							/* (lab: the kept list against the cluster's list walked now and its objects' spheres) */
-							extern unsigned long long oxbox_kept_check[4];
-							long check_index = cluster_get_first_collideable_object(&reference_index, (short)cluster_index);
-							short check_count = 0;
-							boolean same = TRUE;
-
-							for (; check_index != NONE;
-								check_index = cluster_get_next_collideable_object(&reference_index), check_count++)
-							{
-								struct object_datum const *check_object;
-
-								if (check_count >= kept_count || kept[check_count].object_index != check_index)
-								{
-									same = FALSE;
-									continue;
-								}
-								check_object = object_get(check_index);
-								if (kept[check_count].radius >= 0.0f &&
-									(kept[check_count].radius != check_object->object.bounding_sphere_radius ||
-										kept[check_count].center.x != check_object->object.bounding_sphere_center.x ||
-										kept[check_count].center.y != check_object->object.bounding_sphere_center.y ||
-										kept[check_count].center.z != check_object->object.bounding_sphere_center.z))
-								{
-									same = FALSE;
-								}
-							}
-							oxbox_kept_check[0]++;
-							oxbox_kept_check[1] += !same || check_count != kept_count;
-						}
+						collision_kept_check(kept, kept_count, (short)cluster_index);
 #endif
 
 						for (kept_index = 0; kept_index < kept_count; kept_index++)
@@ -1077,7 +1072,7 @@ boolean collision_test_vector_counted(
 						/* (lab: a passed-over object tested anyway: a hit there is a difference) */
 						if (object_bounds_cache_missed_by_vector(object_index, point, vector))
 						{
-							extern unsigned long long oxbox_cp_bsp[12];
+							extern unsigned long long oxbox_cp_bsp[16];
 							struct collision_result check = *collision;
 
 							oxbox_cp_bsp[11] += 1ULL << 32;
@@ -1478,6 +1473,71 @@ boolean collision_get_features_in_sphere(
 					if (listed)
 						collision_neighbours_check(listed, listed_count, cluster_index, center, NULL, radius);
 #endif
+					/* oxbox (v1.323): the cluster's objects kept (object_bounds_cache.c), read in order with their spheres
+					as the walk below reads them: the same objects passed over, the same gathered, in the same order */
+					short kept_count = 0;
+					struct object_bounds const *kept = listed ? NULL :
+						object_bounds_cache_cluster_list((short)cluster_index, &kept_count);
+
+					if (kept)
+					{
+						short kept_index;
+
+#if defined(OXBOX_COLLISION_CHECK)
+						collision_kept_check(kept, kept_count, (short)cluster_index);
+#endif
+						for (kept_index = 0; kept_index < kept_count; kept_index++)
+						{
+							struct object_bounds const *entry = &kept[kept_index];
+
+#if defined(OXBOX_COLLISION_PROFILE)
+							cp[3]++;
+#endif
+#if defined(OXBOX_VECTOR_SPLIT)
+							oxbox_vs[23][6]++;
+							oxbox_vs[23][16] += !kept_index;
+							oxbox_vs[23][17]++;
+#endif
+							/* (object_bounds_cache_out_of_reach, on the kept copy) */
+							if (entry->radius >= 0.0f &&
+								!point_in_sphere(center, &entry->center, entry->radius + radius))
+							{
+#if defined(OXBOX_COLLISION_CHECK)
+								{
+									/* (lab: gathered anyway, into the list and taken back: a feature there is a
+									difference) */
+									extern unsigned long long oxbox_cp_bsp[16];
+									short counts[NUMBER_OF_COLLISION_FEATURE_TYPES];
+
+									memcpy(counts, features->count, sizeof(counts));
+									oxbox_cp_bsp[10] += 1ULL << 32;
+									object_get_features_in_sphere(flags, entry->object_index, center, radius, height,
+										width, ignore_object_index, features);
+									if (memcmp(counts, features->count, sizeof(counts)))
+										oxbox_cp_bsp[10] += 1ULL << 16;
+									memcpy(features->count, counts, sizeof(counts));
+								}
+#endif
+								continue;
+							}
+							if (object_mark_function(entry->object_index))
+							{
+#if defined(OXBOX_COLLISION_PROFILE)
+								cp[4]++;
+#endif
+								object_get_features_in_sphere(
+									flags,
+									entry->object_index,
+									center,
+									radius,
+									height,
+									width,
+									ignore_object_index,
+									features);
+							}
+						}
+						continue;
+					}
 					for (object_index = COLLISION_CLUSTER_FIRST(listed, listed_count, listed_index, reference_index,
 							cluster_index);
 						object_index != NONE;
@@ -1504,7 +1564,7 @@ boolean collision_get_features_in_sphere(
 						difference) */
 						if (object_bounds_cache_out_of_reach(object_index, center, radius))
 						{
-							extern unsigned long long oxbox_cp_bsp[12];
+							extern unsigned long long oxbox_cp_bsp[16];
 							short counts[NUMBER_OF_COLLISION_FEATURE_TYPES];
 
 							memcpy(counts, features->count, sizeof(counts));
@@ -2403,6 +2463,48 @@ short collision_move_pill(
 	oxbox_cp_in_move = 1;
 #endif
 
+#if defined(OXBOX_GATHER_REPEAT)
+	/* (lab: a moving biped's gather sphere against the same biped's last one: oxbox_gr[0] gathers, [1] the same
+	bits, [2..6] the new sphere inside the last grown by 1 mm, 1 cm, 5 cm, 10 cm, 25 cm, [7] farther or first, [8..15]
+	the gathers' cycles in those groups) */
+	extern unsigned long long oxbox_gr[16];
+	static struct { long object_index; real_point3d center; real radius; } gr_last[64];
+	unsigned long long gr_t0 = __builtin_ia32_rdtsc();
+	int gr_group = 7;
+	{
+		real gr_radius = magnitude3d(velocity) * 0.5f + height * 0.5f + radius;
+		int gr_slot = (int)(ignore_object_index & 63);
+
+		if (gr_last[gr_slot].object_index == ignore_object_index)
+		{
+			if (gr_last[gr_slot].center.x == center.x && gr_last[gr_slot].center.y == center.y &&
+				gr_last[gr_slot].center.z == center.z && gr_last[gr_slot].radius == gr_radius)
+			{
+				gr_group = 1;
+			}
+			else
+			{
+				real gr_reach = distance3d(&gr_last[gr_slot].center, &center) + gr_radius - gr_last[gr_slot].radius;
+
+				gr_group = gr_reach <= 0.001f ? 2 : gr_reach <= 0.01f ? 3 : gr_reach <= 0.05f ? 4 :
+					gr_reach <= 0.1f ? 5 : gr_reach <= 0.25f ? 6 : 7;
+			}
+		}
+		gr_last[gr_slot].object_index = ignore_object_index;
+		gr_last[gr_slot].center = center;
+		gr_last[gr_slot].radius = gr_radius;
+		oxbox_gr[0]++;
+		oxbox_gr[gr_group]++;
+	}
+#define GR_DONE() oxbox_gr[8 + gr_group] += __builtin_ia32_rdtsc() - gr_t0;
+#else
+#define GR_DONE()
+#endif
+#if defined(HALO_XBOX_TARGET)
+	/* oxbox (v1.323): the level's part of this gather kept for this object (collision_bsp.c): one that stands still
+	asks the same sphere next tick */
+	collision_bsp_sphere_kept_owner = ignore_object_index;
+#endif
 	if (collision_get_features_in_sphere(
 		flags,
 		&center,
@@ -2412,6 +2514,10 @@ short collision_move_pill(
 		ignore_object_index,
 		&features))
 	{
+#if defined(HALO_XBOX_TARGET)
+		collision_bsp_sphere_kept_owner = NONE;
+#endif
+		GR_DONE()
 #if defined(OXBOX_COLLISION_PROFILE)
 		oxbox_cp_in_move = 0;
 		cp_t = __builtin_ia32_rdtsc();
@@ -2431,6 +2537,10 @@ short collision_move_pill(
 	}
 	else
 	{
+#if defined(HALO_XBOX_TARGET)
+		collision_bsp_sphere_kept_owner = NONE;
+#endif
+		GR_DONE()
 		add_vectors3d(
 			(real_vector3d const *)position,
 			velocity,

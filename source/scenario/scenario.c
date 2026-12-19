@@ -1176,6 +1176,14 @@ boolean scenario_switch_structure_bsp(
 				&global_structure_bsp->collision_bsp,
 				0,
 				struct collision_bsp);
+#if defined(HALO_XBOX_TARGET)
+			/* oxbox (v1.323): another bsp (at the same address, perhaps): kept sphere tests (collision_bsp.c) */
+			{
+				void collision_bsp_spheres_forget(void);
+
+				collision_bsp_spheres_forget();
+			}
+#endif
 			scenario_globals->structure_bsp_index = structure_bsp_index;
 			global_structure_bsp_index = structure_bsp_index;
 
