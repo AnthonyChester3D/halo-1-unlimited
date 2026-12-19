@@ -8281,7 +8281,8 @@ real game_engine_get_starting_location_rating(
 /* port: the gametype's vehicles of each team (game_variant_options) */
 static byte game_engine_vehicles_placed[2][NUMBER_OF_VARIANT_VEHICLES];
 
-#if defined(OXBOX_STRIP)
+/* oxbox (test build 35; every build since v1.325, servers too: a server that placed by the older rule numbered
+its objects apart from its Xbox clients', whose device messages then reached the wrong doors: Sciophobia on H1U one) */
 /* oxbox (test build 35): a vehicle placement, one of the scenario's vehicles (0x78 bytes: object_types.c's
 vehicle_data_definition). After the object's and the unit's fields come Halo PC's multiplayer team and spawn
 flags (port/linux/game/custom_edition_objects.c's custom_edition_vehicle_placement). The spawn flags' low byte
@@ -8331,7 +8332,6 @@ static boolean game_engine_vehicle_spawn_allowed(
 	return !game_engine_vehicle_spawn_flags_present || bit == NONE ||
 		TEST_FLAG(((struct game_engine_vehicle_placement const *)placement)->multiplayer_spawn_flags, bit);
 }
-#endif
 
 static void game_engine_vehicle_categories_plan(void);
 
@@ -8340,7 +8340,6 @@ static void game_engine_vehicle_sets_begin(
 	void)
 {
 	csmemset(game_engine_vehicles_placed, 0, sizeof(game_engine_vehicles_placed));
-#if defined(OXBOX_STRIP)
 	{
 		void platform_log(char const *format, ...);
 		struct scenario *scenario = global_scenario_get();
@@ -8388,7 +8387,6 @@ static void game_engine_vehicle_sets_begin(
 				placed, count, game_type);
 		}
 	}
-#endif
 }
 
 void game_engine_vehicle_placement_begin(
@@ -8984,13 +8982,11 @@ static boolean game_engine_vehicle_placement_check(
 	set = options->vehicle_set[side];
 	if (set == VARIANT_VEHICLE_SET_PC)
 		return TRUE;
-#if defined(OXBOX_STRIP)
 	/* oxbox (test build 35): ALL places every vehicle the map places for the game type, as
 	game_engine_remap_vehicle keeps them (Halo Universal's Vehicles: All): a ported map's banshees, rocket
 	warthogs, turrets and vehicles of its own too, not only the three of its globals, whatever their names */
 	if (set == _game_engine_vehicles_default)
 		return game_engine_vehicle_spawn_allowed(placement);
-#endif
 	type = game_engine_variant_vehicle_type(TAG_BLOCK_GET_ELEMENT(palette, placement->palette_entry_index,
 		struct scenario_object_palette_entry)->reference.index);
 	/* (the map's own: the multiplayer ones of the globals, as the Xbox
@@ -9119,11 +9115,10 @@ long game_engine_remap_vehicle(
 		/* (port: and the other types a gametype's sets name, which a map may
 		have: game_engine_variant_vehicle_type) */
 		if (
-#if defined(OXBOX_STRIP)
-			/* oxbox (Halo Universal 9): Vehicles: All keeps every vehicle the map places, not only the three
-			of its globals (None, Warthogs, Ghosts and Scorpions below as before) */
+			/* oxbox (Halo Universal 9; every build since v1.325, as the placement rule above): Vehicles: All keeps
+			every vehicle the map places, not only the three of its globals (None, Warthogs, Ghosts and Scorpions
+			below as before) */
 			FALSE &&
-#endif
 			result != vehicle0 &&
 			result != vehicle1 &&
 			result != vehicle2 &&
