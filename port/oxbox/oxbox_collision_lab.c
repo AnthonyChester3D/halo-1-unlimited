@@ -34,7 +34,7 @@ BSP sphere test, its features, the objects' loop; objects in the clusters, objec
 features found in the level; the move through them (cycles, moves); gathers, leaves, radius in thousandths; features
 in all) */
 unsigned long long oxbox_cp_parts[2][12];
-unsigned long long oxbox_cp_bsp[12];   /* (collision_bsp.c: inside the BSP sphere tests) */
+unsigned long long oxbox_cp_bsp[16];   /* (collision_bsp.c: inside the BSP sphere tests) */
 /* (collisions.c: the objects gathered by type, [0] biped moves [1] the rest: gathered, cycles, those that added a
 feature; collision_fix_pill's parts: calls, cycles, the gather's cycles, features, candidates, their point tests'
 cycles, the nudges' point tests, the nudges' cycles, -, the largest call) */
@@ -42,6 +42,9 @@ unsigned long long oxbox_cp_types[2][16][3];
 unsigned long long oxbox_cp_fix[10];
 #if defined(OXBOX_COLLISION_CHECK)
 unsigned long long oxbox_kept_check[4];
+#endif
+#if defined(OXBOX_GATHER_REPEAT)
+unsigned long long oxbox_gr[16];
 #endif
 #if defined(OXBOX_VECTOR_SPLIT)
 unsigned long long oxbox_vs[24][18];
@@ -130,6 +133,8 @@ void oxbox_cp_dump(void)
 				(unsigned long)(b[5] / c), (unsigned long)(b[5] * 10 / c % 10), (unsigned long)(b[6] / c),
 				(unsigned long)(b[6] * 10 / c % 10), (unsigned long)(b[7] / c), (unsigned long)(b[7] * 10 / c % 10),
 				(unsigned long)(b[8] / 1000), (unsigned long)(b[9] / 1000));
+			platform_log("collision bsp spheres kept: %lu handed back (of %lu calls); different from a walk %lu",
+				(unsigned long)b[13], (unsigned long)c, (unsigned long)b[12]);
 #if defined(OXBOX_COLLISION_CHECK)
 			platform_log("collision check: surfaces passed over that would have added %lu; objects passed over by "
 				"the copy: vectors %lu (hit anyway %lu), gathers %lu (features anyway %lu)",
@@ -175,6 +180,20 @@ void oxbox_cp_dump(void)
 				(unsigned long)oxbox_neighbour_check[3]);
 #endif
 		}
+#if defined(OXBOX_GATHER_REPEAT)
+		if (oxbox_gr[0])
+		{
+			unsigned long long *g = oxbox_gr;
+
+			platform_log("collision biped gathers: %lu; vs the biped's last: same %lu (%lu Kc), inside it grown 1 mm %lu "
+				"(%lu Kc), 1 cm %lu (%lu Kc), 5 cm %lu (%lu Kc), 10 cm %lu (%lu Kc), 25 cm %lu (%lu Kc), farther %lu (%lu Kc)",
+				(unsigned long)g[0], (unsigned long)g[1], (unsigned long)(g[9] / 1000), (unsigned long)g[2],
+				(unsigned long)(g[10] / 1000), (unsigned long)g[3], (unsigned long)(g[11] / 1000), (unsigned long)g[4],
+				(unsigned long)(g[12] / 1000), (unsigned long)g[5], (unsigned long)(g[13] / 1000), (unsigned long)g[6],
+				(unsigned long)(g[14] / 1000), (unsigned long)g[7], (unsigned long)(g[15] / 1000));
+			memset(oxbox_gr, 0, sizeof(oxbox_gr));
+		}
+#endif
 #if defined(OXBOX_VECTOR_SPLIT)
 		{
 			extern unsigned long long oxbox_vs[24][18];
@@ -237,7 +256,7 @@ void oxbox_cp_dump(void)
 	for (k = 0; k < 2; k++)
 		for (n = 0; n < 12; n++)
 			oxbox_cp_parts[k][n] = 0;
-	for (n = 0; n < 12; n++)
+	for (n = 0; n < 16; n++)
 		oxbox_cp_bsp[n] = 0;
 	memset(oxbox_cp_types, 0, sizeof(oxbox_cp_types));
 	memset(oxbox_cp_fix, 0, sizeof(oxbox_cp_fix));

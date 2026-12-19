@@ -128,6 +128,9 @@ void breakable_surfaces_initialize_for_new_map(
 	match_assert("c:\\halo\\SOURCE\\physics\\breakable_surfaces.c", 90, globals);
 
 	globals->enabled = TRUE;
+#if defined(HALO_XBOX_TARGET)
+	collision_bsp_spheres_forget();   /* oxbox (v1.323): every surface whole again: kept sphere tests */
+#endif
 
 	for (bsp_index = 0; bsp_index<MAXIMUM_STRUCTURE_BSPS_PER_SCENARIO; ++bsp_index)
 	{
@@ -238,6 +241,9 @@ void breakable_surface_damage(
 						if (surface->vitality <= 0.0f)
 						{
 							BIT_VECTOR_SET_FLAG((long *)breakable_surface_flags_get(), breakable_surface_index, FALSE);
+#if defined(HALO_XBOX_TARGET)
+							collision_bsp_spheres_forget();   /* oxbox (v1.323): the level changed: kept sphere tests */
+#endif
 
 							breakable_surface_effect(breakable_surface_index, damage_data, seed_surface_index);
 							/* port: and on network co-op's clients */
@@ -292,6 +298,9 @@ void breakable_surface_damage_area_of_effect(
 				{
 					breakable_surface_get(breakable_surface_index)->vitality = 0.0f;
 					BIT_VECTOR_SET_FLAG((long *)breakable_surface_flags_get(), breakable_surface_index, FALSE);
+#if defined(HALO_XBOX_TARGET)
+					collision_bsp_spheres_forget();   /* oxbox (v1.323): the level changed: kept sphere tests */
+#endif
 					breakable_surface_effect(breakable_surface_index, damage_data, breakable_surface->collision_surface_index);
 					/* port: and on network co-op's clients */
 					network_coop_note_surface_broken(breakable_surface_index, &damage_data->epicenter);
@@ -328,6 +337,9 @@ void breakable_surface_port_break(
 	scenario_location_from_point(&damage.location, epicenter);
 	breakable_surface_get(breakable_surface_index)->vitality = 0.0f;
 	BIT_VECTOR_SET_FLAG((long *)breakable_surface_flags_get(), breakable_surface_index, FALSE);
+#if defined(HALO_XBOX_TARGET)
+	collision_bsp_spheres_forget();   /* oxbox (v1.323): the level changed: kept sphere tests */
+#endif
 	breakable_surface_effect(breakable_surface_index, &damage, breakable_surface->collision_surface_index);
 }
 

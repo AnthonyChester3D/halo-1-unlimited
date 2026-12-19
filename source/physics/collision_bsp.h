@@ -176,6 +176,14 @@ boolean collision_bsp_test_vector(
 	real maximum_t,
 	struct collision_bsp_test_vector_result *result);
 #if defined(HALO_XBOX_TARGET)
+/* oxbox (v1.323): kept level sphere tests (collision_bsp.c): whose test this is (a datum index, NONE: not kept), the
+room they need, the room (object_bounds_cache.c; NULL: none), and forgetting them all (the level changed) */
+extern long collision_bsp_sphere_kept_owner;
+unsigned long collision_bsp_sphere_kept_bytes(void);
+void collision_bsp_sphere_kept_room(void *room);
+void collision_bsp_spheres_forget(void);
+#endif
+#if defined(HALO_XBOX_TARGET)
 /* oxbox (v1.317): the last sphere test's center's leaf (collision_bsp.c), or COLLISION_BSP_LEAF_UNKNOWN (bsp3d.h)
 when its walk didn't find it */
 long collision_bsp_sphere_center_leaf(void);
