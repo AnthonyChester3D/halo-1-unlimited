@@ -3731,6 +3731,9 @@ void network_coop_request_respawn(
 	skip_vote.respawn_controller = (byte)controller_index;
 }
 
+/* (lab, debug.network_test_door: the device group entries a client was sent, and of them those it found and took) */
+long network_coop_lab_device_entries[2];
+
 void network_coop_handle_device_groups(
 	void const *entries,
 	short count)
@@ -3738,6 +3741,7 @@ void network_coop_handle_device_groups(
 	struct distributed_coop_device_group const *groups = entries;
 	short index;
 
+	network_coop_lab_device_entries[0] += count;
 	if (!scripts_client())
 		return;
 	for (index = 0; index < count; index++)
@@ -3759,7 +3763,10 @@ void network_coop_handle_device_groups(
 		snap = (client_devices.seen[group_index] && entry->snaps != client_devices.snaps[group_index]) ||
 			(!entry->changed && value != here);
 		if (snap || value != here || entry->flags != (byte)flags)
+		{
 			device_group_network_set(group_index, value, entry->flags, snap);
+			network_coop_lab_device_entries[1]++;
+		}
 		client_devices.snaps[group_index] = entry->snaps;
 		client_devices.seen[group_index] = TRUE;
 	}

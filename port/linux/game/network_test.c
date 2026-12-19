@@ -1159,7 +1159,8 @@ static void network_test_door(
 	int length = 0;
 	short shown = 0;
 	long chosen = NONE;
-	long when = (long)(network_test.door_time * TICKS_PER_SECOND);
+	long grouped = 0;
+	long when = (long)network_test.door_time * TICKS_PER_SECOND;
 
 	line[0] = 0;
 	object_iterator_new(&machines, _object_mask_machine, 0);
@@ -1170,8 +1171,12 @@ static void network_test_door(
 
 		if (definition->machine.type != 0)   /* (device_machines.c: _machine_type_door) */
 			continue;
-		if (chosen == NONE && machine->device.position_group_index != NONE)
+		/* (the door_time's tenths pick which of the doors with a position group: 25.3 the fourth) */
+		if (chosen == NONE && machine->device.position_group_index != NONE &&
+			grouped++ == (long)((network_test.door_time - (real)(long)network_test.door_time) * 10.0f + 0.5f))
+		{
 			chosen = machines.index;
+		}
 		if (shown < 12)
 		{
 			real group_value = -1.0f;
@@ -1186,7 +1191,15 @@ static void network_test_door(
 			shown++;
 		}
 	}
-	platform_log("network test: doors at %ld s:%s", game_time_get() / TICKS_PER_SECOND, line);
+	{
+		extern long network_coop_lab_device_entries[2];
+		boolean network_coop_devices_remote(void);
+
+		platform_log("network test: doors at %ld s (%s; group entries sent %ld, taken %ld):%s",
+			game_time_get() / TICKS_PER_SECOND,
+			network_coop_devices_remote() ? "the host moves the devices" : "devices moved here",
+			network_coop_lab_device_entries[0], network_coop_lab_device_entries[1], line);
+	}
 	if (chosen != NONE && game_connection() == _game_connection_network_server &&
 		(game_time_get() - when >= 0 && game_time_get() - when < TICKS_PER_SECOND ||
 			game_time_get() - when - 12 * TICKS_PER_SECOND >= 0 && game_time_get() - when - 12 * TICKS_PER_SECOND < TICKS_PER_SECOND))
