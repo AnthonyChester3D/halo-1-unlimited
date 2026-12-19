@@ -1187,7 +1187,8 @@ static void network_test_door(
 				device_group_network_get(machine->device.position_group_index, &group_value, &flags, &runtime);
 			network_test_append(line, sizeof(line), &length, " %lx:%.2f g%d=%.2f%s", (unsigned long)(machines.index & 0xFFFF),
 				machine->device.position, machine->device.position_group_index, group_value,
-				TEST_FLAG(machine->machine.flags, _machine_does_not_operate_automatically_bit) ? "(m)" : "");
+				TEST_FLAG(machine->machine.flags, _machine_does_not_operate_automatically_bit) ? "(m)" :
+					TEST_FLAG(machine->machine.flags, _machine_one_sided_bit) ? "(1s)" : "");
 			shown++;
 		}
 	}
@@ -1221,7 +1222,8 @@ static void network_test_door(
 			position.y = machine->object.position.y + machine->object.forward.j * 1.2f * side;
 			position.z = machine->object.position.z + 0.2f;
 			object_set_position(last->unit_index, &position, NULL, NULL);
-			platform_log("network test: the last player stands %s door %lx at (%.1f %.1f %.1f)",
+			platform_log("network test: the last player (team %d) stands %s door %lx at (%.1f %.1f %.1f)",
+				unit_get(last->unit_index)->object.owner_team_index,
 				side > 0.0f ? "in front of" : "behind", (unsigned long)(chosen & 0xFFFF), position.x, position.y, position.z);
 		}
 	}
