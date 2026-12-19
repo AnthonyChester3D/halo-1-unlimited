@@ -81,10 +81,10 @@ boolean player_handle_powerup(long player_index, short powerup_type, short durat
 #include "scenario/scenario.h"
 #include "tag_files/tag_files.h"
 #include "camera/observer.h"
-#include "hs/hs.h"
 #include "devices/devices.h"
 #include "devices/device_machines.h"
 #include "devices/device_definitions.h"
+#include "hs/hs.h"
 
 #include "../src/p2p.h" /* port: port/linux/src/p2p.c, p2p_lobby.c */
 #include "network_chat.h"
@@ -261,8 +261,8 @@ static void network_test_read_settings(
 	network_test.shoot_interval = (real)config_real("debug.network_test_shoot");
 	network_test.vehicle_time = (real)config_real("debug.network_test_vehicle");
 	network_test.pickup_time = (real)config_real("debug.network_test_pickup");
-	network_test.chat_time = (real)config_real("debug.network_test_chat");
 	network_test.door_time = (real)config_real("debug.network_test_door");
+	network_test.chat_time = (real)config_real("debug.network_test_chat");
 	snprintf(network_test.pickup_weapon, sizeof(network_test.pickup_weapon), "%s",
 		config_string("debug.network_test_pickup_weapon"));
 	network_test.score_to_win = (long)config_integer("debug.network_test_score");
@@ -1145,6 +1145,9 @@ static void network_test_probe_answer(
 			invited ? " from the invite's host" : "");
 		fflush(stdout);
 		exit(1);
+	}
+}
+
 /* debug.network_test_door (lab): every second each machine logs its doors (machines of the door type), up to 12:
 "abs index: position (desired) group value"; door_time seconds in, a server stands its last player a step in front of
 the lowest-indexed door with a position group, 12 seconds on a step behind it, so each side's door logic meets it */
@@ -1165,7 +1168,7 @@ static void network_test_door(
 		struct machine_datum *machine = machine_get(machines.index);
 		struct machine_definition *definition = machine_definition_get(machine->definition_index);
 
-		if (definition->machine.type != _machine_type_door)
+		if (definition->machine.type != 0)   /* (device_machines.c: _machine_type_door) */
 			continue;
 		if (chosen == NONE && machine->device.position_group_index != NONE)
 			chosen = machines.index;
