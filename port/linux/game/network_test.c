@@ -767,7 +767,7 @@ static void network_test_door(
 		struct machine_datum *machine = machine_get(machines.index);
 		struct machine_definition *definition = machine_definition_get(machine->definition_index);
 
-		if (definition->machine.type != _machine_type_door)
+		if (definition->machine.type != 0)   /* (device_machines.c: _machine_type_door) */
 			continue;
 		if (chosen == NONE && machine->device.position_group_index != NONE)
 			chosen = machines.index;
