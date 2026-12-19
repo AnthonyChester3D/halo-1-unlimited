@@ -4299,6 +4299,10 @@ void game_variant_options_default(
 		_radar_players_none : _radar_players_all;
 	options->vehicle_set[0] = options->vehicle_set[1] =
 		variant ? (byte)variant->universal_variant.vehicle_set : 0;
+#if defined(OXBOX_TEST_VEHICLES)
+	/* oxbox: test builds only: the teams' sets too */
+	options->vehicle_set[0] = options->vehicle_set[1] = OXBOX_TEST_VEHICLES;
+#endif
 	/* port: OpenCE's gametypes' options at their defaults, with no mode */
 	game_modes_options_default(options);
 

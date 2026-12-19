@@ -123,6 +123,7 @@ static long cluster_partition_port_no_cluster_first_reference;
 /* (object_bounds_cache.c, v1.323: collision's kept lists of a cluster's objects follow its list) */
 void object_bounds_cache_cluster_joined(short cluster_index, long object_index);
 void object_bounds_cache_cluster_left(short cluster_index, long object_index);
+void object_bounds_cache_lists_forget(void);
 /* (objects.c: the partition collision's object loops walk; lights and objects without collision models are in others) */
 extern struct cluster_partition collideable_object_cluster_partition;
 #endif
@@ -243,6 +244,12 @@ void cluster_partition_make_valid(
 	data_make_valid(partition->cluster_reference_data);
 	data_make_valid(partition->data_reference_data);
 	cluster_partition_port_forget(partition);
+#if defined(HALO_XBOX_TARGET)
+	/* oxbox (v1.323): every list emptied (a new map, or the map starting over: main_reset_map): collision's kept
+	lists of them too (object_bounds_cache.c) */
+	if (partition == &collideable_object_cluster_partition)
+		object_bounds_cache_lists_forget();
+#endif
 
 	return;
 }
@@ -292,6 +299,10 @@ void cluster_partition_copy(
 		result->data_reference_data,
 		source->data_reference_data);
 	cluster_partition_port_forget(result);
+#if defined(HALO_XBOX_TARGET)
+	if (result == &collideable_object_cluster_partition)
+		object_bounds_cache_lists_forget();
+#endif
 
 	return;
 }

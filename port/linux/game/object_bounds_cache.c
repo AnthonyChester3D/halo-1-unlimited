@@ -91,17 +91,26 @@ void object_bounds_cache_map_closing(
 }
 
 
+void object_bounds_cache_lists_forget(void);
+
 void object_bounds_cache_invalidate(
 	void)
 {
-	short k;
-
 	objects_generation++;
 	/* (v1.323: a load or a new map: the level's kept sphere tests too) */
 	collision_bsp_spheres_forget();
 	if (object_bounds)
 		memset(object_bounds, 0xFF, MAXIMUM_OBJECTS_PER_MAP * sizeof(struct object_bounds));
 	/* (the clusters' lists were read or made anew: kept ones are made again when next asked) */
+	object_bounds_cache_lists_forget();
+}
+
+/* (also cluster_partitions.c: the lists emptied for a new map or the map starting over) */
+void object_bounds_cache_lists_forget(
+	void)
+{
+	short k;
+
 	if (kept_slots)
 	{
 		for (k = 0; k < KEPT_SLOTS; k++)
@@ -118,14 +127,20 @@ void object_bounds_cache_memory(
 	long *idle_size)
 {
 	long bounds_size = (long)((MAXIMUM_OBJECTS_PER_MAP * sizeof(struct object_bounds) + 0xFFF) & ~0xFFFUL);
-	long size = bounds_size + CLUSTER_LISTS_BYTES + (long)((collision_bsp_sphere_kept_bytes() + 15) & ~15UL);
+	long size = (long)(((unsigned long)bounds_size + CLUSTER_LISTS_BYTES +
+		((collision_bsp_sphere_kept_bytes() + 15) & ~15UL) + 0xFFF) & ~0xFFFUL);
+	/* (from the AI's idle room, whole 16 KB pages, as the host's damage checks take: what follows there is the texture
+	cache's, its pages counted from the room's start, its textures needing the graphics chip's alignment, and the
+	room made write-combined a whole processor page at a time. v1.323's first build took 99,424 bytes: every console
+	hosting a multiplayer game then stopped at its first frame; xemu, which keeps neither, played on) */
+	long idle_take = (long)(((unsigned long)size + 0x3FFF) & ~0x3FFFUL);
 
 	object_bounds_cache_map_closing();
-	if (idle && *idle && *idle_size >= size)
+	if (idle && *idle && *idle_size >= idle_take)
 	{
 		object_bounds = (struct object_bounds *)*idle;
-		*idle = (byte *)*idle + size;
-		*idle_size -= size;
+		*idle = (byte *)*idle + idle_take;
+		*idle_size -= idle_take;
 	}
 #if !defined(OXBOX_LAB_NO_BOUNDS_PAGES)   /* (lab: v1.318's rule, for a before-and-after) */
 	else if (idle && oxbox_free_kb() >= OBJECT_BOUNDS_LEAST_FREE_KB + (unsigned long)size / 1024)
