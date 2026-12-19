@@ -82,6 +82,9 @@ boolean player_handle_powerup(long player_index, short powerup_type, short durat
 #include "tag_files/tag_files.h"
 #include "camera/observer.h"
 #include "hs/hs.h"
+#include "devices/devices.h"
+#include "devices/device_machines.h"
+#include "devices/device_definitions.h"
 
 #include "../src/p2p.h" /* port: port/linux/src/p2p.c, p2p_lobby.c */
 #include "network_chat.h"
@@ -165,6 +168,7 @@ static struct
 	real shoot_interval;
 	real vehicle_time;
 	real pickup_time;
+	real door_time;
 	char pickup_weapon[64];
 	/* debug.network_test_chat's, and the lines said this game */
 	real chat_time;
@@ -258,6 +262,7 @@ static void network_test_read_settings(
 	network_test.vehicle_time = (real)config_real("debug.network_test_vehicle");
 	network_test.pickup_time = (real)config_real("debug.network_test_pickup");
 	network_test.chat_time = (real)config_real("debug.network_test_chat");
+	network_test.door_time = (real)config_real("debug.network_test_door");
 	snprintf(network_test.pickup_weapon, sizeof(network_test.pickup_weapon), "%s",
 		config_string("debug.network_test_pickup_weapon"));
 	network_test.score_to_win = (long)config_integer("debug.network_test_score");
@@ -1140,6 +1145,69 @@ static void network_test_probe_answer(
 			invited ? " from the invite's host" : "");
 		fflush(stdout);
 		exit(1);
+/* debug.network_test_door (lab): every second each machine logs its doors (machines of the door type), up to 12:
+"abs index: position (desired) group value"; door_time seconds in, a server stands its last player a step in front of
+the lowest-indexed door with a position group, 12 seconds on a step behind it, so each side's door logic meets it */
+static void network_test_door(
+	void)
+{
+	struct object_iterator machines;
+	char line[512];
+	int length = 0;
+	short shown = 0;
+	long chosen = NONE;
+	long when = (long)(network_test.door_time * TICKS_PER_SECOND);
+
+	line[0] = 0;
+	object_iterator_new(&machines, _object_mask_machine, 0);
+	while (object_iterator_next(&machines))
+	{
+		struct machine_datum *machine = machine_get(machines.index);
+		struct machine_definition *definition = machine_definition_get(machine->definition_index);
+
+		if (definition->machine.type != _machine_type_door)
+			continue;
+		if (chosen == NONE && machine->device.position_group_index != NONE)
+			chosen = machines.index;
+		if (shown < 12)
+		{
+			real group_value = -1.0f;
+			word flags;
+			boolean runtime;
+
+			if (machine->device.position_group_index != NONE)
+				device_group_network_get(machine->device.position_group_index, &group_value, &flags, &runtime);
+			network_test_append(line, sizeof(line), &length, " %lx:%.2f g%d=%.2f%s", (unsigned long)(machines.index & 0xFFFF),
+				machine->device.position, machine->device.position_group_index, group_value,
+				TEST_FLAG(machine->machine.flags, _machine_does_not_operate_automatically_bit) ? "(m)" : "");
+			shown++;
+		}
+	}
+	platform_log("network test: doors at %ld s:%s", game_time_get() / TICKS_PER_SECOND, line);
+	if (chosen != NONE && game_connection() == _game_connection_network_server &&
+		(game_time_get() - when >= 0 && game_time_get() - when < TICKS_PER_SECOND ||
+			game_time_get() - when - 12 * TICKS_PER_SECOND >= 0 && game_time_get() - when - 12 * TICKS_PER_SECOND < TICKS_PER_SECOND))
+	{
+		struct data_iterator iterator;
+		struct player_datum *player;
+		struct player_datum *last = NULL;
+
+		data_iterator_new(&iterator, player_data);
+		while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+			last = player;
+		if (last && last->unit_index != NONE)
+		{
+			struct machine_datum *machine = machine_get(chosen);
+			real side = game_time_get() - when < TICKS_PER_SECOND ? 1.0f : -1.0f;
+			real_point3d position;
+
+			position.x = machine->object.position.x + machine->object.forward.i * 1.2f * side;
+			position.y = machine->object.position.y + machine->object.forward.j * 1.2f * side;
+			position.z = machine->object.position.z + 0.2f;
+			object_set_position(last->unit_index, &position, NULL, NULL);
+			platform_log("network test: the last player stands %s door %lx at (%.1f %.1f %.1f)",
+				side > 0.0f ? "in front of" : "behind", (unsigned long)(chosen & 0xFFFF), position.x, position.y, position.z);
+		}
 	}
 }
 
@@ -1150,7 +1218,20 @@ void network_test_update(
 	if (!network_test.checked)
 		network_test_read_settings();
 	if (network_test.mode == _network_test_off)
+	{
+		/* (debug.network_test_door on a machine not otherwise testing: a dedicated server) */
+		if (network_test.door_time > 0.0f && game_in_progress() && !main_menu_loaded)
+		{
+			if (game_time_get() < network_test.logged_time)
+				network_test.logged_time = 0;
+			if (game_time_get() - network_test.logged_time >= TICKS_PER_SECOND)
+			{
+				network_test.logged_time = game_time_get();
+				network_test_door();
+			}
+		}
 		return;
+	}
 
 	/* debug.network_test_chat: each client's player types "gg ez" on the
 	text chat's on-screen keyboard 32 seconds on, as a controller does, and
@@ -1176,6 +1257,8 @@ void network_test_update(
 	{
 		network_test.logged_time = game_time_get();
 		network_test_log_players();
+		if (network_test.door_time > 0.0f)
+			network_test_door();
 		if (network_test.shoot_interval > 0.0f &&
 			game_time_get() % MAX(1, (long)(network_test.shoot_interval * TICKS_PER_SECOND)) < TICKS_PER_SECOND)
 		{
