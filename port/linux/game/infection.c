@@ -11,6 +11,14 @@ teammate does not); a zombie respawns a zombie, and a player who joins late
 joins the zombies. The zombies win when no human is left, the humans when the
 round's time runs out. Each player scores a kill of the other side.
 
+(v1.326, Llama: one round ended the game and the lobby's momentum) Rounds:
+after a round, 5 seconds to see who won, then everyone comes back a human at a
+spawn point (their units taken away, not killed: no death counted), a new
+countdown, new first zombies; the scores go on. A player's score reaching the
+gametype's score limit ends the game, in a round or between rounds; the time
+limit is each round's. Only the host plays the rounds: a client (an older
+build's, an OpenCE PC's) takes the round's state as it takes any.
+
 Only the host decides: it chooses the zombies, turns the dead, gives the
 skulls and ends the round, and sends every client its state
 (struct distributed_infection_state, with the game type's:
@@ -46,6 +54,8 @@ void platform_log(char const *format, ...);
 
 /* a score past this is not a client's to take */
 #define INFECTION_MAXIMUM_SCORE 1000000
+/* (v1.326) a round's result shown this long before the next */
+#define INFECTION_ROUND_PAUSE_TICKS (5 * TICKS_PER_SECOND)
 
 static struct
 {
@@ -255,6 +265,22 @@ boolean infection_melee_rider_visible(
 
 /* ---- the host's round */
 
+/* (v1.326) a player whose score reached the gametype's score limit (the first
+found), NONE: none, or no limit */
+static long infection_score_reached(
+	void)
+{
+	long limit = game_engine_get_variant()->universal_variant.score_to_win;
+	long slot;
+
+	for (slot = 0; slot < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; slot++)
+	{
+		if (limit > 0 && infection.state.players[slot].role && infection.state.players[slot].score >= limit)
+			return slot;
+	}
+	return NONE;
+}
+
 static void infection_finish(
 	long winner)
 {
@@ -262,9 +288,66 @@ static void infection_finish(
 		return;
 	infection.state.winner = winner;
 	infection.state.phase = _distributed_infection_finished;
+	infection.state.phase_tick = game_time_get();
 	infection.state.revision++;
 	platform_log("infection: finished, winner %ld", winner);
-	game_engine_end_game();
+	/* ((v1.326) another round, unless a score reached the limit, there's no
+	limit (one round, as before), or the round ended with no one or no skull) */
+	if (winner == NONE || game_engine_get_variant()->universal_variant.score_to_win <= 0 ||
+		infection_score_reached() != NONE)
+	{
+		game_engine_end_game();
+	}
+}
+
+static void infection_delete_skull(long slot);
+
+/* (v1.326) a new round: everyone a human again, their units taken away for the
+spawns to make new ones (not killed: no death, no score), the skulls gone */
+static void infection_round_again(
+	void)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+	long slot;
+
+	for (slot = 0; slot < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; slot++)
+	{
+		infection_delete_skull(slot);
+		infection.equipped_unit[slot] = NONE;
+		infection.killed_unit[slot] = NONE;
+		infection.shield_unit[slot] = NONE;
+		if (infection.state.players[slot].role == _distributed_infection_role_zombie)
+			infection.state.players[slot].role = _distributed_infection_role_human;
+	}
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		long unit_index = player->unit_index;
+		struct unit_datum *unit = unit_index != NONE ? unit_try_and_get(unit_index) : NULL;
+
+		if (unit)
+		{
+			if (unit->unit.parent_seat_index != NONE)
+				unit_exit_seat_end(unit_index);
+			/* (deleted later in the tick: no overshield ticking down for a player it has no longer) */
+			if (unit->object.shield_vitality > 1.f)
+				unit->object.shield_vitality = 1.f;
+			unit->unit.player_index = NONE;
+			unit_set_actively_controlled(unit_index, FALSE);
+			player->unit_index = NONE;
+			if (player->local_player_index != NONE)
+				player_control_new_unit(player->local_player_index, NONE);
+			object_delete(unit_index);
+		}
+		player->respawn_timer = 1;
+		infection_reconcile_player(iterator.datum_index);
+	}
+	infection.state.phase = _distributed_infection_waiting;
+	infection.state.phase_tick = game_time_get();
+	infection.state.winner = NONE;
+	infection.state.revision++;
+	platform_log("infection: another round");
 }
 
 /* a unit's armour in its team's colour (a human turned while alive), as a
@@ -641,9 +724,26 @@ static void infection_update(
 	long now = game_time_get();
 
 	if (infection.slayer.update)
+	{
+		/* ((v1.326) not Slayer's score limit: its team scores (the kills by
+		red, by blue) aren't Infection's, and would end a game of rounds) */
+		long limit = game_engine_get_variant()->universal_variant.score_to_win;
+
+		game_engine_get_variant()->universal_variant.score_to_win = LONG_MAX;
 		infection.slayer.update();
-	if (network_game_distributed_client() || infection.state.phase == _distributed_infection_finished)
+		game_engine_get_variant()->universal_variant.score_to_win = limit;
+	}
+	if (network_game_distributed_client())
 		return;
+	if (infection.state.phase == _distributed_infection_finished)
+	{
+		if (now - infection.state.phase_tick >= INFECTION_ROUND_PAUSE_TICKS && infection.state.winner != NONE &&
+			game_engine_get_variant()->universal_variant.score_to_win > 0 && infection_score_reached() == NONE)
+		{
+			infection_round_again();
+		}
+		return;
+	}
 	csmemset(present, 0, sizeof(present));
 	data_iterator_new(&iterator, player_data);
 	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
@@ -694,6 +794,12 @@ static void infection_update(
 		{
 			platform_log("infection: result %ld, %ld humans, %ld zombies", result, humans, zombies);
 			infection_finish(result == 2 ? NONE : result);
+		}
+		else if ((index = infection_score_reached()) != NONE)
+		{
+			/* ((v1.326) a score reached the limit: the game's over, its side won) */
+			platform_log("infection: score limit reached");
+			infection_finish(infection.state.players[index].role == _distributed_infection_role_zombie ? 1 : 0);
 		}
 		return;
 	}

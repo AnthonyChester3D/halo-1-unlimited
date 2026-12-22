@@ -2670,7 +2670,7 @@ static boolean netgame_unjoin_player(
 			}
 		}
 		else
-			error(2, "can't request player removal from netgame_unjoin_player() unless we are in pregame");
+			error(2, "player removal only in pregame");
 	}
 	return result;
 }

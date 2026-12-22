@@ -85,6 +85,7 @@ boolean player_handle_powerup(long player_index, short powerup_type, short durat
 #include "devices/device_machines.h"
 #include "devices/device_definitions.h"
 #include "hs/hs.h"
+#include "game_modes.h"
 
 #include "../src/p2p.h" /* port: port/linux/src/p2p.c, p2p_lobby.c */
 #include "network_chat.h"
@@ -1738,6 +1739,9 @@ void network_test_update(
 					/* the variant, as picking the game settings does */
 					if (!opence)
 						variant = *game_engine_get_variant_by_name(&variant, variant_name);
+					/* ((v1.326) debug.network_test_minutes: its time limit, an Infection round's) */
+					else if (config_real("debug.network_test_minutes") > 0.f)
+						options.time_limit = (short)config_real("debug.network_test_minutes");
 					platform_log("network test: game %d, %s", network_test.variant_index + 1, variant_name);
 					/* debug.network_test_score: a short game, to test the next */
 					if (network_test.score_to_win > 0)

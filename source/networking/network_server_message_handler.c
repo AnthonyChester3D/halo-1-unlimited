@@ -2679,7 +2679,7 @@ static boolean network_game_server_handle_message_client_settings_request(
 	else
 	{
 		network_event(
-			"failed to handle a message_client_settings_request because the server is not in pregame");
+			"client settings request out of pregame");
 	}
 
 	return TRUE;

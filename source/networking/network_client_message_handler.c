@@ -699,7 +699,7 @@ boolean network_game_client_handle_message(
 							source_address);
 						if (!result)
 						{
-							network_event("network_game_client_handle_message_server_graceful_game_exit_postgame() failed");
+							network_event("graceful postgame exit failed");
 						}
 						break;
 
@@ -1473,7 +1473,7 @@ static boolean network_game_client_handle_message_server_pregame_keep_alive(
 		}
 		else
 		{
-			network_event("failed to handle a message_server_pregame_keep_alive message; not in pregame state");
+			network_event("pregame keep alive out of pregame");
 		}
 	}
 	else
@@ -1515,7 +1515,7 @@ static boolean network_game_client_handle_message_server_postgame_keep_alive(
 		}
 		else
 		{
-			network_event("failed to handle a message_server_postgame_keep_alive message; not in postgame state");
+			network_event("postgame keep alive out of postgame");
 		}
 	}
 	else
