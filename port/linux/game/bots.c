@@ -416,6 +416,16 @@ Gulch Team Slayer, 16 bots): deaths in the middle 4 tenths between the bases 14%
 #define BOTS_FIGHT_MERGE 6.f                /* a fight this close to one remembered: that one again */
 #define BOTS_HOT_RADIUS 8.f                 /* a hot spot held: about this far round it */
 #define BOTS_HOT_TICKS (20 * BOTS_TICKS_PER_SECOND)     /* ... for this long, and up to as long again */
+#define BOTS_PLACE_MAXIMUM 12               /* (v1.325) Slayer's places worth going to */
+#define BOTS_PATROL_POSTS 6                 /* (v1.325) the waypoints walked round holding a place */
+enum
+{
+	_bots_place_spread,                     /* a waypoint far from the others (few places) */
+	_bots_place_power,                      /* a power item's spot */
+	_bots_place_base,                       /* flag base 0, and 1 after it */
+	_bots_place_base_last = _bots_place_base + 1,
+	_bots_place_middle
+};
 
 struct bots_waypoint
 {
@@ -474,6 +484,9 @@ static struct
 	long failed_no_path, failed_ledge, failed_stall, teleport_hops;
 	long teleport_waits, teleport_wait_give_ups, teleport_rearms, teleport_step_offs;   /* (v1.291) */
 	long edge_stops;                        /* steps kept off a death cliff (bots_act) */
+	long passed_through;                    /* (v1.325) waypoints passed by for the next in sight (bots_pass_through) */
+	long near_enough;                       /* (v1.325) waypoints counted reached from close by (bots_walk) */
+	long hops_kept;                         /* (v1.325) new routes on through the hop's waypoint (bots_route_to) */
 	long gap_hops, gap_jumps, gap_links_found, vehicle_links_learned;
 	boolean learned_dirty;                  /* what the bots learned changed since it was last saved */
 	/* (v1.227: how much the bots have trained on this map, kept in the file's trained line: ticks with a bot acting,
@@ -512,6 +525,14 @@ static struct
 	struct { real_point3d point; long time; } fights[BOTS_FIGHT_MAXIMUM];   /* (v1.278) hot spots: recent fights */
 	short fight_next;
 	real_point3d team_spawn[2];             /* (v1.278) where each team's bots come back to life (an average): Slayer's */
+	/* (v1.325) Slayer's places worth going to (bots_places_update): power items' spots (seen lying there), the flag
+	bases, the middle; a team's area to hold (bots_team_area) */
+	short place_count;
+	short places[BOTS_PLACE_MAXIMUM];       /* their waypoints */
+	byte place_kind[BOTS_PLACE_MAXIMUM];    /* _bots_place_* */
+	long places_time;
+	short team_area[2];                     /* the place each team holds, NONE */
+	long team_area_until[2];
 	short team_spawn_count[2];              /* bases (Blood Gulch's Slayer spawns are at the other team's flag) */
 #if !defined(HALO_XBOX_TARGET)
 	/* (a server's: players' deaths are fights too (an Xbox host's bots go by their own firing alone: its memory), and
@@ -686,8 +707,23 @@ struct bots_brain
 	long goal_direct_since;                 /* walking straight for the point since this tick (0: not) */
 	long goal_blocked_until;                /* no straight walk for it before this tick */
 	real_point3d hold_point;                /* where the bot holding a spot walks to next */
+	boolean holding_here;                   /* (v1.325) this tick: at the spot it holds (bots_goal_walk), not on its way */
+	long pass_look_time;                    /* (v1.325) the next look past the hop's waypoint (bots_pass_through) */
+	short passed_to;                        /* (v1.325) the waypoint it went on to, passing one by (NONE: none) */
+	short near_hop;                         /* (v1.325) the hop's waypoint it's been near since near_since (bots_walk) */
+	long near_since;
+	real near_best;
 	long hold_until;
 	real_point3d hot_point;                 /* (v1.278) Slayer: the hot spot it heads for, then holds till hot_until */
+	short hot_waypoint;                     /* (v1.325) the waypoint it is (the hot spot made one the bot can reach) */
+	short patrol_posts[BOTS_PATROL_POSTS];  /* (v1.325) holding it: the waypoints walked round, their ways in first */
+	short patrol_count, patrol_next;
+	short patrol_center;                    /* the waypoint they're round */
+	long patrol_until;                      /* at a post: there till this tick (0: on the way) */
+	boolean patrol_on;                      /* within the place (left only further out: no back and forth at its edge) */
+	signed char patrol_step;                /* round them this way, +1 or -1 */
+	short hunt_place;                       /* (v1.325) hunting (free for all, a team's hunters): the place it's going to */
+	unsigned short hunt_been;               /* the places it's been lately, a bit each (BOTS_PLACE_MAXIMUM) */
 	long hot_until;
 	boolean hot_arrived;
 	short touch_ticks;                      /* standing on a ball that wasn't picked up: the action button */
@@ -768,6 +804,26 @@ struct bots_brain
 	short headway_misses;
 	long vehicle_skip_object;               /* (v1.230) a vehicle it got out of for no headway: not again until */
 	long vehicle_skip_until;
+#if defined(BOTS_LAB_DITHER)
+	/* (lab: reversals and goals not getting nearer, bots_lab_dither) */
+	short lab_mode;                         /* this tick's walk: 1 holding, 2 straight for the goal, 3 route, 4 fighting */
+	real_point3d lab_points[8];             /* where it was, every 5 ticks */
+	long lab_point_time;
+	long lab_point_next;
+	long lab_reversal_until;
+	real lab_goal_best;
+	long lab_goal_best_time;
+	real_point3d lab_goal_point;
+	long lab_stall_said;
+	short lab_last_destination, lab_last_route_position, lab_last_reason, lab_last_mode;
+	boolean lab_last_path_valid;
+	unsigned short lab_events[3];           /* what happened in this half second and the two before */
+	long lab_reversal_said;
+	long lab_trace_until;
+	short lab_cause;                        /* the last hop change: 1 arrived, 2 passed by, 3 new route, 4 kept, 5 failed, 6 near enough, 8 goal's nearest */
+	long lab_near_tick;
+	struct { real x, y, mi, mj, ti, tj; short hop, step, steps, events, flags, cause, position, count; } lab_ring[12];
+#endif
 #if defined(OXBOX_BOT_MOVE_COUNT)
 	/* (lab: the movement counts, bots_move_count) */
 	boolean lab_blind;                      /* this tick: straight at the hop's waypoint, with no corners */
@@ -847,6 +903,9 @@ static real bots_ease_aim(real error, real most);
 static void bots_learned_save(void);
 static void bots_stuck_log_write(void);
 static boolean bots_route_to(struct bots_brain *brain, real_point3d const *position, short waypoint, long now);
+static real bots_weapon_score(long weapon_index, real distance);
+static void bots_places_update(long now);
+static boolean bots_level_blocked(real_point3d const *position, real_point3d const *point);
 #if defined(OXBOX_BOT_TUNING)
 static void bots_brain_stagger(struct bots_brain *brain, long now);
 #endif
@@ -1551,7 +1610,12 @@ static void bots_route_find_ladders(
 
 /* a waypoint linked to its nearest (within BOTS_LINK_RANGE, but at least BOTS_LINK_MINIMUM), both ways: as up to v1.84,
 which looked at every other waypoint for each of the 8; now the nearest 16 not linked yet, found in the build's hash, ring
-by ring of cells until no nearer can be left (v1.85: 4096 waypoints, linked in a fraction of the time) */
+by ring of cells until no nearer can be left (v1.85: 4096 waypoints, linked in a fraction of the time).
+(v1.325) First the nearest in each of 8 directions (within range), then the nearest; another's link back fills a
+waypoint to BOTS_LINK_RETURNED at most. A base's dozen waypoints (spawns, items, its rooms) took all 8 of each other's
+links: its inside was an island, no way out in the links, and the trained links (the files' l lines, added after
+these where there's room) found none */
+#define BOTS_LINK_RETURNED 6
 static void bots_route_link_nearest(
 	short from)
 {
@@ -1559,8 +1623,15 @@ static void bots_route_link_nearest(
 	struct bots_waypoint const *waypoint = &bots_route.waypoints[from];
 	short candidates[CANDIDATES];
 	real distances[CANDIDATES];
+	short sector_best[8];
+	real sector_distance[8];
 	short found = 0, picked = 0, index;
 
+	for (index = 0; index < 8; index++)
+	{
+		sector_best[index] = NONE;
+		sector_distance[index] = BOTS_LINK_RANGE;
+	}
 	if (bots_route.grid_head)
 	{
 		long cx = bots_grid_cell(waypoint->point.x), cy = bots_grid_cell(waypoint->point.y), ring;
@@ -1568,13 +1639,19 @@ static void bots_route_link_nearest(
 		for (ring = 0; ring <= 64; ring++)              /* (64 rings: 500 units about; past that, the slow way below) */
 		{
 			long x, y;
+			real reach = (real)(ring - 1) * BOTS_GRID_CELL;
 
 			/* (none in a farther ring can be nearer than ring * cell: what's found is enough when the ring is past the
-			farthest kept and the list is full, or past the range with the minimum found) */
-			if (ring > 0 && found == CANDIDATES && (real)(ring - 1) * BOTS_GRID_CELL > distances[CANDIDATES - 1])
-				break;
-			if (ring > 0 && (real)(ring - 1) * BOTS_GRID_CELL > BOTS_LINK_RANGE &&
-				found >= BOTS_LINK_MINIMUM + waypoint->link_count)
+			farthest kept and the list is full, and past each direction's nearest, or past the range with the minimum
+			found) */
+			if (ring > 0 && found == CANDIDATES && reach > distances[CANDIDATES - 1])
+			{
+				for (index = 0; index < 8 && reach > sector_distance[index]; index++)
+					;
+				if (index == 8 || reach > BOTS_LINK_RANGE)
+					break;
+			}
+			if (ring > 0 && reach > BOTS_LINK_RANGE && found >= BOTS_LINK_MINIMUM + waypoint->link_count)
 				break;
 			for (x = cx - ring; x <= cx + ring; x++)
 			{
@@ -1587,12 +1664,19 @@ static void bots_route_link_nearest(
 					for (to = bots_route.grid_head[bots_grid_bucket(x, y)]; to != NONE; to = bots_route.grid_next[to])
 					{
 						real distance;
-						short at;
+						short at, sector;
 
 						if (to == from || bots_grid_cell(bots_route.waypoints[to].point.x) != x ||
 							bots_grid_cell(bots_route.waypoints[to].point.y) != y)
 							continue;
 						distance = bots_weighted_distance(&waypoint->point, &bots_route.waypoints[to].point);
+						sector = (short)((long)(((real)atan2(bots_route.waypoints[to].point.y - waypoint->point.y,
+							bots_route.waypoints[to].point.x - waypoint->point.x) + BOTS_PI) * (4.f / BOTS_PI)) & 7);
+						if (distance < sector_distance[sector])
+						{
+							sector_distance[sector] = distance;
+							sector_best[sector] = to;
+						}
 						if (found == CANDIDATES && distance >= distances[CANDIDATES - 1])
 							continue;
 						at = found < CANDIDATES ? found++ : CANDIDATES - 1;
@@ -1637,6 +1721,31 @@ static void bots_route_link_nearest(
 			distances[at] = distance;
 		}
 	}
+#if !defined(BOTS_LAB_OLD_LINKS)
+	/* (each direction's nearest, the nearer first, where the level's clear between them) */
+	for (;;)
+	{
+		short best = NONE;
+
+		for (index = 0; index < 8; index++)
+			if (sector_best[index] != NONE && (best == NONE || sector_distance[index] < sector_distance[best]))
+				best = index;
+		if (best == NONE)
+			break;
+		real_point3d low = waypoint->point, high = bots_route.waypoints[sector_best[best]].point;
+
+		low.z += 0.2f;                          /* (both half a unit up: bots_level_blocked adds 0.3) */
+		high.z += 0.5f;
+		if (bots_link_index(from, sector_best[best]) == NONE && !bots_level_blocked(&low, &high))
+		{
+			bots_link_add(from, sector_best[best]);
+			if (bots_route.waypoints[sector_best[best]].link_count < BOTS_LINK_RETURNED)
+				bots_link_add(sector_best[best], from);
+			picked++;
+		}
+		sector_best[best] = NONE;
+	}
+#endif
 	for (index = 0; index < found && picked < BOTS_LINK_MAXIMUM; index++)
 	{
 		if (bots_link_index(from, candidates[index]) != NONE)
@@ -1644,7 +1753,10 @@ static void bots_route_link_nearest(
 		if (picked >= BOTS_LINK_MINIMUM && distances[index] > BOTS_LINK_RANGE)
 			break;
 		bots_link_add(from, candidates[index]);
-		bots_link_add(candidates[index], from);
+#if !defined(BOTS_LAB_OLD_LINKS)
+		if (bots_route.waypoints[candidates[index]].link_count < BOTS_LINK_RETURNED)
+#endif
+			bots_link_add(candidates[index], from);
 		picked++;
 	}
 }
@@ -2367,6 +2479,8 @@ static void bots_brain_reset(
 	brain->unit_index = unit_index;
 	brain->destination = NONE;
 	brain->from_waypoint = NONE;
+	brain->near_hop = brain->passed_to = NONE;
+	brain->hot_waypoint = brain->patrol_center = brain->hunt_place = NONE;
 	for (index = 0; index < BOTS_AVOID_MAXIMUM; index++)
 		brain->avoid[index] = NONE;
 	brain->hop_closest = REAL_MAX;
@@ -2582,6 +2696,8 @@ static void bots_route_update(
 			bots_brain_reset(&bots_brains[index], NONE);
 	}
 	bots_route.game_time = now;
+	if (game_engine_running() && game_engine_get_variant() && game_engine_get_variant()->game_engine_index == game_engine_slayer)
+		bots_places_update(now);
 	/* (and every 3 minutes of a game while it changed: a long game, the bot trainer's, or a console switched off) */
 	if (now < bots_route.learned_save_time)
 		bots_route.learned_save_time = now;
@@ -3010,6 +3126,433 @@ static boolean bots_hot_point(
 	return TRUE;
 }
 
+/* ---------- (v1.325) Slayer's places, a team's area, hunting
+
+Llama (2026-12-22): in Slayer and Team Slayer a player runs a circuit round an area, to control a power weapon or a
+powerup, or just the area, covering its ways in and out; in free for all a player keeps pushing, a loop through the
+map's big places, hunting. The v1.278 hot spots were points between the teams' spawns, often inside a rock or a wall:
+a bot got to the waypoint nearest one, no nearer, wandered off and came back, for as long as it held the spot.
+
+Places: the spots of power items (a weapon scoring half again the best a bot spawns with, an overshield, camouflage),
+noted when seen lying there, the flag bases and the middle between them, and, when that makes fewer than 4, waypoints
+spread over the map; each is a waypoint, so a bot can get there. A team's area: one of them (a power item's three
+times as likely), or a fight of the last 15 seconds, held 60 to 100 seconds. Two in three of a team's bots hold it,
+walking round its waypoints (its ways in first: those with links out of it), a few seconds at each looking out; the
+third hunts. Hunting: on to a place it hasn't been lately, ahead of it rather than behind, not too near; a fight of the
+last 10 seconds within 50 first */
+static short bots_waypoint_near(
+	real_point3d const *point)
+{
+	short best = NONE;
+	real best_distance = REAL_MAX;
+	short index;
+
+	for (index = 0; index < bots_route.waypoint_count; index++)
+	{
+		struct bots_waypoint const *waypoint = &bots_route.waypoints[index];
+		real distance;
+
+		if (waypoint->teleport_source || !waypoint->link_count)
+			continue;
+		distance = bots_weighted_distance(point, &waypoint->point);
+		if (distance < best_distance)
+		{
+			best = index;
+			best_distance = distance;
+		}
+	}
+	return best;
+}
+
+static void bots_place_add(
+	real_point3d const *point,
+	short kind)
+{
+	short waypoint = bots_waypoint_near(point);
+	short index;
+
+	if (waypoint == NONE)
+		return;
+	for (index = 0; index < bots_route.place_count; index++)
+	{
+		if (bots_distance3d(&bots_route.waypoints[bots_route.places[index]].point, &bots_route.waypoints[waypoint].point) < 6.f)
+		{
+			if (kind == _bots_place_power)
+				bots_route.place_kind[index] = _bots_place_power;
+			return;
+		}
+	}
+	if (bots_route.place_count < BOTS_PLACE_MAXIMUM)
+	{
+#if !defined(HALO_XBOX_TARGET)
+		if (bots_log_enabled())
+			bots_log("bots: a place at (%.1f %.1f %.1f)%s", bots_route.waypoints[waypoint].point.x, bots_route.waypoints[waypoint].point.y,
+				bots_route.waypoints[waypoint].point.z, kind == _bots_place_power ? ", a power item's" : "");
+#endif
+		bots_route.places[bots_route.place_count] = waypoint;
+		bots_route.place_kind[bots_route.place_count++] = (byte)kind;
+	}
+}
+
+/* (every 5 seconds: power items lying about; the rest once a game) */
+static void bots_places_update(
+	long now)
+{
+	struct object_iterator iterator;
+	real reference = 0.f;
+	short index;
+
+	if (now < bots_route.places_time)
+	{
+		bots_route.place_count = 0;
+		bots_route.places_time = 0;
+		bots_route.team_area[0] = bots_route.team_area[1] = NONE;
+		bots_route.team_area_until[0] = bots_route.team_area_until[1] = 0;
+	}
+	if (now - bots_route.places_time < 5 * BOTS_TICKS_PER_SECOND && bots_route.place_count)
+		return;
+	bots_route.places_time = now;
+	for (index = 0; index < BOTS_PLAYERS; index++)
+	{
+		long unit_index = bots_brains[index].unit_index;
+		short slot;
+
+		if (unit_index == NONE || !object_try_and_get(unit_index) ||
+			!TEST_FLAG(_object_mask_unit, object_get(unit_index)->object.type))
+		{
+			continue;
+		}
+		for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+		{
+			real score = bots_weapon_score(unit_get(unit_index)->unit.weapon_object_indices[slot], 10.f);
+
+			if (score > reference)
+				reference = score;
+		}
+	}
+	object_iterator_new(&iterator, _object_mask_equipment | _object_mask_weapon, 0);
+	while (reference > 0.f && object_iterator_next(&iterator))
+	{
+		struct object_datum *object = object_get(iterator.index);
+		boolean power;
+
+		if (object->object.parent_object_index != NONE)
+			continue;
+		if (object->object.type == _object_type_equipment)
+		{
+			short type = equipment_definition_get(object->definition_index)->equipment.powerup_type;
+
+			power = type == _equipment_powerup_overshield || type == _equipment_powerup_active_camouflage;
+		}
+		else
+			power = !weapon_is_flag(iterator.index) && bots_weapon_score(iterator.index, 10.f) > 1.5f * reference;
+		if (power)
+			bots_place_add(&object->object.position, _bots_place_power);
+	}
+	if (bots_route.ctf_base_valid[0] && bots_route.ctf_base_valid[1])
+	{
+		real_point3d middle;
+
+		middle.x = 0.5f * (bots_route.ctf_base[0].x + bots_route.ctf_base[1].x);
+		middle.y = 0.5f * (bots_route.ctf_base[0].y + bots_route.ctf_base[1].y);
+		middle.z = 0.5f * (bots_route.ctf_base[0].z + bots_route.ctf_base[1].z);
+		bots_place_add(&bots_route.ctf_base[0], _bots_place_base);
+		bots_place_add(&bots_route.ctf_base[1], _bots_place_base + 1);
+		bots_place_add(&middle, _bots_place_middle);
+	}
+	/* (few, the power items seen by now: waypoints spread over the map, each the farthest from those already places) */
+	while (bots_route.place_count < 4 && bots_route.waypoint_count && now > 10 * BOTS_TICKS_PER_SECOND)
+	{
+		short best = NONE;
+		real best_distance = 0.f;
+
+		for (index = 0; index < bots_route.waypoint_count; index++)
+		{
+			real nearest = REAL_MAX;
+			short k;
+
+			if (bots_route.waypoints[index].teleport_source || bots_route.waypoints[index].link_count < 2)
+				continue;
+			for (k = 0; k < bots_route.place_count; k++)
+			{
+				real distance = bots_weighted_distance(&bots_route.waypoints[index].point,
+					&bots_route.waypoints[bots_route.places[k]].point);
+
+				if (distance < nearest)
+					nearest = distance;
+			}
+			if (!bots_route.place_count)
+				nearest = bots_distance3d(&bots_route.waypoints[index].point, &bots_route.waypoints[0].point);
+			if (nearest > best_distance)
+			{
+				best = index;
+				best_distance = nearest;
+			}
+		}
+		if (best == NONE || best_distance < 10.f)
+			break;
+		bots_route.places[bots_route.place_count] = best;
+		bots_route.place_kind[bots_route.place_count++] = _bots_place_spread;
+	}
+}
+
+/* a team's area (a waypoint; NONE: none) */
+static short bots_team_area(
+	long team,
+	long now)
+{
+	real weights[BOTS_PLACE_MAXIMUM + BOTS_FIGHT_MAXIMUM];
+	short choices[BOTS_PLACE_MAXIMUM + BOTS_FIGHT_MAXIMUM];
+	real total = 0.f, choice;
+	short count = 0, index;
+
+	if (team < 0 || team > 1 || !bots_route.place_count)
+		return NONE;
+	if (now < bots_route.team_area_until[team] && now + 200 * BOTS_TICKS_PER_SECOND > bots_route.team_area_until[team] &&
+		bots_route.team_area[team] != NONE)
+	{
+		return bots_route.team_area[team];
+	}
+	for (index = 0; index < bots_route.place_count; index++)
+	{
+		/* (a power item's spot, the middle: what's fought over; the enemy's base now and then; its own seldom (where it
+		comes back to life: holding it is camping)) */
+		short kind = bots_route.place_kind[index];
+
+		choices[count] = bots_route.places[index];
+		weights[count] = kind == _bots_place_power ? 3.f : kind == _bots_place_middle ? 2.f :
+			kind == _bots_place_base + team ? 0.25f : kind == _bots_place_base + 1 - team ? 0.75f : 0.5f;
+		total += weights[count++];
+	}
+	for (index = 0; index < BOTS_FIGHT_MAXIMUM; index++)
+	{
+		long age = now - bots_route.fights[index].time;
+		short waypoint;
+
+		if (age < 0 || age > 15 * BOTS_TICKS_PER_SECOND || (waypoint = bots_waypoint_near(&bots_route.fights[index].point)) == NONE)
+			continue;
+		choices[count] = waypoint;
+		weights[count] = 1.f;
+		total += weights[count++];
+	}
+	choice = total * (real)(bots_random() % 1024) / 1024.f;
+	for (index = 0; index < count - 1 && (choice -= weights[index]) >= 0.f; index++)
+		;
+	bots_route.team_area[team] = choices[index];
+#if !defined(HALO_XBOX_TARGET)
+	if (bots_log_enabled())
+		bots_log("bots: team %ld holds the area at (%.1f %.1f %.1f)", team, bots_route.waypoints[choices[index]].point.x,
+			bots_route.waypoints[choices[index]].point.y, bots_route.waypoints[choices[index]].point.z);
+#endif
+	bots_route.team_area_until[team] = now + 60 * BOTS_TICKS_PER_SECOND + (long)(bots_random() % (40 * BOTS_TICKS_PER_SECOND));
+	return choices[index];
+}
+
+/* hunting: the next place (a waypoint; NONE: none) */
+static short bots_hunt_next(
+	struct bots_brain *brain,
+	real_point3d const *position,
+	long now)
+{
+	real best_score = 0.f;
+	short best = NONE, index;
+	real ahead_i = 0.f, ahead_j = 0.f;
+
+	for (index = 0; index < BOTS_FIGHT_MAXIMUM; index++)
+	{
+		long age = now - bots_route.fights[index].time;
+
+		if (age >= 0 && age < 10 * BOTS_TICKS_PER_SECOND && bots_distance2d(position, &bots_route.fights[index].point) < 50.f &&
+			bots_distance2d(position, &bots_route.fights[index].point) > 8.f)
+		{
+			return bots_waypoint_near(&bots_route.fights[index].point);
+		}
+	}
+	if (brain->hunt_place != NONE)
+	{
+		ahead_i = bots_route.waypoints[brain->hunt_place].point.x - brain->hot_point.x;
+		ahead_j = bots_route.waypoints[brain->hunt_place].point.y - brain->hot_point.y;
+	}
+	if ((brain->hunt_been & ((1 << bots_route.place_count) - 1)) == (1 << bots_route.place_count) - 1)
+		brain->hunt_been = 0;
+	for (index = 0; index < bots_route.place_count; index++)
+	{
+		real_point3d const *point = &bots_route.waypoints[bots_route.places[index]].point;
+		real distance = bots_distance2d(position, point);
+		real score = (bots_route.place_kind[index] == _bots_place_power ? 2.f : 1.f) * (1.f + (real)(bots_random() % 100) / 100.f);
+
+		if ((brain->hunt_been & (1 << index)) || distance < 8.f)
+			continue;
+		if ((point->x - position->x) * ahead_i + (point->y - position->y) * ahead_j < 0.f)
+			score *= 0.4f;
+		if (distance > 70.f)
+			score *= 0.5f;
+		if (score > best_score)
+		{
+			best = index;
+			best_score = score;
+		}
+	}
+	if (best == NONE)
+		return NONE;
+	brain->hunt_been |= (unsigned short)(1 << best);
+	return bots_route.places[best];
+}
+
+/* holding a team's area: round its posts (bots_goal_walk). TRUE: walking or standing as it says; FALSE: the route's
+to the post; -1: not within the area yet */
+static short bots_patrol(
+	struct bots_brain *brain,
+	real_point3d const *position,
+	real distance,
+	real rise,
+	long now)
+{
+	short post;
+	real_point3d const *at;
+	real to, di, dj;
+
+	if (distance < brain->goal_radius && rise < 2.f)
+		brain->patrol_on = TRUE;
+	else if (distance > brain->goal_radius + 4.f || rise > 3.f)
+		brain->patrol_on = FALSE;
+	if (!brain->patrol_on)
+		return -1;
+	if (brain->patrol_center != brain->hot_waypoint)
+	{
+		/* (its posts: the waypoints within it with the most links out of it, in their order round it) */
+		real_point3d const *center = &bots_route.waypoints[brain->hot_waypoint].point;
+		short scores[BOTS_PATROL_POSTS];
+		real angles[BOTS_PATROL_POSTS];
+		short index, k, count = 0;
+
+		brain->patrol_center = brain->hot_waypoint;
+		for (index = 0; index < bots_route.waypoint_count; index++)
+		{
+			struct bots_waypoint const *waypoint = &bots_route.waypoints[index];
+			short out = 0, link;
+
+			if (waypoint->teleport_source || !waypoint->link_count || bots_distance2d(center, &waypoint->point) > brain->goal_radius ||
+				(real)fabs(center->z - waypoint->point.z) > 2.5f)
+			{
+				continue;
+			}
+			for (link = 0; link < waypoint->link_count; link++)
+				if (bots_distance2d(center, &bots_route.waypoints[waypoint->links[link]].point) > brain->goal_radius)
+					out++;
+			if (index == brain->hot_waypoint)
+				out++;
+			for (k = count; k > 0 && scores[k - 1] < out; k--)
+			{
+				if (k < BOTS_PATROL_POSTS)
+				{
+					scores[k] = scores[k - 1];
+					brain->patrol_posts[k] = brain->patrol_posts[k - 1];
+				}
+			}
+			if (k < BOTS_PATROL_POSTS)
+			{
+				scores[k] = out;
+				brain->patrol_posts[k] = index;
+				if (count < BOTS_PATROL_POSTS)
+					count++;
+			}
+		}
+		for (index = 0; index < count; index++)
+			angles[index] = (real)atan2(bots_route.waypoints[brain->patrol_posts[index]].point.y - center->y,
+				bots_route.waypoints[brain->patrol_posts[index]].point.x - center->x);
+		for (index = 1; index < count; index++)
+		{
+			for (k = index; k > 0 && angles[k - 1] > angles[k]; k--)
+			{
+				real angle = angles[k];
+				short swap = brain->patrol_posts[k];
+
+				angles[k] = angles[k - 1];
+				angles[k - 1] = angle;
+				brain->patrol_posts[k] = brain->patrol_posts[k - 1];
+				brain->patrol_posts[k - 1] = swap;
+			}
+		}
+		if (!count)
+			brain->patrol_posts[count++] = brain->hot_waypoint;
+		brain->patrol_count = count;
+		brain->patrol_step = (bots_random() & 1) ? 1 : -1;
+		brain->patrol_until = 0;
+		/* (the nearest first) */
+		brain->patrol_next = 0;
+		for (index = 1; index < count; index++)
+			if (bots_distance2d(position, &bots_route.waypoints[brain->patrol_posts[index]].point) <
+				bots_distance2d(position, &bots_route.waypoints[brain->patrol_posts[brain->patrol_next]].point))
+			{
+				brain->patrol_next = index;
+			}
+	}
+	post = brain->patrol_posts[brain->patrol_next];
+	at = &bots_route.waypoints[post].point;
+	to = bots_distance2d(position, at);
+	if (brain->patrol_until ||
+		(to < 1.2f && (real)fabs(at->z - position->z) < 1.5f) || bots_avoided(brain, post, now))
+	{
+		if (!brain->patrol_until && !bots_avoided(brain, post, now))
+			brain->patrol_until = now + 3 * BOTS_TICKS_PER_SECOND / 2 + (long)(bots_random() % (2 * BOTS_TICKS_PER_SECOND));
+		if (now < brain->patrol_until)
+		{
+			/* (there: looking out of the area, a slow sweep either side) */
+			real_point3d const *center = &bots_route.waypoints[brain->hot_waypoint].point;
+			real sweep = (real)sin((real)(now % (6 * BOTS_TICKS_PER_SECOND)) * 2.f * BOTS_PI / (6.f * BOTS_TICKS_PER_SECOND));
+
+			brain->walk_yaw = (post == brain->hot_waypoint ? (real)(brain->patrol_until % 628) / 100.f :
+				(real)atan2(at->y - center->y, at->x - center->x)) + 0.8f * sweep;
+			brain->walk_has_yaw = TRUE;
+			brain->holding_here = TRUE;
+#if defined(BOTS_LAB_DITHER)
+			brain->lab_mode = 1;
+#endif
+			brain->goal_direct_since = 0;
+			brain->arrival_time = now;
+			brain->progress_point = *position;
+			brain->progress_time = now;
+			brain->route_count = 0;
+			brain->path_valid = FALSE;
+			brain->wants_search = FALSE;
+			return TRUE;
+		}
+		brain->patrol_until = 0;
+		brain->patrol_next = (short)((brain->patrol_next + brain->patrol_step + brain->patrol_count) % brain->patrol_count);
+		post = brain->patrol_posts[brain->patrol_next];
+		at = &bots_route.waypoints[post].point;
+		to = bots_distance2d(position, at);
+	}
+	brain->goal_waypoint = post;
+	if (brain->destination == post && brain->route_position < brain->route_count)
+		return FALSE;
+	if (now >= brain->goal_plan_time)
+	{
+		brain->goal_plan_time = now + BOTS_TICKS_PER_SECOND;
+		if (bots_route_to(brain, position, post, now))
+			return FALSE;
+	}
+	/* (no route to it: on it, or near; straight there) */
+	brain->arrival_time = now;
+	brain->progress_point = *position;
+	brain->progress_time = now;
+	di = at->x - position->x;
+	dj = at->y - position->y;
+	if (to > 0.05f)
+	{
+		brain->move_i = di / to;
+		brain->move_j = dj / to;
+		brain->walk_distance = to;
+		brain->walk_yaw = (real)atan2(dj, di);
+		brain->walk_has_yaw = TRUE;
+	}
+	brain->route_count = 0;
+	brain->path_valid = FALSE;
+	brain->wants_search = FALSE;
+	return TRUE;
+}
+
 /* (v1.230) a driver's destination with nothing else to do: the waypoint nearest the nearest enemy, at least
 BOTS_DESTINATION_MINIMUM away (NONE: none). Its drives went from one item's spot to the next, those being the
 waypoints a map's bots know first */
@@ -3243,8 +3786,11 @@ static void bots_hop_failed(
 {
 	short target = brain->route_position < brain->route_count ? brain->route[brain->route_position] : NONE;
 	struct bots_waypoint const *from = brain->from_waypoint != NONE ? &bots_route.waypoints[brain->from_waypoint] : NULL;
-
 	short link = from ? bots_link_index(brain->from_waypoint, target) : NONE;
+
+	/* ((v1.325) a hop begun by passing a waypoint by that didn't work: no passing by for a while, or round again) */
+	if (target != NONE && target == brain->passed_to)
+		brain->pass_look_time = now + 10 * BOTS_TICKS_PER_SECOND;
 
 	if (brain->gap_hop && link != NONE)
 	{
@@ -3273,6 +3819,9 @@ static void bots_hop_failed(
 		if (brain->route_count == 1 && bots_route.waypoints[target].explore_failures < 255)
 			bots_route.waypoints[target].explore_failures++;
 	}
+#if defined(BOTS_LAB_DITHER)
+	brain->lab_cause = 5;
+#endif
 	brain->route_count = 0;
 	brain->path_valid = FALSE;
 	brain->wants_search = FALSE;
@@ -3696,6 +4245,7 @@ static void bots_stuck_log_add(
 	}
 	if (!bots_log_enabled())
 		return;
+
 	bots_log("bots: gave up at (%.1f %.1f %.1f) for (%.1f %.1f %.1f)",
 		position->x, position->y, position->z, heading->x, heading->y, heading->z);
 	bots_route.stuck_log_dirty = TRUE;
@@ -3940,6 +4490,222 @@ static void bots_move_report(
 }
 #endif
 
+#if defined(BOTS_LAB_DITHER)
+/* (lab) a reversal: the way it moved over the last half second against the half second before, both at least
+0.6 units, the two more than ~110 degrees apart (one counted a second at most). A goal getting no nearer: out of a
+fight, not holding, its goal 1 unit no nearer in 10 s */
+static struct
+{
+	long reversals[5], ticks[5], stall_ticks, stall_count, goal_ticks;
+	long route_reversals, route_events[9];
+	long reason_changes[NUMBER_OF_BOTS_REASONS][NUMBER_OF_BOTS_REASONS];
+} bots_lab_dither_counts;
+
+static void bots_lab_dither(
+	struct bots_brain *brain,
+	long unit_index,
+	long now)
+{
+	real_point3d position;
+	short mode = brain->target_visible ? 4 : brain->lab_mode;
+
+	if (brain->driving || brain->seat_kind != _bots_seat_none || mode < 1 || mode > 4)
+		return;
+	object_get_origin(unit_index, &position);
+	bots_lab_dither_counts.ticks[mode]++;
+	/* (events: 1 new destination, 2 next hop, 4 goal reason, 8 walk mode, 16 new corners, 32 corners lost, 64 stuck) */
+	if (brain->destination != brain->lab_last_destination)
+		brain->lab_events[0] |= 1;
+	else if (brain->route_position != brain->lab_last_route_position)
+		brain->lab_events[0] |= 2;
+	if (brain->goal_reason != brain->lab_last_reason)
+	{
+		brain->lab_events[0] |= 4;
+		if (brain->lab_last_reason >= 0 && brain->lab_last_reason < NUMBER_OF_BOTS_REASONS && brain->goal_reason >= 0 &&
+			brain->goal_reason < NUMBER_OF_BOTS_REASONS)
+		{
+			bots_lab_dither_counts.reason_changes[brain->lab_last_reason][brain->goal_reason]++;
+		}
+	}
+	if (brain->lab_mode != brain->lab_last_mode)
+		brain->lab_events[0] |= 8;
+	if (brain->path_valid && !brain->lab_last_path_valid)
+		brain->lab_events[0] |= 16;
+	if (!brain->path_valid && brain->lab_last_path_valid)
+		brain->lab_events[0] |= 32;
+	if (brain->stuck_level)
+		brain->lab_events[0] |= 64;
+	brain->lab_last_destination = brain->destination;
+	brain->lab_last_route_position = brain->route_position;
+	brain->lab_last_reason = brain->goal_reason;
+	brain->lab_last_mode = brain->lab_mode;
+	brain->lab_last_path_valid = brain->path_valid;
+	if (now - brain->lab_point_time >= 5 || now < brain->lab_point_time)
+	{
+		long n = brain->lab_point_next;
+		real_point3d const *a = &brain->lab_points[(n - 6) & 7];
+		real_point3d const *b = &brain->lab_points[(n - 3) & 7];
+		real i1 = b->x - a->x, j1 = b->y - a->y, i2 = position.x - b->x, j2 = position.y - b->y;
+		real l1 = (real)sqrt(i1 * i1 + j1 * j1), l2 = (real)sqrt(i2 * i2 + j2 * j2);
+
+		brain->lab_point_time = now;
+		if ((n % 3) == 0)
+		{
+			brain->lab_events[2] = brain->lab_events[1];
+			brain->lab_events[1] = brain->lab_events[0];
+			brain->lab_events[0] = 0;
+		}
+		if (n >= 6 && l1 > 0.6f && l2 > 0.6f && l1 < 3.f && l2 < 3.f &&
+			i1 * i2 + j1 * j2 < -0.35f * l1 * l2 && now >= brain->lab_reversal_until)
+		{
+			unsigned short events = brain->lab_events[0] | brain->lab_events[1] | brain->lab_events[2];
+			short bit;
+
+			bots_lab_dither_counts.reversals[mode]++;
+			brain->lab_reversal_until = now + BOTS_TICKS_PER_SECOND;
+			if (mode == 3)
+			{
+				bots_lab_dither_counts.route_reversals++;
+				for (bit = 0; bit < 8; bit++)
+					if (events & (1 << bit))
+						bots_lab_dither_counts.route_events[bit]++;
+				if (!events)
+					bots_lab_dither_counts.route_events[8]++;
+				if (now - brain->lab_reversal_said > 10 * BOTS_TICKS_PER_SECOND)
+				{
+					brain->lab_reversal_said = now;
+					{
+						long k;
+
+						for (k = n - 11; k <= n; k++)
+						{
+							short m = (short)(((k % 12) + 12) % 12);
+
+							bots_log("bots lab:   ring %ld (%.2f %.2f) move (%.2f %.2f) target (%.1f %.1f) hop %d step %d/%d ev %x fl %x cause %d route %d/%d",
+								k - n, brain->lab_ring[m].x, brain->lab_ring[m].y, brain->lab_ring[m].mi, brain->lab_ring[m].mj,
+								brain->lab_ring[m].ti, brain->lab_ring[m].tj, (int)brain->lab_ring[m].hop, (int)brain->lab_ring[m].step,
+								(int)brain->lab_ring[m].steps, (unsigned)brain->lab_ring[m].events, (unsigned)brain->lab_ring[m].flags,
+								(int)brain->lab_ring[m].cause, (int)brain->lab_ring[m].position, (int)brain->lab_ring[m].count);
+						}
+					}
+					bots_log("bots lab: route reversal at (%.1f %.1f %.1f) events %x; hop waypoint %d (%.1f %.1f %.1f) %d/%d, path %d steps %d/%d, straight %d, stuck %d, reason %d",
+						position.x, position.y, position.z, events,
+						brain->route_position < brain->route_count ? brain->route[brain->route_position] : -1,
+						brain->route_position < brain->route_count ? bots_route.waypoints[brain->route[brain->route_position]].point.x : 0.f,
+						brain->route_position < brain->route_count ? bots_route.waypoints[brain->route[brain->route_position]].point.y : 0.f,
+						brain->route_position < brain->route_count ? bots_route.waypoints[brain->route[brain->route_position]].point.z : 0.f,
+						(int)brain->route_position, (int)brain->route_count, (int)brain->path_valid, (int)brain->step_index,
+						(int)brain->step_count, (int)brain->straight, (int)brain->stuck_level, (int)brain->goal_reason);
+				}
+			}
+		}
+		brain->lab_points[n & 7] = position;
+		brain->lab_point_next = n + 1;
+		{
+			short hop = brain->route_position < brain->route_count ? brain->route[brain->route_position] : -1;
+			real_point3d const *t = brain->path_valid && brain->step_index < brain->step_count ? &brain->steps[brain->step_index] :
+				hop >= 0 ? &bots_route.waypoints[hop].point : &position;
+			short k = (short)(n % 12);
+
+			brain->lab_ring[k].x = position.x;
+			brain->lab_ring[k].y = position.y;
+			brain->lab_ring[k].mi = brain->move_i;
+			brain->lab_ring[k].mj = brain->move_j;
+			brain->lab_ring[k].ti = t->x;
+			brain->lab_ring[k].tj = t->y;
+			brain->lab_ring[k].hop = hop;
+			brain->lab_ring[k].step = brain->path_valid ? brain->step_index : -1;
+			brain->lab_ring[k].steps = brain->step_count;
+			brain->lab_ring[k].events = brain->lab_events[0];
+			brain->lab_ring[k].cause = brain->lab_cause;
+			brain->lab_ring[k].position = brain->route_position;
+			brain->lab_ring[k].count = brain->route_count;
+			brain->lab_ring[k].flags = (short)((brain->target_visible ? 1 : 0) | (now < brain->sidestep_until ? 2 : 0) |
+				(brain->nudge_ticks > 0 ? 4 : 0) | (now < brain->evade_until ? 8 : 0) | (brain->stuck_level << 4) |
+				(brain->holding_here ? 0x100 : 0) | (brain->pickup_object != NONE ? 0x200 : 0) | (brain->lab_mode << 12));
+		}
+	}
+	if (brain->goal_kind && !brain->target_visible && mode != 1)
+	{
+		real distance = bots_distance3d(&position, &brain->goal_point);
+
+		bots_lab_dither_counts.goal_ticks++;
+		if (bots_distance3d(&brain->goal_point, &brain->lab_goal_point) > 2.f || distance < brain->lab_goal_best - 1.f)
+		{
+			brain->lab_goal_point = brain->goal_point;
+			brain->lab_goal_best = distance;
+			brain->lab_goal_best_time = now;
+		}
+		else if (now - brain->lab_goal_best_time > 10 * BOTS_TICKS_PER_SECOND)
+		{
+			bots_lab_dither_counts.stall_ticks++;
+			if (now - brain->lab_goal_best_time == 10 * BOTS_TICKS_PER_SECOND + 1)
+				bots_lab_dither_counts.stall_count++;
+			if (now - brain->lab_stall_said > 20 * BOTS_TICKS_PER_SECOND)
+			{
+				brain->lab_stall_said = now;
+				brain->lab_trace_until = now + 4 * BOTS_TICKS_PER_SECOND;
+				bots_log("bots lab: stalled: reason %d kind %d mode %d at (%.1f %.1f %.1f) goal (%.1f %.1f %.1f) %.1f away, goal waypoint %d, no route %d; hop %d/%d to %d, path %d, straight %d, stuck %d, plan retry %ld",
+					(int)brain->goal_reason, (int)brain->goal_kind, (int)mode, position.x, position.y, position.z,
+					brain->goal_point.x, brain->goal_point.y, brain->goal_point.z, distance, (int)brain->goal_waypoint,
+					(int)brain->goal_no_route, (int)brain->route_position, (int)brain->route_count,
+					brain->route_position < brain->route_count ? brain->route[brain->route_position] : -1,
+					(int)brain->path_valid, (int)brain->straight, (int)brain->stuck_level, brain->plan_retry_time - now);
+				if (brain->route_position >= brain->route_count)
+				{
+					short w;
+					short reach = 0, at = bots_explore(brain, &position, now, bots_scratch.cost, bots_scratch.previous);
+
+					for (w = 0; w < bots_route.waypoint_count; w++)
+						if (bots_scratch.cost[w] != REAL_MAX)
+							reach++;
+					bots_log("bots lab:   reachable %d of %d from here (at %d); goal waypoint cost %s, avoid list %d %d %d %d", (int)reach,
+						(int)bots_route.waypoint_count, (int)at,
+						brain->goal_waypoint != NONE && bots_scratch.cost[brain->goal_waypoint] != REAL_MAX ? "ok" : "none",
+						(int)brain->avoid[0], (int)brain->avoid[1], (int)brain->avoid[2], (int)brain->avoid[3]);
+
+					for (w = 0; w < bots_route.waypoint_count; w++)
+					{
+						struct bots_waypoint const *wp = &bots_route.waypoints[w];
+						short l, bad = 0, failed = 0;
+
+						if (bots_distance2d(&position, &wp->point) > 2.5f || (real)fabs(wp->point.z - position.z) > 1.5f)
+							continue;
+						for (l = 0; l < wp->link_count; l++)
+						{
+							if (wp->link_failures[l] >= BOTS_LINK_FAILURES_UNUSABLE)
+								bad++;
+							else if (wp->link_failures[l])
+								failed++;
+						}
+						bots_log("bots lab:   near waypoint %d (%.1f %.1f %.1f): %d links, %d unusable, %d failed, avoided %d",
+							(int)w, wp->point.x, wp->point.y, wp->point.z, (int)wp->link_count, (int)bad, (int)failed,
+							(int)bots_avoided(brain, w, now));
+					}
+				}
+			}
+		}
+	}
+	else
+	{
+		brain->lab_goal_best = REAL_MAX;
+		brain->lab_goal_point.x = REAL_MAX;
+	}
+	if (now < brain->lab_trace_until && (now % 5) == 0)
+	{
+		short hop = brain->route_position < brain->route_count ? brain->route[brain->route_position] : -1;
+		real_point3d const *step = brain->path_valid && brain->step_index < brain->step_count ? &brain->steps[brain->step_index] : NULL;
+
+		bots_log("bots lab: trace %p t%ld (%.2f %.2f %.2f) mode %d hop %d %d/%d (%.1f %.1f %.1f) step %d/%d (%.1f %.1f) want %d straight %d stuck %d move (%.2f %.2f) push %d",
+			(void *)brain, now, position.x, position.y, position.z, (int)mode, (int)hop, (int)brain->route_position, (int)brain->route_count,
+			hop >= 0 ? bots_route.waypoints[hop].point.x : 0.f, hop >= 0 ? bots_route.waypoints[hop].point.y : 0.f,
+			hop >= 0 ? bots_route.waypoints[hop].point.z : 0.f, (int)brain->step_index, (int)brain->step_count,
+			step ? step->x : 0.f, step ? step->y : 0.f, (int)brain->wants_search, (int)brain->straight, (int)brain->stuck_level,
+			brain->move_i, brain->move_j, (int)brain->push_ticks);
+	}
+}
+#endif
+
 static void bots_report(
 	void)
 {
@@ -4048,6 +4814,42 @@ static void bots_report(
 				brain->goal_visible ? "in sight" : "out of sight", brain->goal_direct_since ? "straight" : "by route",
 				(int)brain->route_position, (int)brain->route_count, (int)brain->destination,
 				brain->last_position.x, brain->last_position.y, brain->last_position.z);
+		}
+#endif
+#if defined(BOTS_LAB_DITHER)
+		{
+			long *r = bots_lab_dither_counts.reversals, *t = bots_lab_dither_counts.ticks;
+#define BOTS_LAB_PER_MINUTE(k) (t[k] ? (double)r[k] * 60.f * BOTS_TICKS_PER_SECOND / (double)t[k] : 0.)
+			bots_log("bots lab: reversals a bot-minute: holding %.1f (%ld s), goal %.1f (%ld s), route %.1f (%ld s), fighting %.1f (%ld s); goals stalled %.1f%% of %ld s (%ld times)",
+				BOTS_LAB_PER_MINUTE(1), t[1] / BOTS_TICKS_PER_SECOND, BOTS_LAB_PER_MINUTE(2), t[2] / BOTS_TICKS_PER_SECOND,
+				BOTS_LAB_PER_MINUTE(3), t[3] / BOTS_TICKS_PER_SECOND, BOTS_LAB_PER_MINUTE(4), t[4] / BOTS_TICKS_PER_SECOND,
+				bots_lab_dither_counts.goal_ticks ? 100. * bots_lab_dither_counts.stall_ticks / bots_lab_dither_counts.goal_ticks : 0.,
+				bots_lab_dither_counts.goal_ticks / BOTS_TICKS_PER_SECOND, bots_lab_dither_counts.stall_count);
+#undef BOTS_LAB_PER_MINUTE
+			bots_log("bots lab: %ld route reversals after: destination %ld, next hop %ld, goal %ld, mode %ld, corners %ld, corners lost %ld, stuck %ld, nothing %ld",
+				bots_lab_dither_counts.route_reversals, bots_lab_dither_counts.route_events[0], bots_lab_dither_counts.route_events[1],
+				bots_lab_dither_counts.route_events[2], bots_lab_dither_counts.route_events[3], bots_lab_dither_counts.route_events[4],
+				bots_lab_dither_counts.route_events[5], bots_lab_dither_counts.route_events[6], bots_lab_dither_counts.route_events[8]);
+			{
+				short a, b;
+				char line[256];
+				long used = 0;
+
+				line[0] = 0;
+
+				for (a = 0; a < NUMBER_OF_BOTS_REASONS; a++)
+					for (b = 0; b < NUMBER_OF_BOTS_REASONS; b++)
+						if (bots_lab_dither_counts.reason_changes[a][b] && used < 230)
+							used += halo_linux_snprintf(line + used, sizeof(line) - used, "%d>%d:%ld ", (int)a, (int)b,
+								bots_lab_dither_counts.reason_changes[a][b]);
+				line[used < 255 ? used : 255] = 0;
+				bots_log("bots lab: goal changes %s", line);
+			}
+			memset(&bots_lab_dither_counts, 0, sizeof(bots_lab_dither_counts));
+			bots_log("bots lab: %ld waypoints passed by, %ld near enough, %ld hops kept, %ld edge stops", bots_route.passed_through,
+				bots_route.near_enough, bots_route.hops_kept, bots_route.edge_stops);
+			bots_route.passed_through = bots_route.near_enough = bots_route.hops_kept = 0;
+			bots_route.edge_stops = 0;
 		}
 #endif
 		bots_log("bots 10s:%d planless, %d await search, %d no corners, %d stuck; longest off a waypoint %ld s", planless, waiting, straight, stuck, slowest / BOTS_TICKS_PER_SECOND);
@@ -4242,6 +5044,10 @@ static boolean bots_arrive(
 	brain->arrival_time = now;
 	brain->from_waypoint = reached;
 	brain->route_position++;
+#if defined(BOTS_LAB_DITHER)
+	brain->lab_cause = brain->lab_near_tick == now ? 6 : 1;
+#endif
+
 	brain->hop_deadline = 0;
 #if defined(OXBOX_TEST_BOTS)
 	if (bots_teleport_hop(brain))
@@ -4427,6 +5233,123 @@ static void bots_step_away(
 		brain->hop_deadline++;
 }
 
+/* (v1.325, Llama: bots step forward, step back, as if making up their minds) a route's waypoint that's off to the side,
+with the next one in plain sight on the same floor: on to the next. Over half the walkers' turnarounds came the moment
+a waypoint was reached, the next lying back the way it came (a waypoint by an item, a spawn, a pillar's far side). Not
+a teleporter's, a ladder's, a jump's hop, nor driving; the hop then starts from no waypoint (nothing learned of it) */
+#define BOTS_PASS_LOOK_TICKS 10
+#define BOTS_PASS_DETOUR 1.f                /* the way through the waypoint this much longer than straight to the next */
+#define BOTS_PASS_RANGE 20.f                /* the next this near */
+
+static void bots_pass_through(
+	struct bots_brain *brain,
+	long unit_index,
+	real_point3d const *position,
+	long now)
+{
+	struct bots_waypoint const *hop, *next;
+	short hop_index, next_index, link;
+	real to_hop, hop_to_next, to_next;
+	real_point3d from, to, middle, ground;
+	real_vector3d way;
+
+	if (now < brain->pass_look_time || brain->driving || brain->ladder_plus_one || brain->gap_hop ||
+		brain->route_position + 1 >= brain->route_count || bots_teleport_hop(brain))
+	{
+		return;
+	}
+	brain->pass_look_time = now + BOTS_PASS_LOOK_TICKS;
+	hop_index = brain->route[brain->route_position];
+	next_index = brain->route[brain->route_position + 1];
+	hop = &bots_route.waypoints[hop_index];
+	next = &bots_route.waypoints[next_index];
+	link = bots_link_index(hop_index, next_index);
+	if (hop->teleport_source || next->teleport_source ||
+		(link != NONE && TEST_FLAG(hop->teleport_links | hop->jump_links | hop->climb_links, link)) ||
+		bots_ladder_of(hop_index, next_index) != NONE ||
+		(real)fabs(next->point.z - position->z) > 1.f || (real)fabs(hop->point.z - position->z) > 1.f)
+	{
+		return;
+	}
+	to_hop = bots_distance2d(position, &hop->point);
+	hop_to_next = bots_distance2d(&hop->point, &next->point);
+	to_next = bots_distance2d(position, &next->point);
+	if (to_next > BOTS_PASS_RANGE || to_hop + hop_to_next - to_next < BOTS_PASS_DETOUR)
+		return;
+	/* (room for the whole biped on the way, knees and head; floor at its middle, no gap) */
+	from = *position;
+	to = next->point;
+	way.i = to.x - from.x;
+	way.j = to.y - from.y;
+	way.k = to.z - from.z;
+	from.z = position->z + 0.25f;
+	if (bots_ray(&from, &way, unit_index, NULL) < 1.f)
+		return;
+	from.z = position->z + 0.65f;
+	if (bots_ray(&from, &way, unit_index, NULL) < 1.f)
+		return;
+	middle.x = 0.5f * (position->x + to.x);
+	middle.y = 0.5f * (position->y + to.y);
+	middle.z = 0.5f * (position->z + to.z) + 0.3f;
+	if (bots_ground(&middle, &ground) == NONE || (real)fabs(ground.z - (middle.z - 0.3f)) > 0.8f)
+		return;
+	brain->route_position++;
+	brain->from_waypoint = NONE;
+	brain->passed_to = next_index;
+#if defined(BOTS_LAB_DITHER)
+	brain->lab_cause = 2;
+#endif
+	brain->path_valid = FALSE;
+	brain->wants_search = FALSE;
+	brain->straight = brain->straight_after = brain->gap_hop = FALSE;
+	brain->hop_closest = REAL_MAX;
+	brain->hop_stalls = 0;
+	brain->hop_deadline = 0;
+	brain->stuck_level = 0;
+	brain->progress_point = *position;
+	brain->progress_time = now;
+	bots_route.passed_through++;
+}
+
+/* (v1.325, Llama: a bot ran circles round a rock its waypoint was in) near the hop's waypoint, within BOTS_NEAR_ENOUGH on
+its floor, a second without getting closer: reached. A waypoint in a rock, by a wall or on a ledge's lip can't be stood
+on within BOTS_ARRIVAL_DISTANCE; the walk round it, steered off the rock by the whiskers, went on till the hop's
+deadline. Not a teleporter's way in (it must be stepped on), a ladder or a jump */
+#define BOTS_NEAR_ENOUGH 2.f
+#define BOTS_NEAR_TICKS BOTS_TICKS_PER_SECOND
+
+static boolean bots_near_enough(
+	struct bots_brain *brain,
+	real_point3d const *position,
+	long now)
+{
+	short hop = brain->route[brain->route_position];
+	struct bots_waypoint const *waypoint = &bots_route.waypoints[hop];
+	real distance = bots_distance2d(position, &waypoint->point);
+
+	if (brain->driving || bots_teleport_hop(brain) || brain->ladder_plus_one || brain->gap_hop ||
+		waypoint->teleport_source || distance > BOTS_NEAR_ENOUGH || (real)fabs(position->z - waypoint->point.z) > 1.f)
+	{
+		brain->near_hop = NONE;
+		return FALSE;
+	}
+	if (brain->near_hop != hop || distance < brain->near_best - 0.2f)
+	{
+		brain->near_hop = hop;
+		brain->near_since = now;
+		brain->near_best = distance;
+		return FALSE;
+	}
+	if (now - brain->near_since < BOTS_NEAR_TICKS)
+		return FALSE;
+	brain->near_hop = NONE;
+	bots_route.near_enough++;
+#if defined(BOTS_LAB_DITHER)
+	brain->lab_near_tick = now;
+#endif
+	return TRUE;
+}
+
 static void bots_walk(
 	struct bots_brain *brain,
 	long absolute_player_index,
@@ -4509,6 +5432,9 @@ static void bots_walk(
 	}
 
 	/* an objective close by (or a spot to hold): straight for it, no route */
+#if defined(BOTS_LAB_DITHER)
+	brain->lab_mode = 3;
+#endif
 	if (bots_goal_walk(brain, &position, now))
 		return;
 
@@ -4529,13 +5455,18 @@ static void bots_walk(
 	if (teleported ||
 		(!bots_teleport_hop(brain) && !(brain->ladder_plus_one && !brain->ladder_topped) &&
 			bots_distance2d(&position, &waypoint->point) < (brain->driving ? BOTS_DRIVE_ARRIVAL : BOTS_ARRIVAL_DISTANCE) &&
-			(real)fabs(position.z - waypoint->point.z) < (brain->driving ? 3.f : 1.5f)))
+			(real)fabs(position.z - waypoint->point.z) < (brain->driving ? 3.f : 1.5f)) ||
+		bots_near_enough(brain, &position, now))
 	{
 		if (!bots_arrive(brain, &position, now))
 			return;
 		waypoint = &bots_route.waypoints[brain->route[brain->route_position]];
 	}
 	/* (a teleporter's hop: onto its way in, the waypoint the bot just reached) */
+#if !defined(BOTS_LAB_NO_PASS_THROUGH)
+	bots_pass_through(brain, unit_index, &position, now);
+	waypoint = &bots_route.waypoints[brain->route[brain->route_position]];
+#endif
 	teleport_hop = bots_teleport_hop(brain);
 	hop_point = teleport_hop ? &bots_route.waypoints[brain->from_waypoint].point : &waypoint->point;
 #if defined(BOTS_LAB_TELEPORT)
@@ -8221,6 +9152,44 @@ static void bots_objective(
 #if !defined(BOTS_LAB_NO_HOT_SPOTS)
 		if (!brain->driving)
 		{
+			long team = bots_unit_team(brain->unit_index);
+			boolean teams = game_engine_get_variant()->universal_variant.teams;
+			short area = NONE;
+
+#if !defined(BOTS_LAB_OLD_HOT_SPOTS)
+			/* ((v1.325) two in three of a team's bots hold its area, round its posts; the rest, and everyone in free
+			for all, hunt from place to place) */
+			if (bots_route.place_count)
+			{
+				if (teams && bots_team_rank(absolute_player_index, player) % 3 != 2)
+					area = bots_team_area(team, now);
+				if (area != NONE)
+				{
+					brain->hot_waypoint = area;
+					brain->hunt_place = NONE;
+					bots_set_goal(brain, _bots_goal_hold, _bots_reason_roam, &bots_route.waypoints[area].point, BOTS_HOT_RADIUS + 2.f, NONE);
+				}
+				else
+				{
+					if (brain->hunt_place == NONE || now >= brain->hot_until ||
+						(bots_distance2d(&position, &bots_route.waypoints[brain->hunt_place].point) < 3.f &&
+							(real)fabs(position.z - bots_route.waypoints[brain->hunt_place].point.z) < 1.5f))
+					{
+						short next;
+
+						if (brain->hunt_place != NONE)
+							brain->hot_point = bots_route.waypoints[brain->hunt_place].point;
+						next = bots_hunt_next(brain, &position, now);
+						brain->hunt_place = next;
+						brain->hot_until = now + 3 * BOTS_HOT_TICKS;
+					}
+					brain->hot_waypoint = NONE;
+					if (brain->hunt_place != NONE)
+						bots_set_goal(brain, _bots_goal_touch, _bots_reason_roam, &bots_route.waypoints[brain->hunt_place].point, 0.f, NONE);
+				}
+				break;
+			}
+#endif
 			/* (a minute to get there; held 20 to 40 seconds from its arrival) */
 			if ((now >= brain->hot_until || now + 4 * BOTS_HOT_TICKS < brain->hot_until) &&
 				bots_hot_point(brain, &position, now, &brain->hot_point))
@@ -8270,9 +9239,12 @@ static boolean bots_route_to(
 	short index;
 	short node;
 	short at;
+	short hop;
 
 	if (waypoint == NONE)
 		return FALSE;
+	hop = brain->route_position < brain->route_count && !bots_teleport_hop(brain) && !brain->ladder_plus_one ?
+		brain->route[brain->route_position] : NONE;
 	at = bots_explore(brain, position, now, cost, previous);
 	if (cost[waypoint] == REAL_MAX || waypoint == at)
 		return FALSE;
@@ -8283,7 +9255,30 @@ static boolean bots_route_to(
 		brain->route[brain->route_count++] = route[index];
 	brain->route_position = 0;
 	brain->destination = waypoint;
+#if !defined(BOTS_LAB_NO_KEEP_HOP)
+	/* ((v1.325) the new route on through the waypoint it's walking to: on there, its corners kept. A goal's route made
+	again every second or so began with whichever waypoints were nearest, behind as often as not: a step back, then on
+	again) */
+	if (hop != NONE)
+	{
+		for (index = 0; index < brain->route_count && index < 4; index++)
+		{
+			if (brain->route[index] == hop)
+			{
+				brain->route_position = index;
+				bots_route.hops_kept++;
+#if defined(BOTS_LAB_DITHER)
+				brain->lab_cause = 4;
+#endif
+				return TRUE;
+			}
+		}
+	}
+#endif
 	brain->from_waypoint = at;
+#if defined(BOTS_LAB_DITHER)
+	brain->lab_cause = 3;
+#endif
 	brain->path_valid = FALSE;
 	brain->wants_search = FALSE;
 	brain->straight = brain->straight_after = brain->gap_hop = FALSE;
@@ -8328,6 +9323,7 @@ static boolean bots_goal_walk(
 	real distance, rise, di, dj, length, park;
 	boolean at_waypoint;
 
+	brain->holding_here = FALSE;
 	if (!brain->goal_kind || !bots_route.waypoint_count)
 		return FALSE;
 	distance = bots_distance2d(position, &brain->goal_point);
@@ -8360,6 +9356,13 @@ static boolean bots_goal_walk(
 		}
 		return TRUE;
 	}
+	if (brain->goal_kind == _bots_goal_hold && brain->goal_reason == _bots_reason_roam && brain->hot_waypoint != NONE)
+	{
+		short patrol = bots_patrol(brain, position, distance, rise, now);
+
+		if (patrol >= 0)
+			return (boolean)patrol;
+	}
 	if (brain->goal_kind == _bots_goal_hold && distance < brain->goal_radius && rise < 1.5f)
 	{
 		/* holding: about the spot, a new place in it every 2 or 3 seconds, waiting there till then (a new place the
@@ -8380,6 +9383,10 @@ static boolean bots_goal_walk(
 				2 * BOTS_TICKS_PER_SECOND + (long)(bots_random() % BOTS_TICKS_PER_SECOND));
 		}
 		toward = &brain->hold_point;
+		brain->holding_here = TRUE;
+#if defined(BOTS_LAB_DITHER)
+		brain->lab_mode = 1;
+#endif
 		brain->goal_direct_since = 0;
 	}
 	else
@@ -8481,6 +9488,9 @@ static boolean bots_goal_walk(
 						brain->goal_waypoint = nearest;
 						if (brain->destination != nearest || brain->route_position >= brain->route_count)
 						{
+#if defined(BOTS_LAB_DITHER)
+							brain->lab_cause = 8;
+#endif
 							brain->route[0] = nearest;
 							brain->route_count = 1;
 							brain->route_position = 0;
@@ -8496,6 +9506,18 @@ static boolean bots_goal_walk(
 						return FALSE;
 					}
 				}
+#if !defined(BOTS_LAB_NO_KEEP_HOP)
+				/* ((v1.325) the waypoint its route already goes to, still reachable and nearly as near the goal (a goal
+				that moves, or a bot that walks: the nearest changes): kept. A new one each time had it turning back) */
+				if (best != NONE && brain->destination != NONE && brain->destination != best &&
+					brain->route_position < brain->route_count && brain->destination < bots_route.waypoint_count &&
+					cost[brain->destination] != REAL_MAX && !bots_route.waypoints[brain->destination].teleport_source &&
+					bots_weighted_distance(&brain->goal_point, &bots_route.waypoints[brain->destination].point) <
+						bots_weighted_distance(&brain->goal_point, &bots_route.waypoints[best].point) + 3.f)
+				{
+					best = brain->destination;
+				}
+#endif
 				brain->goal_waypoint = best;
 				/* (v1.229) no waypoint nearer the goal than the bot's own: no route there, so straight for it next time
 				(it stood still, a Ghost's seat 3 units off, until its try ran out) */
@@ -8530,6 +9552,9 @@ static boolean bots_goal_walk(
 			return FALSE;
 		}
 		toward = &brain->goal_point;
+#if defined(BOTS_LAB_DITHER)
+		brain->lab_mode = 2;
+#endif
 	}
 #if defined(OXBOX_BOT_TUNING)
 	/* (standing on a ball that isn't picked up on its own: the action button, after a third of a second. And
@@ -8924,6 +9949,30 @@ static real bots_ease_aim(real error, real most)
 
 /* whether a step in this direction would go over a drop with no floor within 3 units below (a death cliff, the
 edge of Boarding Action's ships): looked at 1 and 1.8 units ahead */
+/* (v1.325) the level in the way from a bot's knees to a point at the same height (a wall, a step up) */
+static boolean bots_level_blocked(
+	real_point3d const *position,
+	real_point3d const *point)
+{
+	struct collision_bsp *bsp = global_collision_bsp_get();
+	struct collision_bsp_test_vector_result result;
+	real_point3d origin = *position;
+	real_vector3d vector;
+	boolean blocked;
+
+	if (!bsp || global_current_collision_user_depth >= MAXIMUM_COLLISION_USER_STACK_DEPTH)
+		return FALSE;
+	origin.z += 0.3f;
+	vector.i = point->x - origin.x;
+	vector.j = point->y - origin.y;
+	vector.k = point->z - origin.z;
+	global_current_collision_users[global_current_collision_user_depth++] = _collision_user_bipeds;
+	blocked = collision_bsp_test_vector(FLAG(_collision_test_front_facing_surfaces_bit), bsp, 0, NULL, &origin, &vector,
+		REAL_MAX, &result);
+	--global_current_collision_user_depth;
+	return blocked;
+}
+
 static boolean bots_edge_ahead(
 	real_point3d const *position,
 	real direction_i,
@@ -8941,6 +9990,10 @@ static boolean bots_edge_ahead(
 		point.x = position->x + direction_i / length * ahead;
 		point.y = position->y + direction_j / length * ahead;
 		point.z = position->z + 0.3f;
+		/* ((v1.325) a wall or a step up in the way: no cliff there. The look down started inside it and found no floor:
+		bots by a base's ledge stepped left, right, left, a few ticks each) */
+		if (bots_level_blocked(position, &point))
+			return FALSE;
 		if (bots_ground(&point, &ground) == NONE)
 			return TRUE;
 	}
@@ -8981,7 +10034,7 @@ static void bots_act(
 
 	/* (on foot, fighting or holding a spot: never a step over a death cliff. The route's own hops know the floor;
 	a strafe, or closing on a target, went straight off Boarding Action's edges) */
-	if (!brain->driving && brain->seat_kind == _bots_seat_none && (brain->target_visible || brain->goal_kind == _bots_goal_hold) &&
+	if (!brain->driving && brain->seat_kind == _bots_seat_none && (brain->target_visible || brain->holding_here) &&
 		brain->unit_index != NONE && object_try_and_get(brain->unit_index))
 	{
 		real_point3d position;
@@ -9326,6 +10379,9 @@ boolean bots_player_action(
 				if (brain->seat_kind == _bots_seat_none)
 					bots_move_skills(brain, player->unit_index);
 				bots_act(brain, action);
+#if defined(BOTS_LAB_DITHER)
+				bots_lab_dither(brain, player->unit_index, now);
+#endif
 #if defined(OXBOX_BOT_MOVE_COUNT)
 				bots_move_count(brain, player->unit_index, now);
 #endif
