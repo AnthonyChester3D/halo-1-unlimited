@@ -2148,15 +2148,19 @@ void object_damage_update(
 			long player_index = player_index_from_unit_index(object_index);
 			real overcharge = object->object.shield_vitality - 1.f;
 
+			/* (port: a unit with no player, an AI's, or one Infection took from its player for a new round
+			(infection.c), is deleted later in the tick: no hud to tick) */
 			if (0.00074074074f > overcharge)
 			{
 				object->object.shield_vitality = 1.f;
-				hud_tick_shield(player_index, overcharge);
+				if (player_index != NONE)
+					hud_tick_shield(player_index, overcharge);
 			}
 			else
 			{
 				object->object.shield_vitality -= 0.00074074074f;
-				hud_tick_shield(player_index, 0.00074074074f);
+				if (player_index != NONE)
+					hud_tick_shield(player_index, 0.00074074074f);
 			}
 		}
 		else if (object->object.shield_vitality < 1.f)

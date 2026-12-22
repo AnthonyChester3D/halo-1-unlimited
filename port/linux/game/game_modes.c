@@ -164,6 +164,8 @@ void game_modes_gametype(
 		variant->universal_variant.vehicle_set = VEHICLE_SET_NONE;
 		variant->universal_variant.respawn_time = INFECTION_DEFAULT_RESPAWN_TIME * TICKS_PER_SECOND;
 		variant->universal_variant.suicide_penalty = 0;
+		/* ((v1.326) rounds of 5 minutes until a player's score reaches 25: infection.c) */
+		variant->universal_variant.score_to_win = 25;
 		options->time_limit = 5;
 		options->friendly_fire = _friendly_fire_off;
 		break;
