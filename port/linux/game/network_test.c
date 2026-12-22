@@ -64,6 +64,7 @@ boolean player_handle_powerup(long player_index, short powerup_type, short durat
 #include "devices/devices.h"
 #include "devices/device_machines.h"
 #include "devices/device_definitions.h"
+#include "game_modes.h"
 
 #include "../src/p2p.h" /* port: port/linux/src/p2p.c, p2p_lobby.c */
 
@@ -123,6 +124,10 @@ static struct
 	real door_time;
 	char pickup_weapon[64];
 	long score_to_win;
+#if !defined(HALO_XBOX_TARGET) || defined(OXBOX_COOP_TEST)
+	struct game_variant_options options;    /* (v1.326) an OpenCE gametype's */
+	boolean options_set;
+#endif
 	long logged_time;
 	boolean public_game;
 	boolean browsing;
@@ -1124,12 +1129,30 @@ void network_test_update(
 				{
 					network_game_server_change_map_name(global_network_game_server_get(), path);
 					/* the variant, as picking the game settings does */
+#if !defined(HALO_XBOX_TARGET) || defined(OXBOX_COOP_TEST)
+					/* ((v1.326) OpenCE's gametypes too: "infection", "swat", "gun_game"...: their options as well, set
+					after the variant (setting it puts its options back to the defaults);
+					debug.network_test_minutes: its time limit, an Infection round's) */
+					if (game_modes_gametype_by_name(variant_name, &variant, &network_test.options))
+					{
+						network_test.options_set = TRUE;
+						if (config_real("debug.network_test_minutes") > 0.f)
+							network_test.options.time_limit = (short)config_real("debug.network_test_minutes");
+					}
+					else
+						variant = *game_engine_get_variant_by_name(&variant, variant_name);
+#else
 					variant = *game_engine_get_variant_by_name(&variant, variant_name);
+#endif
 					platform_log("network test: game %d, %s", network_test.variant_index + 1, variant_name);
 					/* debug.network_test_score: a short game, to test the next */
 					if (network_test.score_to_win > 0)
 						variant.universal_variant.score_to_win = network_test.score_to_win;
 					player_ui_set_game_variant(&variant);
+#if !defined(HALO_XBOX_TARGET) || defined(OXBOX_COOP_TEST)
+					if (network_test.options_set)
+						player_ui_set_game_variant_options(&network_test.options);
+#endif
 					network_game_server_change_game_variant(global_network_game_server_get(), &variant);
 				}
 				network_test.map_set = TRUE;
