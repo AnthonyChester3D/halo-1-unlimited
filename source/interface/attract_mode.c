@@ -202,7 +202,7 @@ const char *attract_mode_get_localized_movie_path(
 
 		if (language==NUMBER_OF_SUPPORTED_LANGUAGES)
 		{
-			error(_error_silent, "unable to locate any movie for movie #%d (checked for all possible language variations)", movie);
+			error(_error_silent, "no movie #%d in any language", movie);
 			bss_00453ae8[0] = '\0';
 
 			break;

@@ -1027,7 +1027,7 @@ static struct stack_memory_pool_block *stack_memory_pool_allocate(
 				if (block_index == NONE)
 				{
 					display_assert(
-						"the memory pool has no more unsused master pointers; you need to use a bigger pool",
+						"memory pool: no master pointers left",
 						"c:\\halo\\SOURCE\\memory\\stack_memory_pool.c",
 						0x35F,
 						FALSE);

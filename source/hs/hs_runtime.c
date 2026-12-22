@@ -1453,7 +1453,7 @@ static void hs_stack_overflow(
 
 	if (!TEST_FLAG(thread->flags, _hs_thread_stack_overflow_bit))
 	{
-		error(_error_silent, "a problem occurred while executing the script %s: stack overflow. (it was stopped)",
+		error(_error_silent, "script %s stopped: stack overflow",
 			hs_thread_format(thread_index));
 		SET_FLAG(thread->flags, _hs_thread_stack_overflow_bit, TRUE);
 	}
@@ -1470,7 +1470,7 @@ static void hs_syntax_error(
 
 	if (!TEST_FLAG(thread->flags, _hs_thread_stack_overflow_bit))
 	{
-		error(_error_silent, "a problem occurred while executing the script %s: corrupt syntax tree. (it was stopped)",
+		error(_error_silent, "script %s stopped: corrupt syntax tree",
 			hs_thread_format(thread_index));
 		SET_FLAG(thread->flags, _hs_thread_stack_overflow_bit, TRUE);
 	}

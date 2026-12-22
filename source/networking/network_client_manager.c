@@ -1894,7 +1894,7 @@ boolean network_game_client_game_has_started(
 				}
 				else
 				{
-					network_event("network_game_client_write() failed while sending a message_client_loaded message");
+					network_event("client loaded message not sent");
 				}
 			}
 			else
@@ -2912,7 +2912,7 @@ static boolean add_advertised_game(
 	{
 		error(
 			_error_silent,
-			"not fatal, but we have to many active network games cannot add more to the list");
+			"too many network games to list more");
 	}
 
 	return success;
@@ -2975,7 +2975,7 @@ static boolean network_game_client_process_last_messages(
 	/* (all of them: the connection goes) */
 	if (!network_game_client_process_messages(client, FALSE))
 	{
-		network_event("network_game_client_process_incoming_messages() failed after the connection failed");
+		network_event("client messages failed after the connection did");
 	}
 
 	return client->state != state;
