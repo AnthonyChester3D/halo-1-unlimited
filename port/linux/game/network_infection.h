@@ -45,6 +45,11 @@ struct distributed_infection_state
 	struct distributed_infection_player players[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 };
 
+/* (v1.327: its layout, field for field, in network_distributed.c's crossplay_infection_state, which a PC layout's 128
+players are made this build's from) */
+typedef char verify_distributed_infection_layout[
+	sizeof(struct distributed_infection_player) == 12 &&
+	sizeof(struct distributed_infection_state) == 20 + 12 * HALO_PORT_MAXIMUM_NETWORK_PLAYERS ? 1 : -1];
 /* (sent in the game type's state: game_engine.h) */
 typedef char verify_distributed_infection_state_size[
 	sizeof(struct distributed_infection_state) <= GAME_ENGINE_MAXIMUM_NETWORK_STATE_SIZE ? 1 : -1];

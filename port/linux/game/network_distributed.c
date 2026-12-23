@@ -3712,13 +3712,23 @@ static struct crossplay_state_field const crossplay_race_state[] =
 	{ 2, CROSSPLAY_PER_PLAYER }, { 2, CROSSPLAY_PER_PLAYER }, { 2, CROSSPLAY_PER_PLAYER }, { 0, 0 }
 };
 
+/* (v1.327: network_infection.h's distributed_infection_state: the game number, revision, phase, its tick and the
+winner, then each player's identity, score, role and padding. Without it an H1U one server's Infection state never
+fitted and was refused: zombies' skulls never in hand here, no melee) */
+static struct crossplay_state_field const crossplay_infection_state[] =
+{
+	{ 4, 5 }, { 12, CROSSPLAY_PER_PLAYER }, { 0, 0 }
+};
+
 /* the current game type's fields, NULL for one whose state is the same on both */
 static struct crossplay_state_field const *crossplay_state_fields(
 	void)
 {
+	extern boolean infection_enabled(void);
+
 	switch (game_engine ? game_engine->type : NONE)
 	{
-	case game_engine_slayer: return crossplay_slayer_state;
+	case game_engine_slayer: return infection_enabled() ? crossplay_infection_state : crossplay_slayer_state;
 	case game_engine_oddball: return crossplay_oddball_state;
 	case game_engine_king: return crossplay_king_state;
 	case game_engine_race: return crossplay_race_state;

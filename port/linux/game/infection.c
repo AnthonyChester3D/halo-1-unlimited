@@ -733,6 +733,38 @@ static void infection_update(
 		infection.slayer.update();
 		game_engine_get_variant()->universal_variant.score_to_win = limit;
 	}
+#if defined(OXBOX_INFECTION_LAB)
+	/* (lab: each player's role and weapons every 3 s) */
+	if (now % (3 * TICKS_PER_SECOND) == 0)
+	{
+		struct data_iterator lab_iterator;
+		struct player_datum *lab_player;
+
+		platform_log("infection lab: %s phase %d revision %ld ball %08lx mode %d", network_game_distributed_client() ? "client" : "host",
+			infection.state.phase, (long)infection.state.revision, get_ball_definition_index(), game_modes_mode());
+		data_iterator_new(&lab_iterator, player_data);
+		while ((lab_player = (struct player_datum *)data_iterator_next(&lab_iterator)) != NULL)
+		{
+			long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(lab_iterator.datum_index);
+			struct unit_datum *lab_unit = lab_player->unit_index != NONE ? unit_try_and_get(lab_player->unit_index) : NULL;
+			long w[4] = { NONE, NONE, NONE, NONE }, d[4] = { NONE, NONE, NONE, NONE };
+			short k;
+
+			for (k = 0; lab_unit && k < 4; k++)
+			{
+				struct object_datum *o;
+
+				w[k] = lab_unit->unit.weapon_object_indices[k];
+				if (w[k] != NONE && (o = object_try_and_get(w[k])) != NULL)
+					d[k] = o->definition_index;
+			}
+			platform_log("infection lab:  %ld role %d team %d unit %08lx cur %d: %08lx(%08lx) %08lx(%08lx) %08lx(%08lx)",
+				slot, VALID_INDEX(slot, HALO_PORT_MAXIMUM_NETWORK_PLAYERS) ? infection.state.players[slot].role : -1,
+				(int)lab_player->team_index, lab_player->unit_index, lab_unit ? lab_unit->unit.current_weapon_index : -9,
+				w[0], d[0], w[1], d[1], w[2], d[2]);
+		}
+	}
+#endif
 	if (network_game_distributed_client())
 		return;
 	if (infection.state.phase == _distributed_infection_finished)
@@ -1070,7 +1102,12 @@ boolean infection_read_network_state(
 		return FALSE;
 	csmemcpy(&state, buffer, sizeof(state));
 	if (!infection_state_valid(&state, network_game_get_number_of_games_played(), first ? 0 : infection.state.revision))
+	{
+#if defined(OXBOX_INFECTION_LAB)
+		platform_log("infection lab: state refused (first %d)", first);
+#endif
 		return FALSE;
+	}
 	infection.state = state;
 	data_iterator_new(&iterator, player_data);
 	while (data_iterator_next(&iterator))
