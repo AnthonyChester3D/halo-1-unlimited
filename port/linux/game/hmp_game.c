@@ -815,6 +815,7 @@ void hmp_game_coop_pause_menu_opened(struct widget_instance *root, short local)
 /* (v1.328) a split screen window narrower than the 640 Bungie's menus were made for (3 or 4 players: a quarter of the
 screen); menus draw at their own size from the window's corner, cut off at its edge */
 short local_player_get_next(short local_player_index);
+char *tag_get_name(long tag_index);
 void compute_window_bounds(long player_index, long num_players, rectangle2d *pixel_bounds, rectangle2d *safe_frame_bounds);
 static short window_width(short local)
 {
@@ -832,23 +833,29 @@ the menu keeps its left box (its rows and button line, 218 wide), the right one 
 is centred; a box's dialog is centred (ui_widget.c's ui_widget_load_by_name_or_tag, for every top widget) */
 void hmp_game_widget_opened(struct widget_instance *root)
 {
-	struct widget_instance *c, *p;
+	struct widget_instance *c, *p, *next;
 	short width, shift;
 	size_t n;
-	if (!root || !root->name || (width = window_width(root->local_player_index)) >= 600) return;
-	n = strlen(root->name);
-	if (name_is(root, "pause_game_split_screen"))
+	char const *tag;
+	if (!root || (width = window_width(root->local_player_index)) >= 600) return;
+	/* (by tag name: a widget's own name differs between maps, in case at least) */
+	if (!(tag = tag_get_name(root->definition_tag_index))) return;
+	n = strlen(tag);
+	if (n >= 23 && !strcmp(tag + n - 23, "pause_game_split_screen"))
 	{
 		shift = (short)((width - 218) / 2 - 64);
-		for (c = root->child; c; c = c->next)
+		for (c = root->child; c; c = next)
 		{
-			if (name_starts(c, "mission_objective")) c->visible = FALSE;
-			if (name_is(c, "pause_dialog_bkd"))
-				for (p = c->child; p; p = p->next) if (p->horizontal_offset >= 218) p->visible = FALSE;
+			next = c->next;
+			/* (the mission objectives, right of the left box: a text box draws hidden too, past the window's edge,
+			so they're taken out) */
+			if (c->horizontal_offset >= 64 + 218) { ui_widget_delete(c); continue; }
+			/* (the frame's right box: pause_dialog_bkd's pieces from 218 across; nothing else has children there) */
+			for (p = c->child; p; p = p->next) if (p->horizontal_offset >= 218) p->visible = FALSE;
 			c->horizontal_offset = (short)(c->horizontal_offset + shift);
 		}
 	}
-	else if (n > 11 && !strcmp(root->name + n - 11, "_halfscreen"))
+	else if (n > 11 && !strcmp(tag + n - 11, "_halfscreen"))
 		for (c = root->child; c; c = c->next) c->horizontal_offset = (short)(c->horizontal_offset + (width - 640) / 2);
 }
 

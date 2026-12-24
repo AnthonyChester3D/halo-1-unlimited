@@ -8650,7 +8650,10 @@ static boolean ui_check_for_pause_game(
 	if (!pause_pressed && game_in_progress())
 	{
 		extern short network_test_pause_controller(void);
+		extern void network_test_pause_presses(void);
 		short lab = network_test_pause_controller();
+
+		network_test_pause_presses();
 
 		if (lab != NONE && local_player_exists(lab))
 		{
