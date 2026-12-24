@@ -801,13 +801,55 @@ void hmp_game_coop_pause_menu_opened(struct widget_instance *root, short local)
 	{
 		next = c->next;
 		c->vertical_offset = (short)(c->vertical_offset - step);   /* (the rows after one taken out, up a row) */
-		if (name_is(c, "restart_level_button")) c->text_box.string_list_index = _string_respawn_item;
-		else if (client && name_is(c, "restart_at_save_point_button"))
+		/* (the half-screen menu's rows are coop_...: v1.328) */
+		if (name_is(c, "restart_level_button") || name_is(c, "coop_restart_level_button"))
+			c->text_box.string_list_index = _string_respawn_item;
+		else if (client && (name_is(c, "restart_at_save_point_button") || name_is(c, "coop_restart_at_save_point_button")))
 		{
 			step = next ? (short)(next->vertical_offset - c->vertical_offset) : 0;
 			ui_widget_delete(c);
 		}
 	}
+}
+
+/* (v1.328) a split screen window narrower than the 640 Bungie's menus were made for (3 or 4 players: a quarter of the
+screen); menus draw at their own size from the window's corner, cut off at its edge */
+short local_player_get_next(short local_player_index);
+void compute_window_bounds(long player_index, long num_players, rectangle2d *pixel_bounds, rectangle2d *safe_frame_bounds);
+static short window_width(short local)
+{
+	rectangle2d pixels, safe;
+	short k, rank = 0, count = 0;
+	if (local < 0) return 640;
+	for (k = local_player_get_next(NONE); k != NONE; k = local_player_get_next(k)) { if (k == local) rank = count; count++; }
+	if (count <= 1) return 640;
+	compute_window_bounds(rank, count, &pixels, &safe);
+	return (short)(pixels.x1 - pixels.x0);
+}
+
+/* (v1.328) the campaign's half-screen pause menu and its half-screen "Are you sure?" boxes, opened in a narrow window:
+the menu keeps its left box (its rows and button line, 218 wide), the right one (the mission objectives) hidden, and
+is centred; a box's dialog is centred (ui_widget.c's ui_widget_load_by_name_or_tag, for every top widget) */
+void hmp_game_widget_opened(struct widget_instance *root)
+{
+	struct widget_instance *c, *p;
+	short width, shift;
+	size_t n;
+	if (!root || !root->name || (width = window_width(root->local_player_index)) >= 600) return;
+	n = strlen(root->name);
+	if (name_is(root, "pause_game_split_screen"))
+	{
+		shift = (short)((width - 218) / 2 - 64);
+		for (c = root->child; c; c = c->next)
+		{
+			if (name_starts(c, "mission_objective")) c->visible = FALSE;
+			if (name_is(c, "pause_dialog_bkd"))
+				for (p = c->child; p; p = p->next) if (p->horizontal_offset >= 218) p->visible = FALSE;
+			c->horizontal_offset = (short)(c->horizontal_offset + shift);
+		}
+	}
+	else if (n > 11 && !strcmp(root->name + n - 11, "_halfscreen"))
+		for (c = root->child; c; c = c->next) c->horizontal_offset = (short)(c->horizontal_offset + (width - 640) / 2);
 }
 
 /* (v1.250) A on network co-op's RESPAWN (its row opened RESTART LEVEL's confirmation): TRUE when it was, and the pause
@@ -816,7 +858,7 @@ boolean hmp_game_coop_pause_pressed(struct widget_instance *w)
 {
 	struct widget_instance *root;
 	short controller;
-	if (!network_coop_active() || !w || !name_is(w, "restart_level_button")) return FALSE;
+	if (!network_coop_active() || !w || !(name_is(w, "restart_level_button") || name_is(w, "coop_restart_level_button"))) return FALSE;
 	controller = w->local_player_index;
 	if (game_connection() == _game_connection_network_server)
 	{

@@ -4170,6 +4170,15 @@ struct widget_instance *ui_widget_load_by_name_or_tag(
 				tag_index,
 				local_player_index,
 				widget_stack);
+#if defined(HALO_XBOX_TARGET)
+			/* oxbox (v1.328): fitted to a narrow split screen window (port/linux/game/hmp_game.c) */
+			if (!parent)
+			{
+				extern void hmp_game_widget_opened(struct widget_instance *root);
+
+				hmp_game_widget_opened(widget);
+			}
+#endif
 		}
 		else
 		{
@@ -8766,6 +8775,19 @@ static boolean ui_check_for_pause_game(
 			}
 		}
 	}
+#if defined(OXBOX_COOP_TEST)
+	if (!pause_pressed && game_in_progress())
+	{
+		extern short network_test_pause_controller(void);
+		short lab = network_test_pause_controller();
+
+		if (lab != NONE && local_player_exists(lab))
+		{
+			pause_pressed = TRUE;
+			controller_index = lab;
+		}
+	}
+#endif
 	if (pause_pressed)
 	{
 		boolean pressed_by_first_local_player = TRUE;
@@ -8799,9 +8821,12 @@ static boolean ui_check_for_pause_game(
 						network_game_client_get_machine_index(client);
 					char const *widget_name;
 
-					/* port: a campaign map has only the campaign's pause screen */
+					/* port: a campaign map has only the campaign's pause screens (v1.328: the half-screen one for
+					a split screen, as local co-op's) */
 					if (network_coop_active())
-						widget_name = "ui\\shell\\solo_game\\pause_game\\pause_game";
+						widget_name = local_player_count > 1
+							? "ui\\shell\\solo_game\\pause_game\\pause_game_split_screen"
+							: "ui\\shell\\solo_game\\pause_game\\pause_game";
 					else switch (local_player_count)
 					{
 					case 1:
@@ -8921,6 +8946,10 @@ static boolean ui_check_for_pause_game(
 				}
 				break;
 			case 2:
+			/* port: three and four players (the port's split screen co-op) get the half-screen one too, fitted to a
+			quarter window on Xbox (hmp_game.c's hmp_game_widget_opened) */
+			case 3:
+			case 4:
 				if (widget_globals.active_widgets[controller_index])
 				{
 					if (game_time_get_paused() == TRUE)

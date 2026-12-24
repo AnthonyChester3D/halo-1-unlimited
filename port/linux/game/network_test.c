@@ -1230,6 +1230,23 @@ static void network_test_door(
 	}
 }
 
+#if defined(OXBOX_COOP_TEST)
+/* (lab, v1.328) debug.network_test_pause "C S": local player C presses pause S seconds into the game, once a boot */
+short network_test_pause_controller(void)
+{
+	static boolean done;
+	long c = 0, at = 0;
+	char const *setting;
+
+	if (done || !game_in_progress() || !(setting = config_string("debug.network_test_pause")) || !*setting ||
+		sscanf(setting, "%ld %ld", &c, &at) != 2 || game_time_get() < at * TICKS_PER_SECOND)
+		return NONE;
+	done = TRUE;
+	platform_log("network test: pause for local player %ld", c);
+	return (short)c;
+}
+#endif
+
 void network_test_update(
 	boolean main_menu_loaded,
 	real seconds)
@@ -1757,6 +1774,15 @@ void network_test_update(
 			{
 				network_test_set_name();
 				network_test.player_added = network_game_client_add_player(global_network_game_client_get(), 0);
+#if defined(OXBOX_COOP_TEST)
+				/* (lab, v1.328: debug.network_test_locals N = split screen players on the host) */
+				{
+					short k;
+
+					for (k = 1; k < (short)PIN(config_integer("debug.network_test_locals"), 1, 4); k++)
+						network_game_client_add_player(global_network_game_client_get(), k);
+				}
+#endif
 			}
 			if (network_test.setup_seconds >= network_test.start_delay)
 			{
