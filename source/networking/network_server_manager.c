@@ -4989,8 +4989,9 @@ void network_game_server_port_set_cooperative(
 		return;
 	server->game.difficulty = difficulty;
 #if defined(HALO_XBOX_TARGET)
-	/* oxbox: four (a campaign level's AI and the host's syncing of it leave no room for more on a console); open */
-	server->game.maximum_players = MIN(4, MAXIMUM_NETWORK_PLAYER_COUNT);
+	/* oxbox: eight (v1.328; four before: a campaign level's AI and the host's syncing of it are the console's cost,
+	about 50 KB/s of upload a client); open */
+	server->game.maximum_players = MIN(8, MAXIMUM_NETWORK_PLAYER_COUNT);
 	SET_FLAG(server->game.cooperative_flags, _network_game_locked_bit, FALSE);
 #else
 	/* (Server Setup's default for co-op, menu_functions.c's
