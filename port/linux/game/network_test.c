@@ -1245,6 +1245,24 @@ short network_test_pause_controller(void)
 	platform_log("network test: pause for local player %ld", c);
 	return (short)c;
 }
+
+/* (lab, v1.328) after that pause, its player presses Down three times (to QUIT) and A: its "Are you sure?" box */
+void network_test_pause_presses(void)
+{
+	static long step, last;
+	void ui_widget_port_post_button(short controller_index, short button_index);
+	long c = 0, at = 0;
+	char const *setting = config_string("debug.network_test_pause");
+
+	if (step >= 4 || !game_in_progress() || !setting || sscanf(setting, "%ld %ld", &c, &at) != 2 ||
+		game_time_get() < (at + 3 + 12 * (config_integer("debug.network_test_pause_presses_late") != 0)) * TICKS_PER_SECOND ||
+		game_time_get() - last < TICKS_PER_SECOND)
+		return;
+	last = game_time_get();
+	ui_widget_port_post_button((short)c, step < 3 ? 9 /* dpad down */ : 0 /* A */);
+	platform_log("network test: pause press %ld", step);
+	step++;
+}
 #endif
 
 void network_test_update(
