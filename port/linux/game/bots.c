@@ -8944,6 +8944,10 @@ static void bots_vehicle_update(
 
 		if (!target || !TEST_FLAG(_object_mask_vehicle, target->object.type) || now > brain->vehicle_until ||
 			(target->object.up.k < 0.6f && brain->vehicle_seat != _bots_seat_driver) ||
+#if !defined(BOTS_LAB_OLD_TURRET)
+			/* ((v1.329) a turret it was going for, and the flag or the ball picked up on the way) */
+			(vehicle_bot_type(brain->vehicle_object) == BOTS_VEHICLE_TYPE_TURRET && bots_carries_objective(unit)) ||
+#endif
 			bots_distance2d(&position, &target->object.position) > range)
 		{
 			if (now > brain->vehicle_until)
