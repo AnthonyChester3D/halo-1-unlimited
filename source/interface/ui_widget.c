@@ -1991,6 +1991,21 @@ boolean filesystem_check_thread_is_active(
 void display_error_when_main_menu_loaded(
 	short error_code)
 {
+#if defined(HALO_XBOX_TARGET) && defined(OXBOX_NET_P2P)
+	/* oxbox (v1.329): a game the host ended a minute after warning this machine it would be kicked for being away
+	says so, not that the game closed down (network_distributed.c) */
+	{
+		extern boolean network_distributed_kicked_for_being_away(void);
+
+		if (widget_globals.main_menu_deferred_error_code == NONE && network_distributed_kicked_for_being_away())
+		{
+			error(_error_silent, "the host kicked this machine for being away");
+			display_error_text_when_main_menu_loaded(
+				L"You were kicked for\r\nbeing away from the\r\ncontrols. You can\r\njoin again any time.");
+			return;
+		}
+	}
+#endif
 	if (widget_globals.main_menu_deferred_error_code == NONE)
 	{
 		widget_globals.main_menu_deferred_error_code = error_code;

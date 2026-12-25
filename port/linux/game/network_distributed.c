@@ -132,6 +132,26 @@ host's copies go as its own ticks have them) ... */
 #define CLIENT_CLOCK_FAST_WINDOWS 5
 /* the longest notice's text (_distributed_message_notice) */
 #define MAXIMUM_NOTICE_LENGTH 160
+
+#if defined(HALO_XBOX_TARGET)
+/* oxbox: when the host last warned this machine it would be kicked for being away (0: not since it was asked) */
+static unsigned long distributed_away_warned = 0;
+/* the seconds it said were left */
+static long distributed_away_seconds = 0;
+
+/* whether the game this machine just lost was ended by the host for being away: the server says how many seconds
+are left (60 with its usual minutes) and nothing when the player moves, so only a game lost within 10 s before to
+15 s after that moment counts (a drop at any other time says what it always did) */
+boolean network_distributed_kicked_for_being_away(
+	void)
+{
+	unsigned long warned = distributed_away_warned;
+	long since = (long)(system_milliseconds() - warned) / 1000;
+
+	distributed_away_warned = 0;
+	return warned && since >= distributed_away_seconds - 10 && since < distributed_away_seconds + 15;
+}
+#endif
 /* a Discord user's id and name as kept, with their ends (p2p.h's
 P2P_DISCORD_ID_SIZE and P2P_DISCORD_NAME_SIZE) */
 #define DISCORD_ID_SIZE 24
@@ -5043,6 +5063,27 @@ void network_distributed_handle_message(
 		}
 		console_warning("%s", text);
 		error(_error_log, "the host: %s", text);
+#if defined(HALO_XBOX_TARGET)
+		/* oxbox (v1.329): on every local player's screen too, with the HUD's own messages (the console line is
+		small and gone in seconds); a warning that the host will kick this machine for being away is remembered, so
+		the box when the game then ends says why (network_distributed_kicked_for_being_away) */
+		{
+			extern void hud_print_message(short local_player_index, wchar_t const *message_text);
+			wchar_t wide[63];
+			short local;
+
+			for (index = 0; index < NUMBEROF(wide) - 1 && text[index]; index++)
+				wide[index] = (wchar_t)(unsigned char)text[index];
+			wide[index] = 0;
+			for (local = 0; local < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; local++)
+			{
+				if (local_player_exists(local))
+					hud_print_message(local, wide);
+			}
+			if (sscanf(text, "You will be kicked for being away in %ld", &distributed_away_seconds) == 1)
+				distributed_away_warned = system_milliseconds() | 1;
+		}
+#endif
 		break;
 	}
 	case _distributed_message_client_ready:
