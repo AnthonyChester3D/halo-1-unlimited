@@ -437,6 +437,36 @@ void hmp_links_scan_map(long map_index, long map_key)
 			links.scanned[k].entry.map_index = (short)map_index;
 }
 
+/* (v1.329) folder map map_index deleted and taken out of hmp_maps.c's list without a scan: its links gone, the later
+maps' a place lower, in a new table put in place as a scan's is */
+void hmp_links_map_removed(long map_index)
+{
+	struct link_table *table, *old = links.table;
+	long k;
+
+	if (!old || links.scanning)
+		return;
+	table = (struct link_table *)oxbox_pages_take(sizeof(*table) + (unsigned long)old->count * sizeof(table->entry[0]));
+	if (!table)
+		return;
+	table->count = 0;
+	for (k = 0; k < old->count; k++)
+	{
+		struct link_entry entry = old->entry[k];
+
+		if (entry.map_index == map_index)
+			continue;
+		if (entry.map_index > map_index)
+			entry.map_index--;
+		table->entry[table->count++] = entry;
+	}
+	links.table = table;
+	__sync_synchronize();
+	while (links.readers)
+		Sleep(0);
+	oxbox_pages_free(old);
+}
+
 /* the scan done: the index built and put in place, links_scan.bin written again when it learned something */
 void hmp_links_scan_end(long map_count)
 {

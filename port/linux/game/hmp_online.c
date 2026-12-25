@@ -560,7 +560,9 @@ long hmp_online_dispatch(struct widget_instance *root, struct event_record *even
 		opens the co-op lobby in place of starting the level: ui_widget_event_handler_functions.c) */
 		long profiles = tag_loaded('DeLa', COOP_PROFILES_SCREEN);
 
-		set_mode(FALSE);
+		/* (v1.329: online whenever internet play is on, which takes LAN players as well (online play only adds the
+		internet's): testers never found Black's "Go Online") */
+		set_mode(oxbox_online != 0);
 		online.coop_hosting = TRUE;
 		online.focus[local] = 2;
 		platform_log("co-op: HOST CO-OP GAME");
@@ -590,14 +592,11 @@ boolean hmp_coop_hosting(void)
 	return online.coop_hosting;
 }
 
-/* the co-op lobby (bots.c): whether its game is online (how 0); how 1 swaps system link (as it starts) and online
-(Black: the game then listed and joined as ONLINE PLAY's; not while online play is off), and 1 or 2 (the lock
-changed) set the listing to follow the lock: a locked game isn't listed online, and the invite made when it unlocks
-is a new one */
+/* the co-op lobby (bots.c): whether its game is online (how 0; online from the start when internet play is on, v1.329);
+how 2 (the lock changed) sets the listing to follow the lock: a locked game isn't listed online, and the invite made
+when it unlocks is a new one */
 boolean hmp_coop_online(short how, boolean locked)
 {
-	if (how == 1 && (online.mode || oxbox_online))
-		set_mode(!online.mode);
 	if (how)
 		p2p_set_hosting_public(online.mode && !locked);
 	return online.mode;

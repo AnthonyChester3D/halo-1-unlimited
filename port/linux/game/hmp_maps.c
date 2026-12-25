@@ -1804,13 +1804,16 @@ void hmp_maps_shared_release(char const *name, char const *key)
 	long i;
 	short root;
 	if (!name || !name[0] || !ieq(name, "stock") || !key || key[0] != '+' || strchr(name, '\\') || strchr(name, '/') || strstr(name, "..")) return;
+	k = strchr(key, '/');
 	for (i = 0; i < hmp_maps_globals.map_count; i++)
 	{
+		/* (v1.329: only maps beside it can draw on it, a pack's or the loose ones: opening every map's header took
+		seconds with ~800 maps) */
+		if (k ? !in_pack(i) || top_compare(MAP_KEY(i) + 1, key + 1) : in_pack(i)) continue;
 		map_path(path, &hmp_maps_globals.maps[i]);
 		map_pack_shared(path, other);
 		if (!ieq(other, name)) return;
 	}
-	k = strchr(key, '/');
 	for (root = 0; root < roots_used(); root++)
 	{
 		char *q = scpy(path, root_path(root));
@@ -1826,9 +1829,35 @@ void hmp_maps_shared_release(char const *name, char const *key)
 	}
 }
 
+/* (v1.329) folder map i, deleted from every maps folder, out of the list as a scan would leave it, without the scan
+(listing ~800 folders took 7 s, twice a delete): its entry gone, the link index's entries for it gone, the menus'
+list built again */
+static void forget_deleted(long i)
+{
+	if (i < 0 || i >= hmp_maps_globals.map_count)
+		return;
+	previews_forget(NONE);
+	info_forget(NONE);
+	memmove(&hmp_maps_globals.maps[i], &hmp_maps_globals.maps[i + 1],
+		(size_t)(hmp_maps_globals.map_count - i - 1) * sizeof(struct hmp_map));
+	hmp_maps_globals.map_count--;
+#if defined(OXBOX_CROSSPLAY)
+	{
+		void hmp_links_map_removed(long map_index);
+
+		hmp_links_map_removed(i);
+	}
+#endif
+	if (hmp_menus_running())
+	{
+		hmp_browse_scan(hmp_maps_globals.map_count);
+		build_list();
+	}
+}
+
 /* oxbox: the map browser's Delete (hmp_browse.c): folder map key ("+folder", "+pack/folder") gone from both maps
 folders, with its .hmp_prev copy (map sharing's), out of Halo's map cache; a pack with no map left goes too.
-hmp_maps_scan after. TRUE when no copy is left */
+The list after it is as a scan would make it (v1.329: without one when every copy went). TRUE when no copy is left */
 boolean hmp_maps_delete(char const *key)
 {
 	extern boolean cache_files_forget_cached_map(char const *map_name);
@@ -1877,9 +1906,12 @@ boolean hmp_maps_delete(char const *key)
 		}
 	}
 	cache_files_forget_cached_map(key);
+	if (gone)
+		forget_deleted(hmp_maps_find(key));
+	else
+		hmp_maps_scan();
 	if (shared_names[0][0] || shared_names[1][0] || shared_names[2][0])
 	{
-		hmp_maps_scan();
 		for (root = 0; root < MAPS_ROOTS; root++)
 			hmp_maps_shared_release(shared_names[root], key);
 	}
@@ -2066,13 +2098,19 @@ unsigned long hmp_maps_version(long i)
 
 /* the game left: no copy stays chosen by map sharing (the next hmp_maps_scan picks the newer again). each(key) for each
    that was; how many */
+/* (v1.329) how many maps hmp_maps_unpin_all last let go of had a copy in another maps folder too: only those need a
+scan to give way to the newer copy again */
+long hmp_maps_unpinned_both;
+
 long hmp_maps_unpin_all(void (*each)(char const *key))
 {
 	long i, n = 0;
+	hmp_maps_unpinned_both = 0;
 	for (i = 0; i < hmp_maps_globals.map_count; i++)
 	{
 		if (!hmp_maps_globals.maps[i].pinned) continue;
 		hmp_maps_globals.maps[i].pinned = 0;
+		if (hmp_maps_globals.maps[i].both) hmp_maps_unpinned_both++;
 		if (each) each(MAP_KEY(i));
 		n++;
 	}
