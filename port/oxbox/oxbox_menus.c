@@ -1577,7 +1577,6 @@ int oxbox_menus_room_button(int a, int b, int pressed)
 					hmp_log("downloads: deleted %s (%d MB) to make room", room.keys[k], (int)room.mb[k]);
 				hmp_stats_downloaded(room.keys[k], 0);
 			}
-			hmp_maps_scan();
 		}
 		else
 			hmp_log("downloads: kept the older downloads%s", room.short_of_room ? " (no room for this map without them)" :

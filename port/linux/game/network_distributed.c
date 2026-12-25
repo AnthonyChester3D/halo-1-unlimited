@@ -5072,16 +5072,25 @@ void network_distributed_handle_message(
 			wchar_t wide[63];
 			short local;
 
-			for (index = 0; index < NUMBEROF(wide) - 1 && text[index]; index++)
-				wide[index] = (wchar_t)(unsigned char)text[index];
+			char const *shown = text;
+			char away[48];
+
+			/* (the server's away warning is too long for the HUD's line: said shorter) */
+			if (sscanf(text, "You will be kicked for being away in %ld", &distributed_away_seconds) == 1)
+			{
+				distributed_away_warned = system_milliseconds() | 1;
+				halo_linux_snprintf(away, sizeof(away), "Kicked for AFK in %ld seconds: move to stay",
+					distributed_away_seconds);
+				shown = away;
+			}
+			for (index = 0; index < NUMBEROF(wide) - 1 && shown[index]; index++)
+				wide[index] = (wchar_t)(unsigned char)shown[index];
 			wide[index] = 0;
 			for (local = 0; local < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; local++)
 			{
 				if (local_player_exists(local))
 					hud_print_message(local, wide);
 			}
-			if (sscanf(text, "You will be kicked for being away in %ld", &distributed_away_seconds) == 1)
-				distributed_away_warned = system_milliseconds() | 1;
 		}
 #endif
 		break;

@@ -1277,7 +1277,6 @@ static void prompt_act(void)
 	}
 	hmp_stats_set(g.prompt_key, 0, 0);
 	hmp_stats_set(g.prompt_key, 2, 0);
-	hmp_maps_scan();
 	prompt_relist();
 	prompt_close(_gamepad_analog_button_a);
 	ui_play_audio_feedback_sound(2);

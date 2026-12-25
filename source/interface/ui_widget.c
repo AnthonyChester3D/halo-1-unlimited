@@ -2001,7 +2001,7 @@ void display_error_when_main_menu_loaded(
 		{
 			error(_error_silent, "the host kicked this machine for being away");
 			display_error_text_when_main_menu_loaded(
-				L"You were kicked for\r\nbeing away from the\r\ncontrols. You can\r\njoin again any time.");
+				L"You were kicked for\r\nbeing AFK.");
 			return;
 		}
 	}

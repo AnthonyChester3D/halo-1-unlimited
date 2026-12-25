@@ -2773,10 +2773,15 @@ static void session_tick(int on) {
     if (on) { g_in_session = 1; return; }
     if (!g_in_session) return;
     g_in_session = 0;
-    if ((n = hmp_maps_unpin_all(unpinned)) != 0 | hmp_share_visits_clear()) {
-        hmp_maps_scan();
-        lg("game left: %d map%s back to this console's own copy", (int)n, n == 1 ? "" : "s");
-    }
+    extern long hmp_maps_unpinned_both;
+    int visits;
+    n = hmp_maps_unpin_all(unpinned);
+    visits = hmp_share_visits_clear();
+    /* (v1.329: a scan, 7 s with ~800 maps, only when the list changes: visiting copies gone, or a map with a copy in
+       each maps folder going back to the newer one; a lone copy map sharing chose stays the one there is) */
+    if (visits || hmp_maps_unpinned_both) hmp_maps_scan();
+    if (n) lg("game left: %d map%s back to this console's own copy%s", (int)n, n == 1 ? "" : "s",
+        visits || hmp_maps_unpinned_both ? "" : " (no scan needed)");
 }
 
 /* every frame, menus and matches (main.c) */
