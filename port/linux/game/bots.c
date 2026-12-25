@@ -8314,6 +8314,9 @@ static long bots_find_vehicle(
 	boolean explored = FALSE;
 	real best_score = 0.f;
 	long best = NONE;
+	/* ((v1.329) the flag or the ball carried: never a turret, which goes nowhere) */
+	boolean carrier = brain->unit_index != NONE && object_try_and_get(brain->unit_index) &&
+		bots_carries_objective((struct unit_datum *)object_get(brain->unit_index));
 
 	if (fresh)
 		long_trip = TRUE;
@@ -8393,6 +8396,10 @@ static long bots_find_vehicle(
 		enemy_aboard = teams &&
 			((seats.gunner_unit != NONE && bots_unit_team(seats.gunner_unit) != player->team_index) ||
 				(seats.passenger_unit != NONE && bots_unit_team(seats.passenger_unit) != player->team_index));
+#if !defined(BOTS_LAB_OLD_TURRET)
+		if (turret && carrier)
+			continue;
+#endif
 		if (turret)
 		{
 			/* (a turret: manned when there's been a fight; its seat, the driver's or the gunner's) */
@@ -8568,8 +8575,22 @@ static void bots_vehicle_update(
 
 			if (turret)
 			{
-				/* (a turret's seat: gunning) */
+				/* (a turret's seat: gunning. (v1.329) Never with the flag or the ball: a turret goes nowhere, and a carrier
+				that got on one on tls_devils_drop sat there for good) */
 				brain->seat_kind = _bots_seat_gunner;
+#if defined(BOTS_LAB_CARRIER_TURRET)
+				if (bots_carries_objective(unit))
+					bots_log("bots lab: a carrier on a turret");
+#endif
+#if !defined(BOTS_LAB_OLD_TURRET)
+				if (bots_carries_objective(unit))
+#else
+				if (0)
+#endif
+				{
+					brain->press_action = TRUE;
+					break;
+				}
 				bots_route.gunning_ticks++;
 				brain->arrival_time = now;
 				if (brain->target_visible)
@@ -8732,6 +8753,12 @@ static void bots_vehicle_update(
 
 			bots_route.gunning_ticks++;
 			brain->arrival_time = now;
+			/* ((v1.329) a turret's gun with the flag or the ball: off it; it goes nowhere) */
+			if (vehicle_bot_type(vehicle_index) == BOTS_VEHICLE_TYPE_TURRET && bots_carries_objective(unit))
+			{
+				brain->press_action = TRUE;
+				break;
+			}
 			for (seat = 0; seat < definition->unit.seats.count; seat++)
 			{
 				if (unit_seat_is_driver(vehicle_index, seat) && unit_seat_filled(vehicle_index, seat))
