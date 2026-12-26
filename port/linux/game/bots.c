@@ -540,6 +540,7 @@ static struct
 	long vehicle_firing_ticks, crew_waits, scouts, evades, weapon_switches, weapon_switches_done, reloads;
 	long crew_gave_up, seat_misses, went_around, slow_exits;
 	long objective_dismounts, turn_reverses;    /* (v1.230) out of a vehicle for an objective; reversed round onto a point */
+	long stuck_reroutes;                    /* (v1.332) a driver stuck: a new route round it */
 	long fight_drives;                          /* (v1.230) drives toward the nearest enemy */
 	struct { long vehicle, until; } crewless[8];  /* vehicles whose driver waited for a gunner in vain */
 	long items_taken, retreats, regroups;
@@ -776,6 +777,12 @@ struct bots_brain
 	boolean exiting;                        /* getting out (counted once) */
 	boolean drive_hold;                     /* this tick: the driver waits for its crew */
 	long crew_wait_since;                   /* the driver's been waiting for its crew since (0: not) */
+	boolean crew_alone;                     /* (v1.332) no gunner came in time: drives without one (till out) */
+#if defined(BOTS_LAB_DRIVE)
+	boolean lab_had_gunner, lab_wait_lost;
+	short lab_prev_why, lab_slow_before;
+	long lab_slow_since;
+#endif
 	long crew_unit;                         /* a Warthog driver's crew (its gunner, else a passenger) last tick, and */
 	long crew_left_unit;                    /* the one who got out last (to go for the flag), and when: the driver */
 	long crew_left_time;                    /* stays with them (bots_goal_driver) */
@@ -949,6 +956,24 @@ void platform_log(char const *format, ...);
 #define bots_log platform_log
 #else
 #define bots_log(...) error(_error_silent, __VA_ARGS__)
+
+#if defined(BOTS_LAB_DRIVE)
+/* lab: what drivers do with the throttle, a driver-tick at a time, by vehicle kind (0 Warthog, 1 Scorpion, 2 Ghost,
+3 other) */
+enum { _drive_lab_free, _drive_lab_turn, _drive_lab_none, _drive_lab_turn_back, _drive_lab_back_start, _drive_lab_park,
+	_drive_lab_hold, _drive_lab_stuck, _drive_lab_aims, _drive_lab_reasons };
+static struct
+{
+	long ticks[4], slow[4], fast[4];
+	double speed[4], top[4], turn[4], walk[4];
+	long reasons[4][_drive_lab_reasons];
+	double reason_speed[4][_drive_lab_reasons];
+	long hold_gunner[4], waits[4], wait_ticks[4];
+	long kind_waits[2], kind_ticks[2], kind_gave_up[2], kind_open[2];
+	long slow_eps[2][_drive_lab_reasons + 1], slow_ticks[2][_drive_lab_reasons + 1];
+} bots_drive_lab;
+static boolean bots_drive_lab_gunner;
+#endif
 #endif
 
 static boolean bots_log_enabled(
@@ -1630,7 +1655,7 @@ static void bots_route_find_ladders(
 			bots_route_add(&foot);
 			bots_route_add(&top);
 			if (bots_log_enabled())
-				bots_log("bots: ladder (%.2f %.2f) %.2f-%.2f facing (%.2f %.2f)", centre.x, centre.y,
+				bots_log("bots: ladder %.2f %.2f %.2f-%.2f to %.2f %.2f", centre.x, centre.y,
 					foot.z, top.z, -i, -j);
 			break;
 		}
@@ -1815,7 +1840,7 @@ static void bots_route_release(
 	bots_route.waypoint_count = 0;
 	bots_route.map[0] = 0;
 	bots_route_search_room();                   /* (none: frees them) */
-	bots_log("bots: the waypoints' memory freed (no longer hosting)");
+	bots_log("bots: memory freed");
 }
 
 static void bots_route_build(
@@ -2472,7 +2497,7 @@ static void bots_learned_load(
 	bots_route.learned_dirty = FALSE;
 	bots_route.trained_saved = bots_route.trained_ticks;
 	if ((baked || learned) && bots_log_enabled())
-		bots_log("bots: %s: %ld links from bots.txt, %ld learned before, %d ladders",
+		bots_log("bots: %s: %ld links (%ld learned), %d ladders",
 			bots_route.map, baked, learned, (int)bots_route.ladder_count);
 }
 
@@ -2508,7 +2533,7 @@ static void bots_learned_load_nodes(
 		learned = bots_learned_read(path, text, TRUE);
 	free(text);
 	if ((baked || learned) && bots_log_enabled())
-		bots_log("bots: %s: %d waypoints from nodes (%ld bots.txt, %ld learned)", bots_route.map,
+		bots_log("bots: %s: %d nodes (%ld file, %ld learned)", bots_route.map,
 			(int)(bots_route.waypoint_count - before), baked, learned);
 }
 
@@ -4014,7 +4039,7 @@ static void bots_ladder_engage(
 	{
 		brain->ladder_start = now;
 		if (bots_log_enabled())
-			bots_log("bots: ladder at (%.1f %.1f %.1f) for (%.1f %.1f %.1f)", position->x, position->y,
+			bots_log("bots: ladder %.1f %.1f %.1f for %.1f %.1f %.1f", position->x, position->y,
 				position->z, top->point.x, top->point.y, top->point.z);
 	}
 	brain->ladder_last_plus_one = (short)(ladder + 1);
@@ -4377,7 +4402,7 @@ static void bots_stuck_log_add(
 	if (!bots_log_enabled())
 		return;
 
-	bots_log("bots: gave up at (%.1f %.1f %.1f) for (%.1f %.1f %.1f)",
+	bots_log("bots: gave up %.1f %.1f %.1f for %.1f %.1f %.1f",
 		position->x, position->y, position->z, heading->x, heading->y, heading->z);
 	bots_route.stuck_log_dirty = TRUE;
 }
@@ -5038,8 +5063,63 @@ static void bots_report(
 			(double)bots_route.vehicle_firing_ticks / BOTS_TICKS_PER_SECOND, bots_route.crew_waits, bots_route.crew_gave_up,
 			bots_route.weapon_switches, bots_route.weapon_switches_done, bots_route.reloads, bots_route.scouts,
 			bots_route.evades);
-		bots_log("bots 10s:%ld seats missed; %ld went round parked; %ld left slow ones",
-			bots_route.seat_misses, bots_route.went_around, bots_route.slow_exits);
+#if defined(BOTS_LAB_DRIVE)
+		{
+			static char const *const kinds[4] = { "warthog", "scorpion", "ghost", "other" };
+			short k;
+
+			for (k = 0; k < 4; k++)
+			{
+				long n = bots_drive_lab.ticks[k];
+				long *r = bots_drive_lab.reasons[k];
+
+				if (!n)
+					continue;
+				bots_log("bots lab: drive %s %.1f s: speed %.3f (top %.3f), under 0.05 %ld%%, over 0.15 %ld%%, turn %.2f, walk %.1f; "
+					"full %ld%% turn %ld%% none %ld%% back %ld%% (%ld started) park %ld%% hold %ld%% stuck %ld%% aims %ld%%",
+					kinds[k], (double)n / BOTS_TICKS_PER_SECOND, bots_drive_lab.speed[k] / n, bots_drive_lab.top[k],
+					100 * bots_drive_lab.slow[k] / n, 100 * bots_drive_lab.fast[k] / n, bots_drive_lab.turn[k] / n,
+					bots_drive_lab.walk[k] / n,
+					100 * r[_drive_lab_free] / n, 100 * r[_drive_lab_turn] / n, 100 * r[_drive_lab_none] / n,
+					100 * r[_drive_lab_turn_back] / n, r[_drive_lab_back_start], 100 * r[_drive_lab_park] / n,
+					100 * r[_drive_lab_hold] / n, 100 * r[_drive_lab_stuck] / n, 100 * r[_drive_lab_aims] / n);
+				{
+					static char const *const names[] = { "full", "turn", "none", "back", "-", "park", "hold", "stuck", "aims" };
+					char line[256];
+					short w, at = 0;
+
+					for (w = 0; w < _drive_lab_reasons; w++)
+						if (r[w] && w != _drive_lab_back_start)
+							at += (short)sprintf(line + at, " %s %.3f", names[w], bots_drive_lab.reason_speed[k][w] / r[w]);
+					bots_log("bots lab: drive %s speeds:%s; hold for a gunner %ld%%", kinds[k], at ? line : "",
+						r[_drive_lab_hold] ? 100 * bots_drive_lab.hold_gunner[k] / r[_drive_lab_hold] : 0);
+				}
+			}
+			{
+				short k2, w;
+
+				for (k2 = 0; k2 < 2; k2++)
+				{
+					char line[256];
+					short at = 0;
+
+					for (w = 0; w <= _drive_lab_reasons; w++)
+						if (bots_drive_lab.slow_eps[k2][w])
+							at += (short)sprintf(line + at, " %d:%ld/%.1f", w, bots_drive_lab.slow_eps[k2][w],
+								(double)bots_drive_lab.slow_ticks[k2][w] / BOTS_TICKS_PER_SECOND);
+					if (at)
+						bots_log("bots lab: slow at full %s by before:%s", k2 ? "scorpion" : "warthog", line);
+				}
+			}
+			bots_log("bots lab: crew waits: first %ld (%.1f s, %ld gave up), crew lost %ld (%.1f s, %ld gave up)",
+				bots_drive_lab.kind_waits[0], (double)bots_drive_lab.kind_ticks[0] / BOTS_TICKS_PER_SECOND, bots_drive_lab.kind_gave_up[0],
+				bots_drive_lab.kind_waits[1], (double)bots_drive_lab.kind_ticks[1] / BOTS_TICKS_PER_SECOND, bots_drive_lab.kind_gave_up[1]);
+			csmemset(&bots_drive_lab, 0, sizeof(bots_drive_lab));
+		}
+#endif
+		bots_log("bots 10s:%ld seats missed; %ld went round parked; %ld left slow ones; %ld stuck rerouted",
+			bots_route.seat_misses, bots_route.went_around, bots_route.slow_exits, bots_route.stuck_reroutes);
+		bots_route.stuck_reroutes = 0;
 		bots_route.crew_gave_up = bots_route.seat_misses = bots_route.went_around = bots_route.slow_exits = 0;
 		bots_route.vehicle_firing_ticks = bots_route.crew_waits = bots_route.weapon_switches = bots_route.reloads = 0;
 		bots_route.weapon_switches_done = 0;
@@ -8060,13 +8140,23 @@ only when alone). A lone Warthog's driver in CTF picks up a teammate on foot
 within 60, else parks at home and waits; with its crew out, it parks by them.
 With nothing else to do (Slayer), drivers head for the nearest enemy, not from
 one item's spot to the next. A waypoint passed close by counts as reached, and
-a point too near, too far to the side, is reversed round onto. */
+a point too near, too far to the side, is reversed round onto.
+
+v1.332: a Warthog's driver waits 4 seconds for a gunner to set off toward it
+(still up to 20 while one's on the way), then drives without one, the seat left
+open (lab, Blood Gulch: drivers had held 36-40% of their time). A driver stuck
+counts the hop's link against its kind of vehicle, keeps away from its waypoint
+a while and plans a new route; after a reverse, the 3 seconds start again where
+it ended (Scorpions got the same route into their base three times, and the
+window that began before the reverse failed them each time: drivers out of a
+stuck vehicle 229 -> 79 in Team Slayer, 110 -> 71 in CTF). */
 
 #define BOTS_VEHICLE_RANGE 15.f
 #define BOTS_SEAT_RANGE 25.f                    /* a teammate's free gun this far away */
 #define BOTS_PASSENGER_RANGE 12.f
 #define BOTS_VEHICLE_TRIP 25.f                  /* driving only for a trip longer than this */
-#define BOTS_CREW_WAIT_TICKS (20 * BOTS_TICKS_PER_SECOND)      /* a Warthog's driver waits this long for a gunner */
+#define BOTS_CREW_WAIT_TICKS (20 * BOTS_TICKS_PER_SECOND)      /* a Warthog's driver waits this long for a gunner on the way */
+#define BOTS_CREW_NOTICE_TICKS (4 * BOTS_TICKS_PER_SECOND)     /* (v1.332) ... and this long for one to set off */
 #define BOTS_PASSENGER_WAIT_TICKS (8 * BOTS_TICKS_PER_SECOND)  /* ... and this long for others on their way */
 #define BOTS_VEHICLE_LOOK_TICKS (2 * BOTS_TICKS_PER_SECOND)
 #define BOTS_VEHICLE_TRY_TICKS (10 * BOTS_TICKS_PER_SECOND)
@@ -8805,6 +8895,13 @@ static void bots_vehicle_update(
 				bots_vehicle_seats(vehicle_index, &seats);
 				need_gunner = teams && seats.gunner != NONE && seats.gunner_unit == NONE;
 				coming = bots_seat_takers(brain, vehicle_index, NONE) > 0;
+#if !defined(BOTS_LAB_OLD_CREW_WAIT)
+				/* ((v1.332) nobody on the way after BOTS_CREW_NOTICE_TICKS: off without a gunner, the seat left open (a
+				Warthog's driver sat 20 seconds for a gunner nobody was sending, a third to a half of all its time,
+				then got out); a gunner on its way is still waited for) */
+				if (brain->crew_alone && !coming)
+					need_gunner = FALSE;
+#endif
 				/* (the crew: who got out last, which the driver stays with in capture the flag: bots_goal_driver) */
 				{
 					long crew = seats.gunner_unit != NONE ? seats.gunner_unit : seats.passenger_unit;
@@ -8833,19 +8930,45 @@ static void bots_vehicle_update(
 						brain->crew_wait_since = 0;
 					}
 				}
+#if defined(BOTS_LAB_DRIVE)
+				if (seats.gunner_unit != NONE)
+					brain->lab_had_gunner = TRUE;
+#endif
 				if (need_gunner || coming)
 				{
 					if (!brain->crew_wait_since)
 					{
 						brain->crew_wait_since = now;
 						bots_route.crew_waits++;
+#if defined(BOTS_LAB_DRIVE)
+						brain->lab_wait_lost = brain->lab_had_gunner;
+						bots_drive_lab.kind_waits[brain->lab_wait_lost]++;
+#endif
 					}
+#if !defined(BOTS_LAB_OLD_CREW_WAIT)
+					if (need_gunner && !coming && now - brain->crew_wait_since > BOTS_CREW_NOTICE_TICKS)
+					{
+						brain->crew_alone = TRUE;
+						need_gunner = FALSE;
+#if defined(BOTS_LAB_DRIVE)
+						bots_drive_lab.kind_gave_up[brain->lab_wait_lost]++;
+						bots_drive_lab.kind_ticks[brain->lab_wait_lost] += now - brain->crew_wait_since;
+#endif
+						brain->crew_wait_since = 0;
+					}
+					else
+#endif
 					if (need_gunner && (now - brain->crew_wait_since > BOTS_CREW_WAIT_TICKS ||
 						(!coming && now - brain->crew_wait_since > 6 * BOTS_TICKS_PER_SECOND &&
 							bots_teammate_near((long)(brain - bots_brains), player, &vehicle->object.position, 25.f, NONE) == NONE)))
 					{
 						/* (nobody's coming: out, and the vehicle left a while) */
 						bots_crewless_add(vehicle_index, now);
+#if defined(BOTS_LAB_DRIVE)
+						bots_drive_lab.kind_gave_up[brain->lab_wait_lost]++;
+						bots_drive_lab.kind_ticks[brain->lab_wait_lost] += now - brain->crew_wait_since;
+						brain->crew_wait_since = 0;
+#endif
 						if (!brain->exiting)
 							bots_route.crew_gave_up++;
 						brain->press_action = TRUE;
@@ -8853,6 +8976,9 @@ static void bots_vehicle_update(
 					}
 					if (need_gunner || now - brain->crew_wait_since < BOTS_PASSENGER_WAIT_TICKS)
 					{
+#if defined(BOTS_LAB_DRIVE)
+						bots_drive_lab_gunner = need_gunner;
+#endif
 						brain->drive_hold = TRUE;
 						brain->arrival_time = now;
 						brain->drive_progress_time = now;
@@ -8864,6 +8990,10 @@ static void bots_vehicle_update(
 				}
 				else
 				{
+#if defined(BOTS_LAB_DRIVE)
+					if (brain->crew_wait_since)
+						bots_drive_lab.kind_ticks[brain->lab_wait_lost] += now - brain->crew_wait_since;
+#endif
 					brain->crew_wait_since = 0;
 				}
 				/* (v1.230) alone at its objective: out for it */
@@ -8874,10 +9004,79 @@ static void bots_vehicle_update(
 					break;
 				}
 			}
+#if !defined(BOTS_LAB_OLD_STUCK)
+			/* ((v1.332) a reverse over: a new 3 seconds from where it ended. The window had begun at the stuck check,
+			so half of it went on the reverse and the rest on getting going again: back near the same spot, stuck
+			again, three times, out. Most Scorpion drivers left so) */
+			if (now >= brain->reverse_until && brain->drive_progress_time < brain->reverse_until)
+			{
+				brain->drive_progress_time = now;
+				brain->drive_progress_point = vehicle->object.position;
+			}
+#endif
 			if (now - brain->drive_progress_time >= 3 * BOTS_TICKS_PER_SECOND && now >= brain->reverse_until)
 			{
 				if (bots_distance3d(&vehicle->object.position, &brain->drive_progress_point) < 1.5f)
 				{
+#if defined(BOTS_LAB_DRIVE)
+					{
+						real_point3d const *to = brain->route_position < brain->route_count ?
+							&bots_route.waypoints[brain->route[brain->route_position]].point : &brain->goal_point;
+						real fwd[3], back = 0.f;
+						short h;
+						real_point3d from;
+						real_vector3d ahead;
+						unsigned long saved = bots_probe_flags;
+						long vehicle_object = object_get(brain->unit_index)->object.parent_object_index;
+
+						bots_probe_flags = BOTS_PROBE_FLAGS | FLAG(_collision_test_objects_bipeds_bit) |
+							FLAG(_collision_test_objects_vehicles_bit);
+						for (h = 0; h < 3; h++)
+						{
+							from = vehicle->object.position;
+							from.z += 0.3f + 0.6f * h;
+							ahead.i = vehicle->object.forward.i * 5.f;
+							ahead.j = vehicle->object.forward.j * 5.f;
+							ahead.k = 0.f;
+							fwd[h] = 5.f * bots_ray(&from, &ahead, vehicle_object, NULL);
+						}
+						from = vehicle->object.position;
+						from.z += 0.6f;
+						ahead.i = -vehicle->object.forward.i * 5.f;
+						ahead.j = -vehicle->object.forward.j * 5.f;
+						ahead.k = 0.f;
+						back = 5.f * bots_ray(&from, &ahead, vehicle_object, NULL);
+						bots_probe_flags = saved;
+						bots_log("bots lab: stuck %d (%s) at (%.1f %.1f %.1f) up %.2f speed %.3f heading %.2f walk_yaw %.2f to (%.1f %.1f %.1f) "
+							"hop %d/%d goal %d/%d; clear ahead %.1f %.1f %.1f behind %.1f",
+							brain->drive_stuck + 1, brain->vehicle_type == BOTS_VEHICLE_TYPE_TANK ? "scorpion" :
+							brain->vehicle_type == BOTS_VEHICLE_TYPE_JEEP ? "warthog" :
+							brain->vehicle_type == BOTS_VEHICLE_TYPE_ALIEN_SCOUT ? "ghost" : "other",
+							vehicle->object.position.x, vehicle->object.position.y, vehicle->object.position.z, vehicle->object.up.k,
+							magnitude3d(&vehicle->object.translational_velocity),
+							(real)atan2(vehicle->object.forward.j, vehicle->object.forward.i), brain->walk_yaw, to->x, to->y, to->z,
+							brain->route_position, brain->route_count, brain->goal_kind, brain->goal_reason, fwd[0], fwd[1], fwd[2], back);
+					}
+#endif
+#if !defined(BOTS_LAB_OLD_STUCK)
+					/* ((v1.332) the hop it's stuck on: its link counted against this kind of vehicle (twice: routed round
+					from now on), its waypoint avoided a while, a new route after the reverse. A Scorpion at Blood
+					Gulch's base got the same route through the base three times, then its driver got out) */
+					if (!brain->flying && brain->route_position < brain->route_count)
+					{
+						short target = brain->route[brain->route_position];
+						short link = brain->from_waypoint != NONE ? bots_link_index(brain->from_waypoint, target) : NONE;
+
+						if (link != NONE)
+							bots_link_vehicle_failed(brain->from_waypoint, link, brain->vehicle_type);
+						bots_avoid(brain, target, now);
+						brain->route_count = 0;
+						brain->path_valid = FALSE;
+						brain->wants_search = FALSE;
+						brain->straight = brain->straight_after = brain->gap_hop = FALSE;
+						bots_route.stuck_reroutes++;
+					}
+#endif
 					if (++brain->drive_stuck > 2)
 						brain->press_action = TRUE;
 					else
@@ -9982,7 +10181,7 @@ static void bots_move_skills(
 	if (!bots_route.body_logged && bots_log_enabled())
 	{
 		bots_route.body_logged = TRUE;
-		bots_log("bots: body r %.3f h %.3f crouched %.3f; jump %.3f crouch-jump %.3f; fall %.2f", body.radius, body.standing, body.crouching, body.jump, body.crouch_jump, body.safe_drop);
+		bots_log("bots: body %.3f %.3f %.3f jump %.3f %.3f fall %.2f", body.radius, body.standing, body.crouching, body.jump, body.crouch_jump, body.safe_drop);
 	}
 	di = brain->move_i / move_length;
 	dj = brain->move_j / move_length;
@@ -10284,6 +10483,17 @@ static void bots_act(
 	/* (up a ladder: facing it, looking up it, whatever it sees: bots_walk) */
 	boolean climbing = brain->ladder_plus_one && !brain->ladder_topped && !brain->driving;
 
+	if (!brain->driving)
+		brain->crew_alone = FALSE;
+#if defined(BOTS_LAB_DRIVE)
+	if (!brain->driving)
+	{
+		brain->lab_had_gunner = FALSE;
+		brain->lab_prev_why = _drive_lab_reasons;
+		brain->lab_slow_since = 0;
+	}
+#endif
+
 	if (brain->yaw < 0.f)
 	{
 		brain->yaw = action->desired_facing.yaw;
@@ -10417,6 +10627,103 @@ static void bots_act(
 		action->throttle.j = 0.f;
 		if (now < brain->reverse_until)
 			action->throttle.i = -1.f;
+#if defined(BOTS_LAB_DRIVE)
+		if (vehicle)
+		{
+			short k = brain->vehicle_type == BOTS_VEHICLE_TYPE_JEEP ? 0 : brain->vehicle_type == BOTS_VEHICLE_TYPE_TANK ? 1 :
+				brain->vehicle_type == BOTS_VEHICLE_TYPE_ALIEN_SCOUT ? 2 : 3;
+			real speed = (real)sqrt(vehicle->object.translational_velocity.i * vehicle->object.translational_velocity.i +
+				vehicle->object.translational_velocity.j * vehicle->object.translational_velocity.j);
+			short why;
+
+			if (now < brain->reverse_until)
+				why = _drive_lab_stuck;
+			else if (brain->drive_hold)
+				why = _drive_lab_hold;
+			else if (brain->drive_park)
+				why = _drive_lab_park;
+			else if (action->throttle.i < 0.f)
+				why = _drive_lab_turn_back;
+			else if (action->throttle.i == 0.f)
+				why = _drive_lab_none;
+			else if (action->throttle.i < 1.f)
+				why = _drive_lab_turn;
+			else if (brain->driver_aims && brain->target_visible)
+				why = _drive_lab_aims;
+			else
+				why = _drive_lab_free;
+			bots_drive_lab.ticks[k]++;
+			bots_drive_lab.reasons[k][why]++;
+			bots_drive_lab.reason_speed[k][why] += speed;
+			if (why == _drive_lab_hold && bots_drive_lab_gunner)
+				bots_drive_lab.hold_gunner[k]++;
+			if (why == _drive_lab_turn_back && now + 2 * BOTS_TICKS_PER_SECOND == brain->drive_turn_until)
+				bots_drive_lab.reasons[k][_drive_lab_back_start]++;
+			bots_drive_lab.speed[k] += speed;
+			if (speed > bots_drive_lab.top[k])
+				bots_drive_lab.top[k] = speed;
+			if (speed < 0.05f)
+				bots_drive_lab.slow[k]++;
+			if (speed > 0.15f)
+				bots_drive_lab.fast[k]++;
+			bots_drive_lab.turn[k] += turn;
+			bots_drive_lab.walk[k] += brain->walk_distance;
+			if (k < 2)
+			{
+				boolean slowfree = why == _drive_lab_free && speed < 0.05f;
+
+				if (slowfree && !brain->lab_slow_since)
+				{
+					brain->lab_slow_since = now;
+					brain->lab_slow_before = brain->lab_prev_why;
+				}
+				else if (!slowfree && brain->lab_slow_since)
+				{
+					bots_drive_lab.slow_eps[k][brain->lab_slow_before]++;
+					bots_drive_lab.slow_ticks[k][brain->lab_slow_before] += now - brain->lab_slow_since;
+					brain->lab_slow_since = 0;
+				}
+				brain->lab_prev_why = why;
+			}
+			if (why == _drive_lab_free && k < 2 && speed < 0.05f && (now % 90) == ((brain - bots_brains) * 7) % 90)
+			{
+				real heading = (real)atan2(vehicle->object.forward.j, vehicle->object.forward.i);
+				real along = vehicle->object.translational_velocity.i * vehicle->object.forward.i +
+					vehicle->object.translational_velocity.j * vehicle->object.forward.j;
+
+				real_point3d from = vehicle->object.position;
+				real_vector3d ahead;
+				real hit;
+				char const *what = "nothing";
+				unsigned long saved = bots_probe_flags;
+
+				from.z += 0.6f;
+				ahead.i = vehicle->object.forward.i * 4.f;
+				ahead.j = vehicle->object.forward.j * 4.f;
+				ahead.k = vehicle->object.forward.k * 4.f;
+				bots_probe_flags = BOTS_PROBE_FLAGS | FLAG(_collision_test_objects_bipeds_bit) |
+					FLAG(_collision_test_objects_vehicles_bit);
+				hit = bots_ray(&from, &ahead, object_get(brain->unit_index)->object.parent_object_index, NULL);
+				bots_probe_flags = saved;
+				if (hit < 1.f)
+				{
+					what = "level";
+					if (bots_ray_object != NONE)
+					{
+						struct object_datum *o = object_get(bots_ray_object);
+						what = o->object.type == _object_type_biped ? "biped" : o->object.type == _object_type_vehicle ? "vehicle" :
+							o->object.type == _object_type_scenery ? "scenery" : "object";
+					}
+				}
+				bots_log("bots lab: slow %s ahead %s at %.1f; at (%.1f %.1f %.1f) along %.3f up %.2f turn %.2f walk_yaw %.2f heading %.2f camera %.2f "
+					"hop %d/%d progress %ld ticks ago (%.1f away), crew %d",
+					k ? "scorpion" : "warthog", what, hit * 4.f, vehicle->object.position.x, vehicle->object.position.y, vehicle->object.position.z,
+					along, vehicle->object.up.k, turn, brain->walk_yaw, heading, brain->yaw, brain->route_position, brain->route_count,
+					now - brain->drive_progress_time, bots_distance3d(&vehicle->object.position, &brain->drive_progress_point),
+					brain->crew_unit != NONE);
+			}
+		}
+#endif
 		if (brain->flying && !brain->target_visible && brain->route_position < brain->route_count)
 		{
 			/* (a Banshee: toward the waypoint's height, and 2 over it) */

@@ -1115,7 +1115,7 @@ static void showcase_playlist_write(
 			"couldn't be written", maps);
 	}
 	else
-		platform_log("showcase: showcase_playlist.ini unchanged: %ld maps with shots", maps);
+		platform_log("showcase: playlist same: %ld maps", maps);
 	showcase_playlist_free();
 	free(old);
 	free(text);

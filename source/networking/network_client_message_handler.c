@@ -1288,7 +1288,7 @@ static boolean crossplay_receive_game_settings_piece(
 #endif
 		return FALSE;
 	}
-	network_event("crossplay experiment: took a PC host's game settings (%d machines, %d players)",
+	network_event("crossplay: PC settings (%d machines, %d players)",
 		network_game_client_settings_staging.machine_count, network_game_client_settings_staging.player_count);
 	return network_game_client_game_settings_updated(client, &network_game_client_settings_staging);
 }
