@@ -72,6 +72,7 @@ boolean hmp_coop_online(short how, boolean locked);
 #include "items/weapon_definitions.h"
 #include "items/equipment_definitions.h"
 #include "bots.h"
+#include "infection.h"
 
 #include <math.h>
 
@@ -880,6 +881,14 @@ enum
 
 static boolean bots_carries_objective(struct unit_datum const *unit);
 static long bots_carried_objective(struct unit_datum const *unit);
+
+/* (v1.331) Infection: a zombie's unit. Its skull is the ball (weapon_is_flag), so the carrier rules took every zombie
+for a ball carrier: no turning to a human until within 4, a walk to safety, no chase */
+static boolean bots_zombie(
+	long unit_index)
+{
+	return infection_enabled() && infection_unit_is_zombie(unit_index);
+}
 static long bots_teammate_near(long absolute_player_index, struct player_datum const *player, real_point3d const *position,
 	real range, long skip_unit);
 /* a vehicle's seats: the driver's, a gunner's apart from it, the others (passengers), and who's in them */
@@ -5963,6 +5972,8 @@ enum
 #define BOTS_AIM_ERROR 0.12f                /* radians, at the start of a sighting */
 #define BOTS_AIM_SETTLE 0.92f               /* the error kept each tick */
 #define BOTS_MELEE_RANGE 0.9f
+#define BOTS_INFECTION_HOLD_RADIUS 4.f    /* (v1.331) Infection: humans hold this near the one nearest their middle */
+#define BOTS_INFECTION_HUMAN_SPACE 5.f    /* (v1.331) Infection: a human backs off a zombie nearer than this */
 #define BOTS_CARRIER_FACE_RANGE 4.f         /* (v1.267) carrying an objective: an enemy this close is turned to (its melee) */
 #define BOTS_GRENADE_RANGE_MINIMUM 2.f
 #define BOTS_GRENADE_RANGE_MAXIMUM 6.f
@@ -6960,7 +6971,8 @@ static void bots_fight(
 	}
 	/* (v1.267) carrying an objective: away to safety (bots_objective's goal), looking where it runs; only an enemy
 	within reach is turned to, for a melee, the one attack that keeps the flag or the ball */
-	brain->carrier_running = carrying && brain->target_visible && distance > BOTS_CARRIER_FACE_RANGE;
+	brain->carrier_running = carrying && brain->target_visible && distance > BOTS_CARRIER_FACE_RANGE &&
+		!bots_zombie(brain->unit_index);
 	if (carrying)
 	{
 		brain->burst_ticks = 0;
@@ -7121,6 +7133,12 @@ static void bots_fight(
 				to_i /= length;
 				to_j /= length;
 			}
+			/* ((v1.331) Infection: a human keeps a zombie at arm's length and more, backing off as it shoots) */
+			if (infection_enabled() && !bots_zombie(brain->unit_index) && bots_zombie(brain->target_unit) &&
+				minimum < BOTS_INFECTION_HUMAN_SPACE)
+			{
+				minimum = BOTS_INFECTION_HUMAN_SPACE;
+			}
 			if (now >= brain->strafe_until)
 			{
 				brain->strafe_sign = (bots_random() & 1) ? 1.f : -1.f;
@@ -7137,7 +7155,16 @@ static void bots_fight(
 				brain->retreat_until = now + 2 * BOTS_TICKS_PER_SECOND;
 				bots_route.retreats++;
 			}
-			if (now < brain->retreat_until)
+			if (bots_zombie(brain->unit_index))
+			{
+				/* ((v1.331) a zombie: straight at the human, weaving a little while it's further than a lunge, and
+				never back: its skull's melee is its one attack) */
+				real weave = distance > 5.f ? 0.35f : 0.f;
+
+				move_i = to_i - to_j * brain->strafe_sign * weave;
+				move_j = to_j + to_i * brain->strafe_sign * weave;
+			}
+			else if (now < brain->retreat_until)
 			{
 				move_i = -to_i * 0.8f - to_j * brain->strafe_sign * 0.5f;
 				move_j = -to_j * 0.8f + to_i * brain->strafe_sign * 0.5f;
@@ -7169,7 +7196,7 @@ static void bots_fight(
 		brain->trigger_ticks = 0;
 		/* lost sight (for a second: not every time it ducks behind something): where it was last seen */
 		if (brain->target != NONE && !brain->chasing && now - brain->target_seen_time >= BOTS_TICKS_PER_SECOND &&
-			!brain->goal_kind && brain->seat_kind == _bots_seat_none && !carrying)
+			!brain->goal_kind && brain->seat_kind == _bots_seat_none && (!carrying || bots_zombie(brain->unit_index)))
 		{
 			brain->chasing = TRUE;
 			bots_head_for(brain, &position, &brain->target_position, now);
@@ -7179,6 +7206,7 @@ static void bots_fight(
 #if defined(OXBOX_BOT_TUNING)
 			!bots_carries_objective(unit) &&
 #endif
+			!bots_zombie(brain->unit_index) &&
 			(!brain->goal_kind || brain->goal_reason == _bots_reason_defend || brain->goal_reason == _bots_reason_item))
 		{
 			brain->pickup_time = now + BOTS_PICKUP_LOOK_TICKS;
@@ -8853,7 +8881,7 @@ static void bots_vehicle_update(
 	}
 	/* ((v1.230) the enemy flag in hand: a vehicle home, as players take one (the flag doesn't stop driving or riding);
 	at once, though it just got out (for the flag)) */
-	if (brain->vehicle_object == NONE && now >= brain->vehicle_time &&
+	if (brain->vehicle_object == NONE && now >= brain->vehicle_time && !bots_zombie(brain->unit_index) &&
 		((bots_carries_objective(unit) && game_engine_get_variant() &&
 			game_engine_get_variant()->game_engine_index == game_engine_ctf) ||
 		(now - brain->vehicle_left_time > 10 * BOTS_TICKS_PER_SECOND && !bots_carries_objective(unit) &&
@@ -9106,6 +9134,95 @@ static void bots_goal_driver(
 	bots_set_goal(brain, _bots_goal_touch, _bots_reason_defend, &spots[team], 0.f, NONE);
 }
 
+/* (v1.331) Infection (Slayer's engine, two teams by role). A zombie hunts the nearest living human, wherever it is
+(Halo's Infection shows the last humans to the zombies; the bots had roamed Slayer's hot spots and lost humans behind
+a corner). A human holds with the other humans, at the one nearest their middle, so they cover each other; the last
+human has no one to hold with and plays Slayer's walk. FALSE: nothing for Infection to say */
+static boolean bots_goal_infection(
+	struct bots_brain *brain,
+	real_point3d const *position)
+{
+	boolean zombie = bots_zombie(brain->unit_index);
+	long nearest = NONE, index;
+	real nearest_distance = REAL_MAX;
+	real_point3d nearest_point, middle = *position;
+	long humans = 1;
+	struct player_datum *player;
+
+	if (!player_data || !player_data->valid)
+		return FALSE;
+	for (index = 0; index < player_data->maximum_count; index++)
+	{
+		struct object_datum *object;
+		real_point3d point;
+
+		if ((player = bots_player_at(index)) == NULL || player->unit_index == NONE ||
+			player->unit_index == brain->unit_index || (object = object_try_and_get(player->unit_index)) == NULL ||
+			TEST_FLAG(object->object.damage_flags, _object_dead_bit) || bots_zombie(player->unit_index))
+		{
+			continue;
+		}
+		object_get_origin(player->unit_index, &point);
+		if (zombie)
+		{
+			real distance = bots_distance3d(position, &point);
+
+			if (distance < nearest_distance)
+			{
+				nearest = player->unit_index;
+				nearest_distance = distance;
+				nearest_point = point;
+			}
+		}
+		else
+		{
+			middle.x += point.x;
+			middle.y += point.y;
+			middle.z += point.z;
+			humans++;
+		}
+	}
+	if (zombie)
+	{
+		if (nearest == NONE)
+			return FALSE;
+		bots_set_goal(brain, _bots_goal_touch, _bots_reason_hunt, &nearest_point, 0.f, nearest);
+		brain->goal_hunt_unit = nearest;
+		return TRUE;
+	}
+	if (humans < 2)
+		return FALSE;
+	middle.x /= humans;
+	middle.y /= humans;
+	middle.z /= humans;
+	/* (at the human nearest the middle, a place someone stands on: the middle itself can be in a rock or over a gap) */
+	nearest_point = *position;
+	nearest_distance = bots_distance3d(position, &middle);
+	for (index = 0; index < player_data->maximum_count; index++)
+	{
+		struct object_datum *object;
+		real_point3d point;
+		real distance;
+
+		if ((player = bots_player_at(index)) == NULL || player->unit_index == NONE ||
+			player->unit_index == brain->unit_index || (object = object_try_and_get(player->unit_index)) == NULL ||
+			TEST_FLAG(object->object.damage_flags, _object_dead_bit) || bots_zombie(player->unit_index) ||
+			object->object.parent_object_index != NONE)
+		{
+			continue;
+		}
+		object_get_origin(player->unit_index, &point);
+		distance = bots_distance3d(&point, &middle);
+		if (distance < nearest_distance)
+		{
+			nearest_distance = distance;
+			nearest_point = point;
+		}
+	}
+	bots_set_goal(brain, _bots_goal_hold, _bots_reason_escort, &nearest_point, BOTS_INFECTION_HOLD_RADIUS, NONE);
+	return TRUE;
+}
+
 static void bots_objective(
 	struct bots_brain *brain,
 	long absolute_player_index,
@@ -9152,6 +9269,9 @@ static void bots_objective(
 	brain->goal_hunt_unit = NONE;
 	if (!game_engine_running())
 		return;
+	/* ((v1.331) Infection's goal, else Slayer's walk) */
+	if (infection_enabled() && bots_goal_infection(brain, &position))
+		engine = NONE;
 	switch (engine)
 	{
 	case game_engine_ctf:
@@ -9240,8 +9360,10 @@ static void bots_objective(
 #endif
 		break;
 	}
-	if ((brain->goal_kind == _bots_goal_none && brain->goal_reason == _bots_reason_none) ||
-		brain->goal_reason == _bots_reason_defend || brain->goal_reason == _bots_reason_roam)
+	/* ((v1.331) never for a zombie: it can't pick anything up) */
+	if (engine != NONE && !bots_zombie(brain->unit_index) &&
+		((brain->goal_kind == _bots_goal_none && brain->goal_reason == _bots_reason_none) ||
+		brain->goal_reason == _bots_reason_defend || brain->goal_reason == _bots_reason_roam))
 	{
 		bots_goal_item(brain, unit, &position, now);
 	}
