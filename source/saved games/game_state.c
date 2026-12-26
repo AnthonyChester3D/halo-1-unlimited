@@ -1259,7 +1259,7 @@ struct data_array *game_state_data_new_ai_pool(
 	if (index >= GAME_STATE_AI_POOL_MAXIMUM ||
 		offset + data_allocation_size(campaign_count, size) > HALO_PORT_GAME_STATE_AI_POOLS_SIZE)
 	{
-		error(_error_silent, "the AI pools' block has no room for '%s' (%d of %d bytes): made in the game state",
+		error(_error_silent, "AI pools' block: no room for '%s' (%d of %d bytes): in the game state",
 			name, (int)data_allocation_size(campaign_count, size), (int)HALO_PORT_GAME_STATE_AI_POOLS_SIZE);
 		return game_state_data_new(name, campaign_count, size);
 	}

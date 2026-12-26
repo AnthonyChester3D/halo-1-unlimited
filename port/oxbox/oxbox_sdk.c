@@ -290,7 +290,7 @@ HGLOBAL WINAPI GlobalAlloc(UINT flags, SIZE_T size)
 		total += size;
 		count++;
 		if (size >= 0x10000)
-			platform_log("GlobalAlloc(%lu KB) = %p by %p, %lu KB free (all GlobalAllocs so far: %lu KB in %lu)", (unsigned long)size / 1024,
+			platform_log("GlobalAlloc(%lu KB) = %p by %p, %lu KB free (all: %lu KB in %lu)", (unsigned long)size / 1024,
 				result, __builtin_return_address(0), free_kb(), total / 1024, count);
 	}
 	return result;
@@ -747,8 +747,8 @@ static DWORD WINAPI boot_watch_thread(void *unused)
 		}
 		if (main_still == 4 || main_still == 15 || writer_still == 4 || writer_still == 15)
 		{
-			platform_log("boot watch: %lu s, loop %lu s, log writer %lu s; step: %s; movie %s, "
-				"loading screen %s; %lu KB free", seconds, main_still, writer_still, oxbox_boot_step,
+			platform_log("boot watch: %lu s, loop %lu s, writer %lu s; step %s; movie %s, "
+				"loading %s; %lu KB free", seconds, main_still, writer_still, oxbox_boot_step,
 				bink_playback_in_progress() ? "yes" : "no", progress_bar_is_active() ? "yes" : "no", free_kb());
 			oxbox_log_flush();
 		}

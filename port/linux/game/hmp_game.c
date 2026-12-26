@@ -436,7 +436,7 @@ void hmp_options_set(short const *values)
 	hmp_settings.talking_timers = values[4] == 1;
 	settings_apply();
 	settings_save();
-	hmp_log("options: kept (shape %ld, attract %ld after %ld s, downloads under %ld MB, talking timers %d)",
+	hmp_log("options: kept (shape %ld, attract %ld after %ld s, downloads < %ld MB, timers %d)",
 		hmp_settings.aspect, hmp_settings.attract, hmp_settings.attract_seconds, hmp_settings.downloads_mb,
 		(int)hmp_settings.talking_timers);
 }

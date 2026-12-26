@@ -412,6 +412,20 @@ boolean obstacles_test_pill(
 	real distance,
 	boolean ignore_optional,
 	struct obstacles_test_pill_result *result);
+/* (port) set while a bot plans a way (bots.c), 0 the rest of the time (Halo's AI):
+_path_bots_plan_loose: when the obstacles' discs left no way, the plan again with no living biped as an obstacle (they
+  move: other bots crowding a spawn or a base failed searches), nor a prop's sphere holding the bot (or a step's
+  start) or path_bots_goal (an oversized sphere, or a waypoint inside one)
+_path_bots_plan_no_objects: (lab) ... no object is an obstacle */
+enum
+{
+	_path_bots_none,
+	_path_bots_plan_no_objects,
+	_path_bots_plan_loose
+};
+extern real_point2d path_bots_goal;
+extern short path_bots_mode;
+
 void obstacles_get_discs_in_sphere(
 	struct obstacles *obstacles,
 	real_point3d const *center,

@@ -2632,7 +2632,7 @@ static boolean shared_reference_get(
 		shared_find(path, name, (boolean)k, shared_lookup.files[k].path);
 		if (!shared_lookup.files[k].path[0])
 		{
-			platform_log("shared: %s draws on %s.shared, which is neither beside it nor in the folder above%s", map_name,
+			platform_log("shared: %s draws on %s.shared, not beside it or in the folder above%s", map_name,
 				name, k ? " nor in the maps folder" : "");
 		}
 		else

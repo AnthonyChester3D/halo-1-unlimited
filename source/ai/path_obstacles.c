@@ -175,6 +175,9 @@ boolean obstacles_add_disc(
 	return TRUE;
 }
 
+short path_bots_mode;
+real_point2d path_bots_goal;
+
 void obstacles_get_discs_in_sphere(
 	struct obstacles *obstacles,
 	real_point3d const *center,
@@ -195,6 +198,8 @@ void obstacles_get_discs_in_sphere(
 		ignore_source_object_index != NONE,
 		"matt is bad.");
 
+	if (path_bots_mode == _path_bots_plan_no_objects)
+		return;
 	object_count = objects_in_sphere(
 		_object_mask_biped,
 		_object_mask_biped | _object_mask_sightblocking,
@@ -212,7 +217,7 @@ void obstacles_get_discs_in_sphere(
 			object_index != ignore_target_object_index &&
 			!TEST_FLAG(object->object.flags, _object_invisible_bit) &&
 			(object->object.type != _object_type_biped ||
-				!TEST_FLAG(object->object.damage_flags, _object_dead_bit)))
+				(!TEST_FLAG(object->object.damage_flags, _object_dead_bit) && path_bots_mode != _path_bots_plan_loose)))
 		{
 			boolean object_is_pathfinding_obstacle = TRUE;
 
@@ -311,6 +316,15 @@ void obstacles_get_discs_in_sphere(
 										SET_FLAG(flags, _disc_optional_bit, TRUE);
 									}
 
+									if (path_bots_mode == _path_bots_plan_loose)
+									{
+										/* (port: a bot's plan again) not a sphere it stands in, nor one over its waypoint */
+										real reach = transformed_radius + 0.3f;
+										real gi = path_bots_goal.x - transformed_center.x, gj = path_bots_goal.y - transformed_center.y;
+
+										if (offset.i * offset.i + offset.j * offset.j < reach * reach || gi * gi + gj * gj < reach * reach)
+											continue;
+									}
 									obstacles_add_disc(
 										obstacles,
 										object_index,

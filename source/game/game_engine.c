@@ -8383,7 +8383,7 @@ static void game_engine_vehicle_sets_begin(
 			platform_log("vehicles: ALL places all %d of the map's vehicles (%s has no spawn flag)", count, game_type);
 		else
 		{
-			platform_log("vehicles: ALL places %d of the map's %d vehicles: those its spawn flags place in %s",
+			platform_log("vehicles: ALL places %d of the map's %d: its spawn flags' for %s",
 				placed, count, game_type);
 		}
 	}

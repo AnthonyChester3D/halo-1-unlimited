@@ -604,7 +604,7 @@ void bink_playback_start(
 		if (free_kb<BINK_MINIMUM_FREE_KB)
 		{
 			oxbox_bink_sections(FALSE);
-			error(_error_silent, "bink: %lu KB free with the player in, under the %d a movie needs: '%s' isn't played",
+			error(_error_silent, "bink: %lu KB free with the player in (under %d): '%s' not played",
 				free_kb, BINK_MINIMUM_FREE_KB, full_pathname);
 			return;
 		}

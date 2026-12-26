@@ -141,8 +141,9 @@ static void count(int which, int result)
 
 		last_report = now;
 		/* (v1.314: free memory is in the 10 s "mem" line already) */
-		platform_log("net %lus: send %lu/%luB wb%lu err%lu(%lu) | recv %lu/%luB wb%lu err%lu(%lu) | sendto %lu/%luB "
-			"wb%lu err%lu(%lu) | recvfrom %lu/%luB wb%lu err%lu(%lu)", now / 1000,
+		/* (calls/bytes would-block errors(last error)) */
+		platform_log("net %lus: send %lu/%lu %lu %lu(%lu), recv %lu/%lu %lu %lu(%lu), sendto %lu/%lu "
+			"%lu %lu(%lu), recvfrom %lu/%lu %lu %lu(%lu)", now / 1000,
 			counts[0].calls, counts[0].bytes, counts[0].would_block, counts[0].errors, counts[0].last_error,
 			counts[1].calls, counts[1].bytes, counts[1].would_block, counts[1].errors, counts[1].last_error,
 			counts[2].calls, counts[2].bytes, counts[2].would_block, counts[2].errors, counts[2].last_error,

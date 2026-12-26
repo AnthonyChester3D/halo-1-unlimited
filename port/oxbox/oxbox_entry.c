@@ -1023,10 +1023,11 @@ static void report_hardware(unsigned long total_kb)
 		if (l2)
 			snprintf(cache, sizeof(cache), ", %lu KB L2", l2);
 		/* (an emulator's clock is its own: xemu says about 900 MHz) */
-		platform_log("hardware: CPU %lu MHz (%s family %lu model %lu stepping %lu%s%s); RAM %lu MB; GPU %lu MHz "
+		/* (family/model/stepping) */
+		platform_log("hardware: CPU %lu MHz (%s %lu/%lu/%lu%s%s); RAM %lu MB; GPU %lu MHz "
 			"(NVPLL %08lx)", mhz, vendor, family, model, stepping,
-			family == 6 && model == 8 ? ", Coppermine (stock)" : family == 6 && model == 11 ?
-			", Tualatin (upgraded)" : "", cache, (total_kb + 1023) / 1024, gpu, nvpll);
+			family == 6 && model == 8 ? ", Coppermine" : family == 6 && model == 11 ?
+			", Tualatin" : "", cache, (total_kb + 1023) / 1024, gpu, nvpll);
 	}
 }
 
