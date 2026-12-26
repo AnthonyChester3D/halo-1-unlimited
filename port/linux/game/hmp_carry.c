@@ -682,7 +682,7 @@ static void carry_globals_record(char const *target, boolean keep_only)
 		}
 		if (carry_globals->count >= CARRY_GLOBALS)
 		{
-			platform_log("hmp carry: more than %d carry_ globals: %.32s and later ones not carried", CARRY_GLOBALS,
+			platform_log("hmp carry: over %d globals: %.32s on dropped", CARRY_GLOBALS,
 				global->name);
 			break;
 		}
