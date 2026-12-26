@@ -126,7 +126,7 @@ static void *physical_memory_fixed_alloc(
 						platform_log("memory: the %s's block at %08lx is taken", what, block);
 				}
 			}
-			platform_log("memory: the %s (%lu KB at %08lx) couldn't be had: %d blocks of 64 KB taken; trying again",
+			platform_log("memory: no %s (%lu KB at %08lx): %d 64 KB blocks taken; again",
 				what, size / 1024, address, taken);
 		}
 		Sleep(20);

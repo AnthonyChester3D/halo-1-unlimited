@@ -483,6 +483,9 @@ static struct
 	long searches, searches_failed, arrivals, give_ups, teleports, ticks;
 	long obstacle_searches;                 /* (v1.265: searches asked for a prop ahead: bots_obstacle_ahead) */
 	long failed_no_path, failed_ledge, failed_stall, teleport_hops;
+#if defined(BOTS_LAB_SEARCH)
+	long lab_goal_crowded, lab_start_crowded, lab_other, lab_retries, lab_retries_found;
+#endif
 	long teleport_waits, teleport_wait_give_ups, teleport_rearms, teleport_step_offs;   /* (v1.291) */
 	long edge_stops;                        /* steps kept off a death cliff (bots_act) */
 	long passed_through;                    /* (v1.325) waypoints passed by for the next in sight (bots_pass_through) */
@@ -3813,6 +3816,27 @@ static boolean bots_pick_destination(
 }
 
 /* the hop failed: its link counts it, and the bot plans again from where it is */
+#if defined(BOTS_LAB_SEARCH)
+/* (lab) live bipeds within 1.5 of a failed search's waypoint / its bot: kind 0 no path, 1 no closer, 2 ledge */
+static long bots_lab_crowd_counts[3][3];
+static long bots_lab_disc_counts[8];   /* build failed: start in a disc, goal in one, discs elsewhere, none; then the same for steps 0 */
+static void bots_lab_crowd(long unit_index, real_point3d const *start, real_point3d const *goal, short kind)
+{
+	long near[32];
+	short n, k, by_goal = 0, by_start = 0;
+
+	n = objects_in_sphere(_object_mask_biped, _object_mask_biped, &object_get(unit_index)->object.location, goal, 1.5f, near, NUMBEROF(near));
+	for (k = 0; k < n; k++)
+		if (near[k] != unit_index && !TEST_FLAG(object_get(near[k])->object.damage_flags, _object_dead_bit))
+			by_goal++;
+	n = objects_in_sphere(_object_mask_biped, _object_mask_biped, &object_get(unit_index)->object.location, start, 1.5f, near, NUMBEROF(near));
+	for (k = 0; k < n; k++)
+		if (near[k] != unit_index && !TEST_FLAG(object_get(near[k])->object.damage_flags, _object_dead_bit))
+			by_start++;
+	bots_lab_crowd_counts[kind][by_goal ? 0 : by_start ? 1 : 2]++;
+}
+#endif
+
 static void bots_hop_failed(
 	struct bots_brain *brain,
 	long now,
@@ -4053,8 +4077,42 @@ static void bots_search(
 	path_state_new(&input, &state, NULL);
 	/* (any distance: a waypoint past the search's surfaces gives the way to the closest spot it found) */
 	path_state_destination(&state, &waypoint->point, waypoint->surface_index, 1000.f);
-	found = path_state_find(&state) && path_state_build_path(&state, &result) && result.valid && result.step_count > 0;
-#if defined(OXBOX_TEST_BOTS)
+	found = path_state_find(&state);
+#if defined(BOTS_LAB_SEARCH)
+	boolean lab_find = found, lab_build;
+#endif
+	if (found)
+	{
+		found = path_state_build_path(&state, &result) && result.valid && result.step_count > 0;
+#if !defined(BOTS_LAB_OLD_PLAN) && !defined(BOTS_LAB_NO_RETRY)
+		/* (v1.333) a bot's plan: when the obstacles' discs leave no way, the plan again without other players and the
+		props' spheres the bot or its waypoint is in: before, a failed search (a third of all on 37 maps, 55% on New
+		Mombasa), blamed on the link (path.h path_bots_mode) */
+		if (!found)
+		{
+#if defined(BOTS_LAB_RETRY_NO_OBJECTS)
+			path_bots_mode = _path_bots_plan_no_objects;
+#else
+			path_bots_mode = _path_bots_plan_loose;
+			path_bots_goal.x = waypoint->point.x;
+			path_bots_goal.y = waypoint->point.y;
+#endif
+			found = path_state_build_path(&state, &result) && result.valid && result.step_count > 0;
+			path_bots_mode = _path_bots_none;
+#if defined(BOTS_LAB_SEARCH)
+			bots_route.lab_retries++;
+			if (found)
+				bots_route.lab_retries_found++;
+#endif
+		}
+#endif
+	}
+#if defined(BOTS_LAB_SEARCH)
+	lab_build = found;
+	if (!found)
+		result.valid = FALSE, result.step_count = 0;
+#endif
+#if defined(OXBOX_TEST_BOTS) || defined(BOTS_LAB_SEARCH)
 	if (!found)
 		bots_route.failed_no_path++;
 #endif
@@ -4064,6 +4122,69 @@ static void bots_search(
 		bots_route.search_cycles_maximum = cycles;
 	if (!found)
 	{
+#if defined(BOTS_LAB_SEARCH)
+		{
+			static long lab_logged;
+			static char lab_map[64];
+			short lab_link = brain->from_waypoint != NONE ? bots_link_index(brain->from_waypoint, brain->route[brain->route_position]) : NONE;
+
+			if (csstrncmp(lab_map, bots_route.map, sizeof(lab_map) - 1))
+			{
+				csstrncpy(lab_map, bots_route.map, sizeof(lab_map) - 1);
+				lab_logged = 0;
+			}
+			long lab_near[32];
+			short lab_goal_bipeds = 0, lab_start_bipeds = 0, lab_k, lab_n, lab_discs = 0;
+			boolean lab_goal_in = FALSE, lab_start_in = FALSE;
+
+			lab_n = objects_in_sphere(_object_mask_biped, _object_mask_biped, &object_get(unit_index)->object.location,
+				&waypoint->point, 1.5f, lab_near, NUMBEROF(lab_near));
+			for (lab_k = 0; lab_k < lab_n; lab_k++)
+				if (lab_near[lab_k] != unit_index && !TEST_FLAG(object_get(lab_near[lab_k])->object.damage_flags, _object_dead_bit))
+					lab_goal_bipeds++;
+			lab_n = objects_in_sphere(_object_mask_biped, _object_mask_biped, &object_get(unit_index)->object.location,
+				&start, 1.5f, lab_near, NUMBEROF(lab_near));
+			for (lab_k = 0; lab_k < lab_n; lab_k++)
+				if (lab_near[lab_k] != unit_index && !TEST_FLAG(object_get(lab_near[lab_k])->object.damage_flags, _object_dead_bit))
+					lab_start_bipeds++;
+			bots_lab_crowd(unit_index, &start, &waypoint->point, 0);
+			{
+				static struct obstacles lab_obstacles;
+				real_vector3d lab_dir;
+				real lab_radius = input.pathfinding_radius > 0.2f ? input.pathfinding_radius : 0.2f;
+
+				vector_from_points3d(&start, &waypoint->point, &lab_dir);
+				normalize3d(&lab_dir);
+				obstacles_new(&lab_obstacles);
+				obstacles_get_discs_in_sphere(&lab_obstacles, &start, 4.f, &lab_dir, unit_index, NONE);
+				obstacles_recompute(&lab_obstacles, lab_radius);
+				lab_discs = lab_obstacles.disc_count;
+				lab_goal_in = obstacles_test_circle(&lab_obstacles, NONE, (real_point2d const *)&waypoint->point, lab_radius) != NONE;
+				lab_start_in = obstacles_test_circle(&lab_obstacles, NONE, (real_point2d const *)&start, lab_radius) != NONE;
+				if (!lab_build)
+					bots_lab_disc_counts[lab_discs ? (lab_start_in ? 0 : lab_goal_in ? 1 : 2) : 3]++;
+				else
+					bots_lab_disc_counts[4 + (lab_discs ? (lab_start_in ? 0 : lab_goal_in ? 1 : 2) : 3)]++;
+			}
+			if (lab_find && !lab_build)
+			{
+				if (lab_goal_bipeds)
+					bots_route.lab_goal_crowded++;
+				else if (lab_start_bipeds)
+					bots_route.lab_start_crowded++;
+				else
+					bots_route.lab_other++;
+			}
+			if (lab_logged++ < 80)
+				bots_log("bots lab: no path: from (%.2f %.2f %.2f) surf %ld wp %d for wp %d (%.2f %.2f %.2f) surf %ld: %.2f away, %.2f up; "
+					"link %d good %d; %d of %d nodes; find %d build %d valid %d steps %d closest %.2f; bipeds by goal %d by start %d; discs %d start in %d goal in %d", start.x, start.y, start.z,
+					start_surface_index, (int)brain->from_waypoint, (int)brain->route[brain->route_position],
+					waypoint->point.x, waypoint->point.y, waypoint->point.z, (long)waypoint->surface_index,
+					bots_distance3d(&start, &waypoint->point), waypoint->point.z - start.z, (int)lab_link,
+					lab_link != NONE ? (int)bots_route.waypoints[brain->from_waypoint].link_good[lab_link] : -1,
+					(int)state.node_count, (int)PATH_NODE_LIST_SIZE, (int)lab_find, (int)lab_build, (int)result.valid, (int)result.step_count, (double)state.closest_distance, (int)lab_goal_bipeds, (int)lab_start_bipeds, (int)lab_discs, (int)lab_start_in, (int)lab_goal_in);
+		}
+#endif
 		bots_route.searches_failed++;
 		bots_hop_failed(brain, now, TRUE);
 		return;
@@ -4122,7 +4243,7 @@ static void bots_search(
 		}
 	}
 not_straight:
-#if defined(OXBOX_TEST_BOTS)
+#if defined(OXBOX_TEST_BOTS) || defined(BOTS_LAB_SEARCH)
 	{
 		/* (test builds: where the searches that won't finish end, for the jumps and ledges) */
 		static long logged;
@@ -4150,8 +4271,11 @@ not_straight:
 	{
 		/* (no closer than where the bot is: a wall, a floor it has no way to) */
 		bots_route.searches_failed++;
-#if defined(OXBOX_TEST_BOTS)
+#if defined(OXBOX_TEST_BOTS) || defined(BOTS_LAB_SEARCH)
 		bots_route.failed_stall++;
+#endif
+#if defined(BOTS_LAB_SEARCH)
+		bots_lab_crowd(unit_index, &start, &waypoint->point, 1);
 #endif
 		bots_hop_failed(brain, now, TRUE);
 		return;
@@ -4162,8 +4286,11 @@ not_straight:
 	{
 		/* (the closest it gets is under the waypoint, or over it: a ledge, a floor it has no way up or down to) */
 		bots_route.searches_failed++;
-#if defined(OXBOX_TEST_BOTS)
+#if defined(OXBOX_TEST_BOTS) || defined(BOTS_LAB_SEARCH)
 		bots_route.failed_ledge++;
+#endif
+#if defined(BOTS_LAB_SEARCH)
+		bots_lab_crowd(unit_index, &start, &waypoint->point, 2);
 #endif
 		bots_hop_failed(brain, now, TRUE);
 		return;
@@ -4174,8 +4301,11 @@ not_straight:
 		if (++brain->hop_stalls >= 2)
 		{
 			bots_route.searches_failed++;
-#if defined(OXBOX_TEST_BOTS)
+#if defined(OXBOX_TEST_BOTS) || defined(BOTS_LAB_SEARCH)
 			bots_route.failed_stall++;
+#endif
+#if defined(BOTS_LAB_SEARCH)
+			bots_lab_crowd(unit_index, &start, &waypoint->point, 1);
 #endif
 			bots_hop_failed(brain, now, FALSE);
 			return;
@@ -5009,10 +5139,26 @@ static void bots_report(
 		bots_route.walk_cycles_maximum = bots_route.search_cycles_maximum = bots_route.fight_cycles_maximum = 0;
 		bots_route.sightings = bots_route.firing_ticks = bots_route.grenades = bots_route.melees = bots_route.pickups = 0;
 		bots_route.carrier_drops = 0;
-#if defined(OXBOX_TEST_BOTS)
+#if defined(OXBOX_TEST_BOTS) || defined(BOTS_LAB_SEARCH)
 		bots_log("bots 10s:failed searches: %ld no path, %ld ledges, %ld no closer; %ld onto teleporters; "
 			"%ld kept off a cliff", bots_route.failed_no_path, bots_route.failed_ledge, bots_route.failed_stall,
 			bots_route.teleport_hops, bots_route.edge_stops);
+#if defined(BOTS_LAB_SEARCH)
+		bots_log("bots lab: obstacle failures: %ld a biped by the waypoint, %ld one by the bot, %ld other",
+			bots_route.lab_goal_crowded, bots_route.lab_start_crowded, bots_route.lab_other);
+		bots_route.lab_goal_crowded = bots_route.lab_start_crowded = bots_route.lab_other = 0;
+		bots_log("bots lab: plan retries without objects %ld (%ld found)", bots_route.lab_retries, bots_route.lab_retries_found);
+		bots_route.lab_retries = bots_route.lab_retries_found = 0;
+		bots_log("bots lab: crowd (by waypoint/by bot/clear): no path %ld %ld %ld, no closer %ld %ld %ld, ledge %ld %ld %ld",
+			bots_lab_crowd_counts[0][0], bots_lab_crowd_counts[0][1], bots_lab_crowd_counts[0][2],
+			bots_lab_crowd_counts[1][0], bots_lab_crowd_counts[1][1], bots_lab_crowd_counts[1][2],
+			bots_lab_crowd_counts[2][0], bots_lab_crowd_counts[2][1], bots_lab_crowd_counts[2][2]);
+		csmemset(bots_lab_crowd_counts, 0, sizeof(bots_lab_crowd_counts));
+		bots_log("bots lab: discs: build failed: start in %ld, goal in %ld, elsewhere %ld, none %ld; no steps: %ld %ld %ld %ld",
+			bots_lab_disc_counts[0], bots_lab_disc_counts[1], bots_lab_disc_counts[2], bots_lab_disc_counts[3],
+			bots_lab_disc_counts[4], bots_lab_disc_counts[5], bots_lab_disc_counts[6], bots_lab_disc_counts[7]);
+		csmemset(bots_lab_disc_counts, 0, sizeof(bots_lab_disc_counts));
+#endif
 		bots_route.failed_no_path = bots_route.failed_ledge = bots_route.failed_stall = bots_route.teleport_hops = 0;
 		bots_route.edge_stops = 0;
 #endif

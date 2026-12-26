@@ -2354,8 +2354,8 @@ static void stream_free(struct stream *stream)
 		unsigned long now = p2p_now();
 
 		STREAM_END(stream, stream->kcp && stream->kcp->state == (IUINT32)-1 ? 't' : 'p');
-		platform_log("Internet play: %s %s: %s game connection ended after %lu s: %s (heard %lu ms before; "
-			"round trip %lu ms; unacked %u, waiting %u, resent %u, smoothed %d ms)",
+		platform_log("Internet play: %s %s: %s game connection ended after %lu s: %s (heard %lu ms before, "
+			"round trip %lu, unacked %u, waiting %u, resent %u, smoothed %d)",
 			peer->is_host && !peer->is_player ? "host" : "player", peer->name,
 			stream->outgoing ? "this machine's" : "its", (now - stream->created_time) / 1000,
 			stream_end_cause(stream->end_cause), now - peer->heard_time, peer->round_trip,

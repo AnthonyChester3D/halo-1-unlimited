@@ -182,8 +182,8 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 				oxbox_round_dump();
 			}
 #endif
-			platform_log("mem %lus: free %lu KB, C heap %lu KB (peak %lu KB, %lu blocks), game heap %lu KB (peak %lu KB), text cache misses %lu; "
-				"textures read %lu (%lu KB), sounds read %lu", t / 1000,
+			platform_log("mem %lus: free %lu KB, C heap %lu KB (peak %lu, %lu blocks), game %lu KB (peak %lu), text misses %lu; "
+				"textures %lu (%lu KB), sounds %lu", t / 1000,
 				memory.dwAvailPhys / 1024, oxbox_heap_live / 1024, oxbox_heap_peak / 1024, oxbox_heap_blocks,
 				oxbox_system_live / 1024, oxbox_system_peak / 1024, oxbox_text_cache_misses,
 				oxbox_texture_reads - texture_reads_before, (oxbox_texture_read_bytes - texture_bytes_before) / 1024,

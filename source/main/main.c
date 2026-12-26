@@ -3654,9 +3654,9 @@ static void frame_probe_end(
 	{
 		void platform_log(char const *format, ...);
 
-		platform_log("long frame: %ld ms at %lu s (%ld ticks): input %ld, network %ld, menus %ld, network end %ld, ticks %ld, "
-			"camera %ld, drawing %ld, gpu wait %ld, present %ld ms; textures read %lu (%lu KB, %lu waited for), sounds read %lu "
-			"(%lu KB); game sockets sent %lu B, got %lu B%s",
+		platform_log("long frame: %ld ms at %lu s (%ld ticks): input %ld, net %ld, menus %ld, net end %ld, ticks %ld, "
+			"camera %ld, draw %ld, gpu wait %ld, present %ld; textures %lu (%lu KB, %lu waited), sounds %lu "
+			"(%lu KB); sent %lu B, got %lu B%s",
 			total, system_milliseconds() / 1000, game_time_get() - frame_probe_ticks_before,
 			ms[_frame_probe_input], ms[_frame_probe_network], ms[_frame_probe_menus], ms[_frame_probe_network_end],
 			ms[_frame_probe_ticks], ms[_frame_probe_camera], ms[_frame_probe_drawing], ms[_frame_probe_gpu_wait],
@@ -3665,7 +3665,7 @@ static void frame_probe_end(
 			oxbox_texture_blocking_reads - frame_probe_reads_before[2], oxbox_sound_reads - frame_probe_reads_before[3],
 			(oxbox_sound_read_bytes - frame_probe_reads_before[4]) / 1024,
 			oxbox_net_bytes_sent - frame_probe_net_before[0], oxbox_net_bytes_received - frame_probe_net_before[1],
-			unlogged ? " (and more over 100 ms since the last line)" : "");
+			unlogged ? " (+ more unlogged)" : "");
 		unlogged = 0;
 	}
 }

@@ -32,7 +32,7 @@ void oxbox_net_test_notice(const char *line)
 /* transport_initialize's, when the network didn't start (no address in 10 seconds, or none to be had) */
 void oxbox_net_test_no_network(unsigned long status)
 {
-	platform_log("nettest: no network (status %lu): the cable, or the dashboard's network settings?", status);
+	platform_log("nettest: no network (status %lu): cable or network settings?", status);
 }
 
 #endif

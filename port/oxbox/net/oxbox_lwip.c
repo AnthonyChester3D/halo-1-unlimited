@@ -277,8 +277,9 @@ void oxbox_lwip_log_stats(void)
 			goto tcp;
 		said = trouble;
 	}
-	platform_log("net: link xmit %u recv %u drop %u err %u | ip drop %u | tcp xmit %u recv %u fw %u drop %u memerr %u | "
-		"udp xmit %u recv %u drop %u | mem used %u max %u err %u", (unsigned)lwip_stats.link.xmit,
+	/* (sent/received) */
+	platform_log("net: link %u/%u drop %u err %u, ip drop %u, tcp %u/%u fw %u drop %u memerr %u, "
+		"udp %u/%u drop %u, mem %u max %u err %u", (unsigned)lwip_stats.link.xmit,
 		(unsigned)lwip_stats.link.recv, (unsigned)lwip_stats.link.drop, (unsigned)lwip_stats.link.err,
 		(unsigned)lwip_stats.ip.drop, (unsigned)lwip_stats.tcp.xmit, (unsigned)lwip_stats.tcp.recv,
 		(unsigned)lwip_stats.tcp.fw, (unsigned)lwip_stats.tcp.drop, (unsigned)lwip_stats.tcp.memerr,
