@@ -4599,7 +4599,7 @@ void objects_report_bodies(
 		active += TEST_FLAG(header->flags, _object_header_active_bit) != 0;
 		oldest = MAX(oldest, now - ((struct unit_datum *)object)->unit.time_of_death);
 	}
-	platform_log("co-op bodies (%s): %d (%d garbage, %d active), oldest %ld s; objects %d, garbage active %d, gone %ld", machine, bodies, garbage, active, oldest / TICKS_PER_SECOND, object_header_data->actual_count,
+	platform_log("co-op bodies (%s): %d (%d garbage, %d active), oldest %ld s; objects %d, garbage %d, gone %ld", machine, bodies, garbage, active, oldest / TICKS_PER_SECOND, object_header_data->actual_count,
 		object_globals->active_garbage_object_count, objects_garbage_collected_total - collected_before);
 	collected_before = objects_garbage_collected_total;
 }

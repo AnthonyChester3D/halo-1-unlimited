@@ -1761,7 +1761,12 @@ static boolean network_game_client_handle_message_server_remove_player_ingame(
 				_network_game_packet_class_ingame))
 			{
 #if defined(OXBOX_CROSSPLAY)
-				removal.player.machine_index = (char)crossplay_machine_from_pc(removal.player.machine_index, FALSE);
+				/* (v1.334: numbered if it wasn't, as the add does: an Xbox host's machines are numbered only when they
+				join a game in progress, so since v1.299 the removal of anyone there from the lobby or the level's start
+				found NONE and removed nobody: the host's own client never had the leaver quit, its body stood where
+				it was, and a console that came back as the same machine wasn't added either, so the host took its
+				players as unchanged and sent it none of the objects made before it came: no enemies until a revert) */
+				removal.player.machine_index = (char)crossplay_machine_from_pc(removal.player.machine_index, TRUE);
 #endif
 				/* (nor one it cannot remove) */
 				if (!network_game_client_remove_player(client, &removal.player, removal.reason))

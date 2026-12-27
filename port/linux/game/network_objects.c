@@ -2389,10 +2389,10 @@ void network_objects_host_tick(
 				short slot, carried = 0;
 
 				for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++) carried += unit->unit.weapon_object_indices[slot] != NONE;
-				platform_log("netobj: host: unit %08lx %s p%ld, %d weapons (1st %08lx), %s%s, sent %ld (now %ld)",
+				platform_log("netobj: host: unit %08lx %s p%ld, %d weap (%08lx), %s%s, sent %ld (%ld)",
 					units.index, TEST_FLAG(_object_mask_vehicle, unit->object.type) ? "vehicle" : "biped",
 					(long)unit->unit.player_index, carried, unit->unit.weapon_object_indices[0],
-					distributed_object_networked(units.index) ? "networked" : "NOT networked",
+					distributed_object_networked(units.index) ? "net" : "NOT net",
 					TEST_FLAG(unit->object.damage_flags, _object_dead_bit) ? ", dead" : "",
 					objects_host_inventories[DATUM_INDEX_TO_ABSOLUTE_INDEX(units.index)].time, game_time_get());
 				listed++;
@@ -3558,7 +3558,7 @@ static void distributed_client_apply_inventory(
 			platform_log("netobj: inv of %08lx not taken: here %08lx (type %d), host %08lx; %s",
 				inventory->unit_index, header ? (((long)header->identifier << 16) | absolute) : NONE,
 				header ? header->type : NONE, in_range ? objects_client_has[absolute] : NONE,
-				objects_client_synchronized ? "synchronized" : "not synchronized");
+				objects_client_synchronized ? "synced" : "not synced");
 		}
 #endif
 		return;
@@ -3626,7 +3626,7 @@ static void distributed_client_apply_inventory(
 						inventory->unit_index, wanted_index,
 						absolute >= 0 && absolute < MAXIMUM_TRACKED_OBJECTS && object_try_and_get(wanted_index) ? wanted_index : NONE,
 						absolute >= 0 && absolute < MAXIMUM_TRACKED_OBJECTS ? objects_client_has[absolute] : NONE,
-						objects_client_synchronized ? "synchronized" : "not synchronized", pool));
+						objects_client_synchronized ? "synced" : "not synced", pool));
 				}
 			}
 #endif
@@ -4257,9 +4257,9 @@ void network_objects_client_tick(
 
 		objects_diagnostic_pool(pool);
 		platform_log("netobj: client: %ld made, %ld deleted, %ld failed, %ld own gone, %ld own short; %s; %s; "
-			"actors left out %ld of %ld", objects_statistics.creates, objects_statistics.deletes,
+			"actors out %ld/%ld", objects_statistics.creates, objects_statistics.deletes,
 			objects_statistics.create_failures, objects_statistics.own_objects_removed, objects_statistics.own_failures,
-			objects_client_synchronized ? "synchronized" : "not synchronized", pool, network_distributed_actor_updates[1],
+			objects_client_synchronized ? "synced" : "not synced", pool, network_distributed_actor_updates[1],
 			network_distributed_actor_updates[0]);
 	}
 #endif
