@@ -209,17 +209,11 @@ more in each of CLIENT_OVERLOADED_FRAMES frames in a row runs at most CLIENT_OVE
 leftover time dropped, until a frame wants fewer: it falls behind the host, whose next update (once a second at
 least) moves its clock up to the host's when it's a second behind (network_client_manager.c), and the host's state
 places everyone again. A hitch (one long frame) still catches up in full. */
-/* (v1.334: a host others have joined, too, at most HOST_OVERLOADED_MAXIMUM_TICKS a frame: Llama's co-op night, b40,
-c10 and c20's big fights cost the host 40-70 ms a tick, and catching up ran ~6 ticks a frame, 2-6 frames a second,
-the game at half speed all the same. Held back, it runs about as fast and draws two to three times as often. Clients
-already ran ahead of a slow host (their clocks only ever jump forward to the host's, and the speed check looks at
-how fast they tick, not where). Not in the perf sweep, whose host keeps real time.) */
 enum
 {
 	CLIENT_OVERLOADED_TICKS = 4,
 	CLIENT_OVERLOADED_FRAMES = 3,
-	CLIENT_OVERLOADED_MAXIMUM_TICKS = 3,
-	HOST_OVERLOADED_MAXIMUM_TICKS = 2
+	CLIENT_OVERLOADED_MAXIMUM_TICKS = 3
 };
 
 static struct
@@ -236,17 +230,14 @@ static void client_overload_reset(
 	csmemset(&client_overload, 0, sizeof(client_overload));
 }
 
-/* a client's (or a joined host's) frame wanted this many ticks; held back, it stays so while it wants more than
-the most it is allowed */
+/* a client's frame wanted this many ticks */
 static void client_overload_note(
-	long wanted,
-	long most)
+	long wanted)
 {
 	void platform_log(char const *format, ...);
 	unsigned long system_milliseconds(void);
 
-	if (wanted >= CLIENT_OVERLOADED_TICKS ||
-		(client_overload.frames >= CLIENT_OVERLOADED_FRAMES && wanted > most))
+	if (wanted >= CLIENT_OVERLOADED_TICKS)
 	{
 		if (client_overload.frames < CLIENT_OVERLOADED_FRAMES)
 		{
@@ -254,17 +245,18 @@ static void client_overload_note(
 			{
 				client_overload.since = system_milliseconds();
 				client_overload.dropped = 0;
-				platform_log("ticks: over a frame (%ld wanted): at most %ld a frame", wanted, most);
+				platform_log("ticks: they cost more than a frame (%ld wanted): at most %d a frame", wanted,
+					(int)CLIENT_OVERLOADED_MAXIMUM_TICKS);
 			}
 		}
 		else
-			client_overload.dropped += wanted - most;
+			client_overload.dropped += wanted - CLIENT_OVERLOADED_MAXIMUM_TICKS;
 	}
 	else
 	{
 		if (client_overload.frames >= CLIENT_OVERLOADED_FRAMES)
 		{
-			platform_log("ticks: keeping up after %lu ms held back (%ld dropped)",
+			platform_log("ticks: this client keeps up again after %lu ms held back (%ld ticks dropped)",
 				system_milliseconds() - client_overload.since, client_overload.dropped);
 		}
 		client_overload.frames = 0;
@@ -467,9 +459,6 @@ void game_time_update(
 		long connection;
 		long ticks_elapsed;
 		real ticks_per_second = game_time_globals->speed*TICKS_PER_SECOND;
-#if defined(HALO_XBOX_TARGET)
-		boolean host_joined = FALSE;   /* (a host others have joined, outside the perf sweep) */
-#endif
 
 		/* The native builds draw several frames per tick
 		(port/linux/game/render_interpolation.c). A frame that runs no tick has
@@ -516,15 +505,6 @@ void game_time_update(
 						connection = SOLO_HOST_MAXIMUM_TICKS;
 						break;
 					}
-					/* (v1.334: and one others have joined, held back while its ticks cost more than a frame) */
-					connection = TICKS_PER_SECOND;
-					if (game && !oxbox_setting_perf_sweep)
-					{
-						host_joined = TRUE;
-						if (client_overload.frames >= CLIENT_OVERLOADED_FRAMES)
-							connection = HOST_OVERLOADED_MAXIMUM_TICKS;
-					}
-					break;
 				}
 #endif
 			case _game_connection_network_client:
@@ -557,9 +537,7 @@ void game_time_update(
 #if defined(HALO_XBOX_TARGET)
 			/* (a client waiting for the host's first update runs no tick: not counted) */
 			if (game_connection() == _game_connection_network_client && !game_time_held())
-				client_overload_note(ticks_elapsed, CLIENT_OVERLOADED_MAXIMUM_TICKS);
-			else if (host_joined)
-				client_overload_note(ticks_elapsed, HOST_OVERLOADED_MAXIMUM_TICKS);
+				client_overload_note(ticks_elapsed);
 #endif
 			if (ticks_elapsed > connection)
 			{
