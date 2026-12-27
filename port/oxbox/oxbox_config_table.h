@@ -94,7 +94,7 @@
 { "network.coop_public", _oxbox_config_boolean, "false" },
 { "network.coop_friendly_fire", _oxbox_config_string, "\"on\"" },
 { "network.coop_player_collisions", _oxbox_config_boolean, "true" },
-{ "network.coop_enemies_mode", _oxbox_config_string, "\"per_player\"" },
+{ "network.coop_enemies_mode", _oxbox_config_string, "\"none\"" },
 { "network.coop_enemies", _oxbox_config_integer, "50" },
 { "network.coop_enemies_multiplier", _oxbox_config_integer, "2" },
 { "network.brokers_file", _oxbox_config_string, "\"brokers.txt\"" },
