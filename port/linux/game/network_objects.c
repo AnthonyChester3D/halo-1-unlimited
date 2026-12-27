@@ -372,8 +372,10 @@ static struct
 	long time;
 	long ammunition_time;
 	long carried_time;
-	short repeats;
 } objects_host_inventories[MAXIMUM_TRACKED_OBJECTS];
+/* (H1U: the repeats in a byte table of their own: a short in the struct above padded it 4 bytes an object, 8 KB of the
+Xbox's resident memory) */
+static byte objects_host_inventory_repeats[MAXIMUM_TRACKED_OBJECTS];
 /* ... each client machine, found once a tick: where its players' living
 units are, those units, and the vehicles they drive (with the player's
 absolute index); and where every player's living unit is, for a machine
@@ -1949,13 +1951,13 @@ static void distributed_host_send_inventories(
 		ammunition) */
 		weapons_checksum = distributed_checksum(inventory, (long)offsetof(struct distributed_inventory, rounds_total));
 		if (objects_host_inventories[absolute_index].weapons_checksum != weapons_checksum)
-			objects_host_inventories[absolute_index].repeats = INVENTORY_REPEATS + 1;
-		if (objects_host_inventories[absolute_index].repeats > 0 ||
+			objects_host_inventory_repeats[absolute_index] = INVENTORY_REPEATS + 1;
+		if (objects_host_inventory_repeats[absolute_index] > 0 ||
 			game_time_get() - objects_host_inventories[absolute_index].time >= INVENTORY_REFRESH_TICKS)
 		{
 			kind = _host_inventory_to_all;
-			if (objects_host_inventories[absolute_index].repeats > 0)
-				objects_host_inventories[absolute_index].repeats--;
+			if (objects_host_inventory_repeats[absolute_index] > 0)
+				objects_host_inventory_repeats[absolute_index]--;
 			objects_host_inventories[absolute_index].time = game_time_get();
 			objects_host_inventories[absolute_index].ammunition_time = NONE;
 		}
@@ -4241,6 +4243,7 @@ void network_objects_new_game(
 	short index;
 
 	csmemset(objects_host_inventories, 0, sizeof(objects_host_inventories));
+	csmemset(objects_host_inventory_repeats, 0, sizeof(objects_host_inventory_repeats));
 #if defined(HALO_XBOX_TARGET)
 	csmemset(&objects_client_inventory_counts, 0, sizeof(objects_client_inventory_counts));
 	csmemset(objects_host_inventory_entries_sent, 0, sizeof(objects_host_inventory_entries_sent));
