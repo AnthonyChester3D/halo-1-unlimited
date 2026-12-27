@@ -1456,6 +1456,8 @@ They are resent every OBJECT_REFRESH_TICKS so a late joiner hears them. */
 enum
 {
 	MAXIMUM_LOOPING_SOUNDS = 32,
+	LOOPING_SOUND_STOP_INTERVAL_TICKS = TICKS_PER_SECOND / 2,
+	LOOPING_SOUND_STOP_RETRIES = 3,
 };
 
 static struct
@@ -1465,6 +1467,28 @@ static struct
 	real scale;
 } host_looping_sounds[MAXIMUM_LOOPING_SOUNDS];
 static short host_looping_sound_count;
+
+/* A burst of lost packets can take all the consecutive copies of a stop.
+Send it again as a new event, unless the scripts start the sound again. */
+static struct
+{
+	long definition_index;
+	short ticks;
+	short retries;
+} host_looping_sound_stops[MAXIMUM_LOOPING_SOUNDS];
+static short host_looping_sound_stop_count;
+
+/* client: the looping sounds that play once (a cutscene's music or
+dialogue: fake impulse ones) the host's events started here. One that is no
+longer playing here has played out, but the host's copy can play on longer
+(a dedicated server, which renders no sound, never finishes it), and its
+resends would start it again from the beginning, over and over. The host's
+stop forgets it, so the scripts can start it again. */
+static struct
+{
+	long definition_indices[MAXIMUM_LOOPING_SOUNDS];
+	short count;
+} client_looping_sounds;
 
 static void host_send_object_names(
 	void)
@@ -1881,6 +1905,43 @@ static void client_apply_scenery_animation(
 		scenery_animation_start_at_frame(scenery_index, event->tag_index, animation->name, event->frame);
 }
 
+/* index of the looping sound in client_looping_sounds, or NONE */
+static short client_looping_sound_find(
+	long definition_index)
+{
+	short index;
+
+	for (index = 0; index < client_looping_sounds.count; index++)
+	{
+		if (client_looping_sounds.definition_indices[index] == definition_index)
+			return index;
+	}
+	return NONE;
+}
+
+static void client_looping_sound_started(
+	long definition_index)
+{
+	struct looping_sound_definition *definition = looping_sound_definition_get(definition_index);
+
+	if (TEST_FLAG(definition->flags, _looping_sound_fake_impulse_sound_bit) &&
+		definition->runtime_scripting_sound_index != NONE &&
+		client_looping_sound_find(definition_index) == NONE &&
+		client_looping_sounds.count < MAXIMUM_LOOPING_SOUNDS)
+	{
+		client_looping_sounds.definition_indices[client_looping_sounds.count++] = definition_index;
+	}
+}
+
+static void client_looping_sound_forget(
+	long definition_index)
+{
+	short index = client_looping_sound_find(definition_index);
+
+	if (index != NONE)
+		client_looping_sounds.definition_indices[index] = client_looping_sounds.definition_indices[--client_looping_sounds.count];
+}
+
 static void client_apply_sound(
 	struct distributed_coop_event const *event)
 {
@@ -1899,16 +1960,22 @@ static void client_apply_sound(
 		}
 		break;
 	case _coop_sound_looping_start:
-		/* a resent sound that is already playing here is left alone */
+		/* a resent sound that is already playing here is left alone, and so
+		is one that has played out here (client_looping_sounds) */
 		if (distributed_tag_of_group(event->tag_index, LOOPING_SOUND_DEFINITION_TAG) &&
-			looping_sound_definition_get(event->tag_index)->runtime_scripting_sound_index == NONE)
+			looping_sound_definition_get(event->tag_index)->runtime_scripting_sound_index == NONE &&
+			client_looping_sound_find(event->tag_index) == NONE)
 		{
 			scripted_looping_sound_start(event->tag_index, object_index, scale);
+			client_looping_sound_started(event->tag_index);
 		}
 		break;
 	case _coop_sound_looping_stop:
 		if (distributed_tag_of_group(event->tag_index, LOOPING_SOUND_DEFINITION_TAG))
+		{
+			client_looping_sound_forget(event->tag_index);
 			scripted_looping_sound_stop(event->tag_index);
+		}
 		break;
 	default:
 		break;
@@ -2295,6 +2362,8 @@ void network_coop_new_game(
 	csmemset(&players_vitality, 0, sizeof(players_vitality));
 	host_attachment_count = 0;
 	host_looping_sound_count = 0;
+	host_looping_sound_stop_count = 0;
+	client_looping_sounds.count = 0;
 	host_hud_state.objective = NONE;
 	host_hud_state.nav_point_count = 0;
 	skip_vote_clear();
@@ -2781,6 +2850,32 @@ static short host_looping_sound_find(
 	return NONE;
 }
 
+static void host_resend_looping_sound_stops(
+	void)
+{
+	short index;
+
+	for (index = host_looping_sound_stop_count - 1; index >= 0; index--)
+	{
+		struct distributed_coop_event *event;
+
+		if (host_looping_sound_stops[index].ticks > 1)
+		{
+			host_looping_sound_stops[index].ticks--;
+			continue;
+		}
+		event = event_new(_coop_event_sound);
+		if (!event)
+			return;
+		event->type = _coop_sound_looping_stop;
+		event->tag_index = host_looping_sound_stops[index].definition_index;
+		if (--host_looping_sound_stops[index].retries)
+			host_looping_sound_stops[index].ticks = LOOPING_SOUND_STOP_INTERVAL_TICKS;
+		else
+			host_looping_sound_stops[index] = host_looping_sound_stops[--host_looping_sound_stop_count];
+	}
+}
+
 /* host, each tick: a looping sound that stopped without the scripts
 stopping it (it ended, or a skipped cutscene's revert took it) is stopped on
 the clients too; the rest are started again with the resent state */
@@ -2789,6 +2884,7 @@ static void host_send_looping_sounds(
 {
 	short index = 0;
 
+	host_resend_looping_sound_stops();
 	while (index < host_looping_sound_count)
 	{
 		long definition_index = host_looping_sounds[index].definition_index;
@@ -2796,12 +2892,12 @@ static void host_send_looping_sounds(
 
 		if (looping_sound_definition_get(definition_index)->runtime_scripting_sound_index == NONE)
 		{
-			if ((event = event_new(_coop_event_sound)) != NULL)
-			{
-				event->type = _coop_sound_looping_stop;
-				event->tag_index = definition_index;
-			}
-			host_looping_sounds[index] = host_looping_sounds[--host_looping_sound_count];
+			short count = host_looping_sound_count;
+
+			network_coop_note_sound(_coop_sound_looping_stop, definition_index, NONE, 0.0f);
+			/* (if both queues were full the sound is still here for the next tick) */
+			if (host_looping_sound_count == count)
+				index++;
 			continue;
 		}
 		if (host_resend.refresh && (event = event_new(_coop_event_sound)) != NULL)
@@ -2824,20 +2920,43 @@ void network_coop_note_sound(
 	struct distributed_coop_event *event = event_new(_coop_event_sound);
 	short index;
 
-	if (!event)
+	/* (the host still has to remember starts and stops when the queue is full) */
+	if (event)
+	{
+		event->type = (byte)kind;
+		event->tag_index = definition_index;
+		event->object_index = object_index;
+		event->reals[0] = scale;
+	}
+	else if (!coop_host())
 		return;
-	event->type = (byte)kind;
-	event->tag_index = definition_index;
-	event->object_index = object_index;
-	event->reals[0] = scale;
 
 	index = host_looping_sound_find(definition_index);
 	if (kind == _coop_sound_looping_stop && index != NONE)
 	{
+		if (!event && host_looping_sound_stop_count == MAXIMUM_LOOPING_SOUNDS)
+			return;
 		host_looping_sounds[index] = host_looping_sounds[--host_looping_sound_count];
+		if (host_looping_sound_stop_count < MAXIMUM_LOOPING_SOUNDS)
+		{
+			index = host_looping_sound_stop_count++;
+			host_looping_sound_stops[index].definition_index = definition_index;
+			host_looping_sound_stops[index].ticks = event ? LOOPING_SOUND_STOP_INTERVAL_TICKS : 0;
+			host_looping_sound_stops[index].retries = LOOPING_SOUND_STOP_RETRIES;
+		}
 	}
 	else if (kind == _coop_sound_looping_start)
 	{
+		short stop;
+
+		for (stop = 0; stop < host_looping_sound_stop_count; stop++)
+		{
+			if (host_looping_sound_stops[stop].definition_index == definition_index)
+			{
+				host_looping_sound_stops[stop] = host_looping_sound_stops[--host_looping_sound_stop_count];
+				break;
+			}
+		}
 		if (index == NONE && host_looping_sound_count < MAXIMUM_LOOPING_SOUNDS)
 			index = host_looping_sound_count++;
 		if (index != NONE)
@@ -3624,7 +3743,7 @@ void network_coop_handle_object_transforms(
 		distributed_vector_unpack(&transform->forward, DISTRIBUTED_UNIT_SCALE, &forward);
 		distributed_vector_unpack(&transform->up, DISTRIBUTED_UNIT_SCALE, &up);
 		if (distributed_point_valid(&transform->position, UNIT_WORLD_BOUND) && distributed_axes_make_valid(&forward, &up))
-			object_set_position(object_index, &transform->position, &forward, &up);
+			network_objects_set_position(object_index, &transform->position, &forward, &up);
 	}
 }
 
