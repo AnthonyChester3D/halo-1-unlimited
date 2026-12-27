@@ -1034,8 +1034,8 @@ static void distributed_traffic_report(
 
 		/* (KB a second: a machine's on average and the busiest's; the kinds' over all machines, network_distributed.h's
 		numbers) */
-		platform_log("net up %lds: %ld machines, %lu.%lu KB/s each (most %lu.%lu), %lu sends/s each, %lu%% reliable; "
-			"kinds KB/s:%s", seconds, machines,
+		platform_log("net up %lds: %ld machines, %lu.%lu KB/s each (most %lu.%lu), %lu sends/s, %lu%% reliable; "
+			"kinds:%s", seconds, machines,
 			total * 10 / 1024 / (unsigned long)machines / (unsigned long)seconds / 10,
 			total * 10 / 1024 / (unsigned long)machines / (unsigned long)seconds % 10,
 			most * 10 / 1024 / (unsigned long)seconds / 10, most * 10 / 1024 / (unsigned long)seconds % 10,

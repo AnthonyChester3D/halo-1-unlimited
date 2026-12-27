@@ -3654,9 +3654,9 @@ static void frame_probe_end(
 	{
 		void platform_log(char const *format, ...);
 
-		platform_log("long frame: %ld ms at %lu s (%ld ticks): input %ld, net %ld, menus %ld, net end %ld, ticks %ld, "
-			"camera %ld, draw %ld, gpu wait %ld, present %ld; textures %lu (%lu KB, %lu waited), sounds %lu "
-			"(%lu KB); sent %lu B, got %lu B%s",
+		platform_log("long frame: %ld ms at %lu s (%ld ticks): in %ld, net %ld, menus %ld, net end %ld, ticks %ld, "
+			"cam %ld, draw %ld, gpu %ld, present %ld; textures %lu (%lu KB, %lu waited), sounds %lu "
+			"(%lu KB); sent %lu, got %lu B%s",
 			total, system_milliseconds() / 1000, game_time_get() - frame_probe_ticks_before,
 			ms[_frame_probe_input], ms[_frame_probe_network], ms[_frame_probe_menus], ms[_frame_probe_network_end],
 			ms[_frame_probe_ticks], ms[_frame_probe_camera], ms[_frame_probe_drawing], ms[_frame_probe_gpu_wait],

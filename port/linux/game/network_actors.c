@@ -475,7 +475,7 @@ static boolean actor_state_apply(
 		void platform_log(char const *format, ...);
 
 		left_down_said = state->unit_index;
-		platform_log("co-op: %08lx dead here, alive on the host: left down", state->unit_index);
+		platform_log("co-op: %08lx dead here, alive at host: left", state->unit_index);
 	}
 	if (!actor_unit_valid(state->unit_index) ||
 		state->animation_state >= NUMBER_OF_UNIT_ANIMATION_STATES ||
