@@ -409,6 +409,9 @@ moves); TRUE when it was put there */
 boolean network_objects_reconcile(long object_index, real_point3d const *position, real_vector3d const *forward,
 	real_vector3d const *up, real_vector3d const *velocity, real_vector3d const *angular_velocity,
 	real blend_distance);
+/* object_set_position, and the object's children moved with it at once */
+void network_objects_set_position(long object_index, real_point3d const *position, real_vector3d const *forward,
+	real_vector3d const *up);
 /* a unit in the vehicle's seat as the host has it (NONE: in none) */
 void network_objects_set_seat(long unit_index, long vehicle_index, short seat_index);
 /* (the host) the ticks between sends to a machine of a unit at position, by

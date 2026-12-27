@@ -903,6 +903,22 @@ static boolean distributed_object_follows_host(
 	return (network_coop_active() && cinematic_in_progress()) || distributed_vehicle_unsteered(object_index);
 }
 
+/* object_set_position computes only the object's own nodes, its children's (a held weapon, a seated unit) wait
+for their next update: a frame drawn before that showed them where the object was */
+void network_objects_set_position(
+	long object_index,
+	real_point3d const *position,
+	real_vector3d const *forward,
+	real_vector3d const *up)
+{
+	long child_index;
+
+	object_set_position(object_index, position, forward, up);
+	for (child_index = object_get(object_index)->object.first_child_object_index; child_index != NONE;
+		child_index = object_get(child_index)->object.next_object_index)
+		object_compute_node_matrices_recursive(child_index);
+}
+
 /* (the transform checked) */
 static void distributed_object_move(
 	long object_index,
@@ -921,7 +937,7 @@ static void distributed_object_move(
 	offset.k = object->object.position.z - position->z;
 	LIMP_WHY(4);
 	distributed_body_unfix_pose(object_index);
-	object_set_position(object_index, position, forward, up);
+	network_objects_set_position(object_index, position, forward, up);
 	if (velocity)
 		object->object.translational_velocity = *velocity;
 	if (angular_velocity)
@@ -993,7 +1009,7 @@ boolean network_objects_reconcile(
 		offset.k = object->object.position.z - blended.z;
 		LIMP_WHY(5);
 		distributed_body_unfix_pose(object_index);
-		object_set_position(object_index, &blended, &valid_forward, &valid_up);
+		network_objects_set_position(object_index, &blended, &valid_forward, &valid_up);
 		if (!distributed_object_follows_host(object_index))
 			render_interpolation_correct_object(object_index, &offset);
 	}
@@ -3850,7 +3866,7 @@ static void distributed_client_carry_unsteered_vehicles(
 			matrix4x3_transform_vector(&rotation, &object->object.up, &up);
 		}
 		if (distributed_transform_valid(&position, &forward, &up, NULL, NULL, &forward, &up))
-			object_set_position(iterator.index, &position, &forward, &up);
+			network_objects_set_position(iterator.index, &position, &forward, &up);
 	}
 }
 

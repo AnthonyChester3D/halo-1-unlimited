@@ -3250,7 +3250,7 @@ void network_coop_handle_object_transforms(
 		distributed_vector_unpack(&transform->forward, DISTRIBUTED_UNIT_SCALE, &forward);
 		distributed_vector_unpack(&transform->up, DISTRIBUTED_UNIT_SCALE, &up);
 		if (distributed_point_valid(&transform->position, UNIT_WORLD_BOUND) && distributed_axes_make_valid(&forward, &up))
-			object_set_position(object_index, &transform->position, &forward, &up);
+			network_objects_set_position(object_index, &transform->position, &forward, &up);
 	}
 }
 
