@@ -843,6 +843,10 @@ enum
 	P2P_HARDWARE_ID_SIZE = 33,
 };
 void p2p_hardware_id_sanitize(char *destination, int size, const char *source);
+/* (p2p.h's mark at the head of an Xbox's hardware id) */
+#define SERVER_XBOX_HARDWARE_ID_MARK "0b0c0b0c"
+/* port/linux/src/port_config.c's */
+int config_boolean(const char *name);
 /* console.c's */
 void console_warning(const char *format, ...);
 
@@ -2648,6 +2652,17 @@ address, real address or hardware id) */
 		{
 			network_link_check_pass(machine_index, address.address.long_words[0]);
 			network_link_machine_verified(machine_index, discord_id, sizeof(discord_id), NULL, 0);
+		}
+		/* (nor, on a dedicated server for Xboxes only, a PC: a machine whose hardware id lacks the Xbox's mark, as
+		every Halo 1 Unlimited Xbox's carries: server.crossplay false) */
+		if (halo_server_mode() && !config_boolean("server.crossplay") &&
+			!network_game_server_client_machine_is_local(server, machine) &&
+			address.address.long_words[0] != IPV4_LOOPBACK_ADDRESS &&
+			strncmp(hardware_id, SERVER_XBOX_HARDWARE_ID_MARK, sizeof(SERVER_XBOX_HARDWARE_ID_MARK) - 1))
+		{
+			network_event("refusing a machine @ %s: a PC, and this server is for Xboxes only (server.crossplay false)",
+				transport_address_to_string(&address));
+			return FALSE;
 		}
 		/* (and not one the host banned: its address, hardware id or verified
 		Discord account in bans.txt) */

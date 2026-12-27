@@ -731,7 +731,7 @@ static boolean command_bans(char const *line, long count, char **words)
 /* the settings sv_set may change: a prefix ends with a "." */
 static char const *const settable_settings[] =
 {
-	"server.name", "server.max_players", "server.min_players", "server.password", "server.public",
+	"server.name", "server.max_players", "server.min_players", "server.password", "server.public", "server.crossplay",
 	"server.rotation_fallback", "server.lobby_seconds", "server.postgame_seconds", "server.empty_seconds",
 	"server.idle_minutes", "server.team_start", "server.team_switch",
 	"server.team_switch_cooldown_seconds", "server.motd", "server.frame_rate", "server.web_password",
@@ -747,7 +747,7 @@ static char const *const settable_settings[] =
 	"network.text_chat", "network.voice_lobby", "network.voice_mode", "network.voice_kbps", "network.votekick",
 	"network.vote_end_game", "network.votekick_threshold", "network.votekick_percent", "network.votekick_minutes", "network.votekick_ban_minutes", "network.map_share", "network.map_share_upload",
 	"network.public_address", "network.coop_friendly_fire", "network.coop_player_collisions",
-	"network.coop_ally_friendly_fire", "network.coop_team_wipe", "network.shield_effects", "network.fire_origins",
+	"network.coop_ally_friendly_fire", "network.coop_team_wipe", "network.coop_enemies_mode", "network.shield_effects", "network.fire_origins",
 };
 
 /* those of them the owner's console alone changes (the standard input, the

@@ -1001,6 +1001,11 @@ static const struct config_setting config_settings[] =
 		"leave when nobody is left. Each is a player of a machine of its own, so\n"
 		"PCs see them as well as Xboxes. sv_set and the web page's Status tab\n"
 		"change it while the server runs (not when HALO_SERVER_BOTS sets it)." },
+	{ "server.crossplay", _config_boolean, "true", "HALO_SERVER_CROSSPLAY", _environment_value, _platform_server,
+		"Whether PCs (OpenCE, Halo PC) may join, as well as Halo 1 Unlimited's\n"
+		"Xboxes. false: Xboxes only: a PC is refused at the door (told the game\n"
+		"is closed); one already in stays until it leaves. PCs still see the\n"
+		"server in their browser. Read at each join, so a change takes at once." },
 	{ "server.bots_difficulty", _config_string, "\"normal\"", "HALO_SERVER_BOTS_DIFFICULTY", _environment_value,
 		_platform_server,
 		"The bots' skill: \"easy\", \"normal\", \"heroic\" or \"legendary\" (Halo's own names; \"hard\" still means heroic)." },
