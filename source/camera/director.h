@@ -164,4 +164,8 @@ extern boolean director_camera_switch_fast;
 
 /* ---------- public code */
 
+/* port: a dedicated server with no player of its own while the scripts have the camera: local player 0's director and
+observer run the scripted camera, which a network co-op's clients look through */
+boolean director_dedicated_scripted_camera(void);
+
 #endif // __DIRECTOR_H

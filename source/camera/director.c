@@ -1157,8 +1157,36 @@ void director_update(
 			observer_set_camera(local_player_index, &director->command);
 		}
 	}
+	/* port (dedicated server): no player of its own, yet a network co-op's clients look through the scripts' camera as
+	the host has it (port/linux/game/network_coop.c host_presentation: observer_get_camera(0)). Local player 0's director
+	runs the scripted camera (its timer counted down as for a player: camera_time), and observer_update moves its
+	observer. Without it a cutscene's camera stayed where the level began and the scripts' camera time never ran out */
+	if (director_dedicated_scripted_camera())
+	{
+		struct director *director = director_get(0);
+		struct camera_control controls;
+		struct observer_command command;
+
+		csmemset(&controls, 0, sizeof(controls));
+		csmemset(&command, 0, sizeof(command));
+		if (director->camera_proc != (director_camera_update_proc)scripted_camera_update)
+			director_set_camera(0, (director_camera_update_proc)scripted_camera_update, FALSE);
+		director->camera_proc(director->camera_data, &controls, &command);
+		if (TEST_FLAG(command.flags, _observer_command_valid_bit))
+			director->command = command;
+		else
+			SET_FLAG(director->command.flags, _observer_command_valid_bit, FALSE);
+		observer_set_camera(0, &director->command);
+	}
 
 	return;
+}
+
+/* port: a dedicated server with no player of its own while the scripts have the camera (director_update, observer.c) */
+boolean director_dedicated_scripted_camera(
+	void)
+{
+	return halo_server_mode() && *director_camera_scripted && local_player_get_player_index(0) == NONE;
 }
 
 void director_initialize_for_saved_game(
