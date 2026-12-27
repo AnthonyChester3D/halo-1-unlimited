@@ -760,6 +760,9 @@ void server_rotation_resolve(struct server_entry *entry)
 		if (map_file("d:\\maps", entry->map_name, path, sizeof(path)))
 		{
 			server_map_header(path, &version, &type);
+			/* (a campaign level by its name, a10:coop: its level's path, levels\a10\a10, not a multiplayer map's) */
+			if (type == 0 && !strcmp(entry->gametype, "coop"))
+				snprintf(entry->level, sizeof(entry->level), "levels\\%s\\%s", entry->map_name, entry->map_name);
 			server_rotation_check_kind(entry, type, version);
 			return;
 		}
@@ -835,13 +838,17 @@ static int maps_in_folder(const char *folder, int custom,
 		if (!strcmp(map, "bitmaps") || !strcmp(map, "sounds") || !strcmp(map, "loc") || !strcmp(map, "ui"))
 			continue;
 		snprintf(path, sizeof(path), "%s/%s", folder, name);
-		if (!server_map_header(path, &version, &type) || type != 1 || (custom ? version != 609 : version != 5))
+		/* (multiplayer maps, and the Xbox's campaign levels: played as co-op, levels\<name>\<name>) */
+		if (!server_map_header(path, &version, &type) || (custom ? version != 609 : version != 5) ||
+			(type != 1 && (custom || type != 0)))
 			continue;
 		if (custom)
 			snprintf(level, sizeof(level), "custom_maps\\%s", map);
+		else if (type == 0)
+			snprintf(level, sizeof(level), "levels\\%s\\%s", map, map);
 		else
 			snprintf(level, sizeof(level), "levels\\test\\%s\\%s", map, map);
-		each(context, map, level, custom ? "custom" : "xbox");
+		each(context, map, level, custom ? "custom" : type == 0 ? "campaign" : "xbox");
 		count++;
 	}
 	posix_directory_close(directory);
@@ -868,9 +875,10 @@ static void folder_map_listed(void *context, const char *key)
 	if (!hmp_map_file_path(key, xbox_path, sizeof(xbox_path)))
 		return;
 	platform_translate_path(xbox_path, path, sizeof(path));
-	if (!server_map_header(path, &version, &type) || type != 1 || version != 5)
+	if (!server_map_header(path, &version, &type) || (type != 1 && type != 0) || version != 5)
 		return;
-	listing->each(listing->context, key, key, "folder");
+	/* (a campaign level in a folder: played as co-op) */
+	listing->each(listing->context, key, key, type == 0 ? "campaign" : "folder");
 	listing->count++;
 }
 

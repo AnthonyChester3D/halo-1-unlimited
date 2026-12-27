@@ -163,3 +163,18 @@ test('the editor: lines it doesn\'t know are listed, CTF always has teams, oddba
   assert.strictEqual(h1uGametypeTitle('team_oddball'), 'Team Ball');
   assert.strictEqual(h1uGametypeTitle('elimination'), 'Elimination');
 });
+
+test('a campaign level: by its path (or folder key), co-op only, not in the pool', () => {
+  const list = maps.concat([
+    { name: 'b30', level: 'levels\\b30\\b30', kind: 'campaign', title: 'The Silent Cartographer' },
+    { name: '+Pack/Level 1', level: '+Pack/Level 1', kind: 'campaign', title: 'Level One' },
+  ]);
+  const items = h1uMapItems(list, mapToken, titleOf);
+  const b30 = items.find((item) => item.kind === 'campaign' && item.token === 'levels\\b30\\b30');
+  assert.ok(b30);
+  assert.strictEqual(b30.label, 'The Silent Cartographer (campaign)');
+  assert.deepStrictEqual([...b30.gametypes], ['coop']);
+  assert.ok(items.some((item) => item.kind === 'campaign' && item.token === '+Pack/Level 1'));
+  assert.ok(!items.some((item) => item.kind === 'stock' && item.token === 'b30'));
+  assert.strictEqual(h1uFilterItems(items, 'campaign', '').length, 2);
+});

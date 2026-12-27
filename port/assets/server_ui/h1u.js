@@ -5,7 +5,10 @@
 // - The rotation's map list: a folder map linked to a Custom Edition map (/api/maps' "link") and that map are one
 //   entry, in yellow, under the folder map's title (its info.txt's first line); choosing it adds the Custom Edition
 //   map, which the server hosts linked. Other copies keep their own entries, with where they come from.
-// - Filter buttons (All, Linked, Folder, Custom, Halo's) and a search box above the map list.
+// - Filter buttons (All, Linked, Folder, Custom, Halo's, Campaign) and a search box above the map list.
+// - The campaign's levels (/api/maps' kind "campaign": Halo's, by their level's path, and folder maps' levels) play as
+//   co-op only: choosing one offers the gametype "coop" alone (a Campaign group of the gametype list, hidden for the
+//   other maps). They aren't offered to the pool (the server refuses levels there).
 // - The gametype list: the gametypes the chosen map has first (a folder map's info.txt "Gametypes:" line; Halo's
 //   maps have them all), the others marked "(no flags)" but still there to choose.
 // - Edit on each rotation slot: the slot in the add row, ADD becomes UPDATE (with CANCEL); the slot is replaced in
@@ -68,7 +71,7 @@ function h1uBotsText(mode, count, most = 16) {
   return mode === 'fill' ? `fill ${n}` : String(n);
 }
 
-// /api/maps' maps as the list shows them: {token, label, kind: linked|folder|custom|stock, gametypes: Set|null,
+// /api/maps' maps as the list shows them: {token, label, kind: linked|folder|custom|stock|campaign, gametypes: Set|null,
 // search}, by label
 function h1uMapItems(maps, mapToken, titleOf) {
   const list = Array.isArray(maps) ? maps : [];
@@ -97,6 +100,13 @@ function h1uMapItems(maps, mapToken, titleOf) {
   for (const map of list) {
     if (map.kind === 'folder') continue;
     const token = mapToken(map);
+    if (map.kind === 'campaign') {
+      // (a level by its path, levels\a10\a10, or a folder map's key)
+      const level = String(map.name || '').startsWith('+') ? map.name : String(map.level || `levels\\${map.name}\\${map.name}`);
+      items.push({ token: level, label: `${titleOf(map)} (campaign)`, kind: 'campaign', gametypes: new Set(['coop']),
+        search: `${titleOf(map)} ${map.name} campaign co-op coop`.toLowerCase() });
+      continue;
+    }
     if (map.kind === 'custom') {
       if (linked.has(token.toLowerCase())) continue;
       items.push({ token, label: `${titleOf(map)} (custom)`, kind: 'custom', gametypes: null,
@@ -377,7 +387,8 @@ function h1uServerUi(root) {
   const doc = root.document;
   const $ = (id) => doc.getElementById(id);
   const state = { filter: 'all', search: '', items: [], editing: null, api: null, gametypeChangedOnly: false };
-  const FILTERS = [['all', 'All'], ['linked', 'Linked'], ['folder', 'Folder'], ['custom', 'Custom'], ['stock', "Halo's"]];
+  const FILTERS = [['all', 'All'], ['linked', 'Linked'], ['folder', 'Folder'], ['custom', 'Custom'], ['stock', "Halo's"],
+    ['campaign', 'Campaign']];
 
   function fillMaps() {
     const api = state.api;
@@ -409,7 +420,27 @@ function h1uServerUi(root) {
     if (mapSelect) mapSelect.classList.toggle('h1u-linked', !!item && item.kind === 'linked');
     const files = (api.page.gametypes && api.page.gametypes.files) || [];
     const builtin = (api.page.gametypes && api.page.gametypes.builtin) || [];
+    // (a campaign level: co-op alone; any other map: everything but co-op)
+    let coop = select.querySelector('optgroup.h1u-campaign');
+    if (!coop) {
+      coop = api.h('optgroup', { class: 'h1u-campaign', attrs: { label: 'Campaign' } }, [api.option('coop', 'coop (co-op)')]);
+      select.appendChild(coop);
+    }
+    const campaign = !!item && item.kind === 'campaign';
     for (const group of select.querySelectorAll('optgroup')) {
+      const hide = (group === coop) !== campaign;
+      group.hidden = hide;
+      for (const node of group.querySelectorAll('option')) {
+        node.hidden = hide;
+        node.disabled = hide;
+      }
+    }
+    if (campaign) select.value = 'coop';
+    else if (select.value === 'coop' || !select.value) {
+      const first = select.querySelector('optgroup:not(.h1u-campaign) option');
+      if (first) select.value = first.value;
+    }
+    for (const group of select.querySelectorAll('optgroup:not(.h1u-campaign)')) {
       const options = Array.from(group.querySelectorAll('option'));
       for (const node of options) {
         if (!node.dataset.h1uText) node.dataset.h1uText = node.textContent;
@@ -530,7 +561,7 @@ function h1uServerUi(root) {
   }
   addPlaylistTab();
 
-  const poolItems = () => state.items.length ? state.items : [];
+  const poolItems = () => state.items.filter((item) => item.kind !== 'campaign');
   const itemOf = (token) => poolItems().find((item) => item.token.toLowerCase() === String(token).toLowerCase()) || null;
 
   function poolFiles(api) { return (api.page.gametypes && api.page.gametypes.files) || []; }

@@ -471,6 +471,17 @@ static struct
 	{ "sidewinder", "Sidewinder" },
 	{ "timberland", "Timberland" },
 	{ "wizard", "Wizard" },
+	/* (the campaign's levels, played as co-op) */
+	{ "a10", "The Pillar of Autumn" },
+	{ "a30", "Halo" },
+	{ "a50", "Truth and Reconciliation" },
+	{ "b30", "The Silent Cartographer" },
+	{ "b40", "Assault on the Control Room" },
+	{ "c10", "343 Guilty Spark" },
+	{ "c20", "The Library" },
+	{ "c40", "Two Betrayals" },
+	{ "d20", "Keyes" },
+	{ "d40", "The Maw" },
 };
 
 static void server_status_map(
@@ -485,13 +496,13 @@ static void server_status_map(
 	long index;
 
 	/* (a Custom Edition map of a stock map's name is its own) */
-	for (index = 0; !strcmp(kind, "xbox") && index < (long)NUMBEROF(server_map_titles); index++)
+	for (index = 0; (!strcmp(kind, "xbox") || !strcmp(kind, "campaign")) && index < (long)NUMBEROF(server_map_titles); index++)
 	{
 		if (!strcmp(name, server_map_titles[index].name))
 			title = server_map_titles[index].title;
 	}
 	/* (a folder map: its info .txt's first line, map_share_xbox.c) */
-	if (!strcmp(kind, "folder"))
+	if (!strcmp(kind, "folder") || (!strcmp(kind, "campaign") && name[0] == '+'))
 	{
 		extern boolean folder_map_title(char const *key, char *title, int size);
 
