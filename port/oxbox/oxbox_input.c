@@ -143,7 +143,7 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 #endif
 		{
 			MEMORYSTATUS memory;
-#if defined(OXBOX_MEM128_PROBE)
+#if defined(OXBOX_MEM128_PROBE) && defined(OXBOX_MEM128_PROBE_LOW)
 			/* (lab: the first 64 MB's free contiguous memory now: blocks taken largest first, 256 KB steps, then given back) */
 			{
 				LPVOID WINAPI retail_XPhysicalAlloc(SIZE_T size, ULONG_PTR address, ULONG_PTR alignment, DWORD protect);

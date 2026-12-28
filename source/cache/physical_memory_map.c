@@ -394,6 +394,36 @@ void physical_memory_allocate(
 
 				release(&pieces[k], &size, 0x8000 /* release */);
 			}
+			/* (the kernel's own contiguous memory above 64 MB, what the graphics chip would need: MmAllocateContiguousMemoryEx
+			(166) from 0x4000000 up, sizes 4 MB down to 16 KB, with and without write-combining; MmFreeContiguousMemory (171)) */
+			{
+				void *(__stdcall *contiguous)(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long) =
+					(void *(__stdcall *)(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long))
+					oxbox_kernel_export(166);
+				void (__stdcall *contiguous_free)(void *) = (void (__stdcall *)(void *))oxbox_kernel_export(171);
+				static const unsigned long sizes[] = { 0x400000, 0x100000, 0x10000, 0x4000 };
+				long s, wc;
+
+				for (wc = 0; wc < 2 && contiguous; wc++)
+				{
+					for (s = 0; s < 4; s++)
+					{
+						void *block = contiguous(sizes[s], 0x4000000, 0x7FFFFFF, 0x1000,
+							wc ? (PAGE_READWRITE | PAGE_WRITECOMBINE) : PAGE_READWRITE);
+
+						if (!block)
+						{
+							platform_log("mem128 probe: contiguous %lu KB above 64 MB%s: refused", sizes[s] >> 10,
+								wc ? " (write-combined)" : "");
+							continue;
+						}
+						platform_log("mem128 probe: contiguous %lu KB above 64 MB%s: %p, physical %08lx", sizes[s] >> 10,
+							wc ? " (write-combined)" : "", block, physical(block));
+						if (contiguous_free)
+							contiguous_free(block);
+					}
+				}
+			}
 		}
 #endif
 		GlobalMemoryStatus(&status);
