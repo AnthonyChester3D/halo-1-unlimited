@@ -149,6 +149,41 @@ void physical_memory_reserve_fixed(
 		platform_log("memory: game state %lu KB at %p, tag cache %lu KB at %p (fixed)", (unsigned long)GAME_STATE_SIZE / 1024,
 			physical_memory_map_globals.game_state_base_address, (unsigned long)TAG_CACHE_SIZE / 1024,
 			physical_memory_map_globals.tag_cache_base_address);
+#if defined(OXBOX_TAG_EXTENSION_PROBE)
+		/* (lab: is the memory right after the tag cache free this early? 64 KB blocks to 8 MB past its end, then
+		the 5 MB at once; and where the kernel put this XBE's own pages) */
+		{
+			void *oxbox_kernel_export(unsigned long ordinal);
+			unsigned long (__stdcall *physical)(void *) = (unsigned long (__stdcall *)(void *))oxbox_kernel_export(173);
+			unsigned long block, end = TAG_CACHE_BASE_ADDRESS + TAG_CACHE_SIZE;
+			int taken = 0;
+			void *whole;
+
+			for (block = end; block < end + 0x800000; block += 0x10000)
+			{
+				void *probe = retail_XPhysicalAlloc(0x10000, block & 0x7FFFFFFF, 0, PAGE_READWRITE);
+
+				if (probe != (void *)block)
+				{
+					if (taken++ < 16)
+						platform_log("tag extension probe: block %08lx taken (got %p)", block, probe);
+				}
+				if (probe)
+					XPhysicalFree(probe);
+			}
+			whole = retail_XPhysicalAlloc(0x500000, end & 0x7FFFFFFF, 0, PAGE_READWRITE);
+			platform_log("tag extension probe: %d of 128 blocks after %08lx taken; 5 MB at once: %p", taken, end, whole);
+			if (whole)
+				XPhysicalFree(whole);
+			if (physical)
+			{
+				unsigned long a;
+
+				for (a = 0x10000; a < 0x600000; a += 0x80000)
+					platform_log("tag extension probe: image %08lx -> physical %08lx", a, physical((void *)a));
+			}
+		}
+#endif
 	}
 }
 #endif
@@ -325,6 +360,10 @@ void physical_memory_allocate(
 		}
 #endif
 		GlobalMemoryStatus(&status);
+#if defined(OXBOX_TAG_EXTENSION_PROBE)
+		platform_log("tag extension probe: texture cache %p, sound cache %p", physical_memory_map_globals.texture_cache_base_address,
+			physical_memory_map_globals.sound_cache_base_address);
+#endif
 		platform_log("memory: %lu MB console: texture cache %ld KB, sound cache %ld KB, %lu KB free",
 			(status.dwTotalPhys + (1UL << 20) - 1) >> 20, physical_memory_texture_cache_size >> 10,
 			physical_memory_sound_cache_size >> 10, status.dwAvailPhys >> 10);
