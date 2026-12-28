@@ -99,6 +99,7 @@ class Console:
 
     def put(self, local, remote):
         f = self.connect()
+        self.make_folders(remote)
         with open(local, 'rb') as data:
             f.storbinary('STOR ' + remote + '.lab', data)
         try:
@@ -108,6 +109,18 @@ class Console:
         f.rename(remote + '.lab', remote)
         if f.size(remote) != os.path.getsize(local):
             raise SystemExit('%s: the console has %s bytes, not %d' % (remote, f.size(remote), os.path.getsize(local)))
+
+    def make_folders(self, remote):
+        """the folders a remote file goes in, made where missing"""
+        f = self.connect()
+        parts = remote.strip('/').split('/')[:-1]
+        path = ''
+        for part in parts:
+            path += '/' + part
+            try:
+                f.mkd(path)
+            except ftplib.error_perm:
+                pass
 
     def put_bytes(self, data, remote):
         f = self.connect()
