@@ -4212,8 +4212,7 @@ void network_objects_client_tick(
 		extern long network_distributed_actor_updates[2];
 
 		objects_diagnostic_pool(pool);
-		platform_log("netobj: client: %ld made, %ld deleted, %ld failed, %ld own gone, %ld own short; %s; %s; "
-			"actors out %ld/%ld", objects_statistics.creates, objects_statistics.deletes,
+		platform_log("netobj: client: %ld made %ld del %ld fail %ld own gone %ld short; %s; %s; actors out %ld/%ld", objects_statistics.creates, objects_statistics.deletes,
 			objects_statistics.create_failures, objects_statistics.own_objects_removed, objects_statistics.own_failures,
 			objects_client_synchronized ? "synced" : "not synced", pool, network_distributed_actor_updates[1],
 			network_distributed_actor_updates[0]);

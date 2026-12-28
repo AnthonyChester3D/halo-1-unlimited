@@ -316,8 +316,7 @@ static void format(void)
 {
 	/* (shortened in v1.212 for the resident image's room: plays = matches started here, last = last played, first =
 	first seen, fav = favorite (Y), hide = hidden (Black), order = when last played, dl = MB map sharing downloaded) */
-	static char const head[] = "# play stats a map: plays, last, first, fav (Y), hide (Black), order (higher = newer), "
-		"dl (MB downloaded)\r\n";
+	static char const head[] = "# play stats a map\r\n";
 	unsigned long need = sizeof(head) + 40;
 	char *o;
 	long i;

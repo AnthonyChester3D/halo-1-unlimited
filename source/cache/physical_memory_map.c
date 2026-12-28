@@ -225,7 +225,9 @@ void physical_memory_allocate(
 	match_assert(__FILE__, __LINE__, (unsigned long)physical_memory_map_globals.game_state_base_address==GAME_STATE_BASE_ADDRESS);
 
 #if !defined(HALO_XBOX_TARGET)
-	physical_memory_map_globals.tag_cache_base_address = XPhysicalAlloc(TAG_CACHE_SIZE, TAG_CACHE_BASE_ADDRESS & 0x7FFFFFFF, 0, PAGE_READWRITE);
+	/* port (v1.338): the native builds' tag cache is the whole tag space a map may want (TAG_SPACE_MOST): the game state
+	is above it (halo_port_capacity.h) */
+	physical_memory_map_globals.tag_cache_base_address = XPhysicalAlloc(TAG_SPACE_MOST, TAG_CACHE_BASE_ADDRESS & 0x7FFFFFFF, 0, PAGE_READWRITE);
 #endif
 #line 50 "c:\\halo\\SOURCE\\cache\\physical_memory_map.c"
 	match_assert(__FILE__, __LINE__, (unsigned long)physical_memory_map_globals.tag_cache_base_address==TAG_CACHE_BASE_ADDRESS);
@@ -459,6 +461,24 @@ void physical_memory_free(
 		XPhysicalFree(physical_memory_map_globals.sound_cache_base_address);
 
 	return;
+}
+
+/* port (v1.338): the most tag space a map may have: TAG_SPACE_MOST when the texture cache was had right after the tag
+cache and can spare it (keeping 8 MB of its own), else the tag cache alone */
+long physical_memory_get_tag_space_most(
+	void)
+{
+#if defined(HALO_XBOX_TARGET)
+	if (physical_memory_map_globals.tag_cache_base_address && physical_memory_map_globals.texture_cache_base_address ==
+		(byte *)physical_memory_map_globals.tag_cache_base_address + TAG_CACHE_SIZE &&
+		physical_memory_texture_cache_size - (TAG_SPACE_MOST - TAG_CACHE_SIZE) >= 0x800000)
+	{
+		return TAG_SPACE_MOST;
+	}
+	return TAG_CACHE_SIZE;
+#else
+	return physical_memory_map_globals.tag_cache_base_address ? TAG_SPACE_MOST : TAG_CACHE_SIZE;
+#endif
 }
 
 long physical_memory_get_texture_cache_size(

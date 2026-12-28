@@ -2437,8 +2437,7 @@ static void bots_learned_save(
 	if (!(text = (char *)malloc(BOTS_LEARNED_FILE_MAXIMUM)))
 		return;
 	length = halo_linux_snprintf(text, BOTS_LEARNED_FILE_MAXIMUM,
-		"# What bots learned on %s (delete to forget). l from to: g walked, b unusable, j jump, J failed, c straight,"
-		" v narrow\r\n"
+		"# bots learned, %s (delete to forget)\r\n"
 		"trained %ld %ld %ld\r\n",
 		bots_route.map, bots_route.trained_ticks / BOTS_TICKS_PER_SECOND, bots_route.trained_games,
 		bots_route.learned_facts);
