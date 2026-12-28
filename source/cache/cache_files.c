@@ -1542,6 +1542,27 @@ boolean cache_files_give_time_to_precache(
 	return result;
 }
 
+/* port (v1.338): as much tag space as the loaded map's structure bsps' places want, up to the end of the highest: past
+the tag cache's own only where it can be had, else the bsp is refused as it loads */
+static void cache_file_tag_space_for_bsps(
+	struct scenario *scenario)
+{
+	byte *tag_cache = physical_memory_get_tag_cache_base_address();
+	long most = cache_file_tag_space(), index;
+
+	for (index = 0; index < scenario->structure_bsp_references.count; index++)
+	{
+		struct scenario_structure_bsp_reference *reference = TAG_BLOCK_GET_ELEMENT(
+			&scenario->structure_bsp_references, index, struct scenario_structure_bsp_reference);
+		long bsp_end = (long)((byte *)reference->base_address - tag_cache) + reference->file_size;
+
+		if (bsp_end > most && bsp_end <= TAG_SPACE_MOST)
+			most = bsp_end;
+	}
+	if (most > cache_file_tag_space() && !cache_file_tag_space_set(most))   /* (whole pages: past any sector) */
+		error_where(_error_silent, "the structure bsps want %ld KB of tag space: this console has less", most / 1024);
+}
+
 #if defined(HALO_XBOX_TARGET)
 /* oxbox: the tag cache holds a map's tag data at its start and its structure bsps at its end, each where the map
 says (stock multiplayer maps: about 7 MB and 1 MB of 22 MB). What lies between them is free while the map is
@@ -1579,24 +1600,9 @@ static void cache_file_lend_free_tag_memory(
 	scenario = tag_get(SCENARIO_TAG, tag_header->scenario_tag_index);
 	if (!scenario)
 		return;
-	/* (v1.338: first, as much tag space as the structure bsps' places want, up to the end of the highest read in whole
-	sectors: past the tag cache's own only on an Xbox that can give it, else the bsp is refused as it loads) */
-	{
-		long most = cache_file_tag_space();
-
-		for (index = 0; index < scenario->structure_bsp_references.count; index++)
-		{
-			struct scenario_structure_bsp_reference *reference = TAG_BLOCK_GET_ELEMENT(
-				&scenario->structure_bsp_references, index, struct scenario_structure_bsp_reference);
-			long bsp_end = (long)((byte *)reference->base_address - tag_cache) + reference->file_size;
-
-			if (bsp_end > most && bsp_end <= TAG_SPACE_MOST)
-				most = bsp_end;
-		}
-		if (most > cache_file_tag_space() && !cache_file_tag_space_set(most))   /* (whole pages: past any sector) */
-			error_where(_error_silent, "the structure bsps want %ld KB of tag space: this console has less", most / 1024);
-		end = tag_cache + cache_file_tag_space();
-	}
+	/* (v1.338: first, as much tag space as the structure bsps' places want) */
+	cache_file_tag_space_for_bsps(scenario);
+	end = tag_cache + cache_file_tag_space();
 	/* (and the game state's the AI's pools leave on a map that doesn't need their room: saved games/game_state.c) */
 	{
 		extern void game_state_ai_pools_lay_out(struct scenario const *scenario, void **idle, long *idle_size);
@@ -1864,9 +1870,14 @@ long scenario_tags_load(
 				loose_sounds_tags_loaded();
 			}
 #if defined(HALO_XBOX_TARGET)
-			/* oxbox: the tag cache's memory this map leaves free lent to the texture cache (not the menus') */
+			/* oxbox: the tag cache's memory this map leaves free lent to the texture cache (not the menus'); its bsps'
+			tag space first (v1.338) */
 			if (_stricmp(cache_file_globals.header.name, "ui"))
 				cache_file_lend_free_tag_memory(scenario_name);
+#else
+			/* port (v1.338): the tag space its structure bsps want */
+			if (cache_file_globals.tag_header->scenario_tag_index != NONE)
+				cache_file_tag_space_for_bsps(tag_get(SCENARIO_TAG, cache_file_globals.tag_header->scenario_tag_index));
 #endif
 			OXBOX_PERF_LOAD(_oxbox_perf_load_tags_checked)
 			result = cache_file_globals.tag_header->scenario_tag_index;
