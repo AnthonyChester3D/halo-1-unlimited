@@ -74,6 +74,13 @@ static long physical_memory_texture_cache_size = TEXTURE_CACHE_SIZE;
 static long physical_memory_sound_cache_size = SOUND_CACHE_SIZE;
 
 #if defined(HALO_XBOX_TARGET)
+/* oxbox: the texture cache taken at start-up right after the tag cache (physical_memory_reserve_fixed), NULL when
+that memory was taken: then anywhere, as before (physical_memory_allocate). Right after it, the cache's first pages
+can serve a map whose tag data and structure bsps want more than the tag cache's 22 MB */
+static void *physical_memory_texture_cache_after_tags;
+#endif
+
+#if defined(HALO_XBOX_TARGET)
 /* oxbox: the game state and the tag cache have to be at fixed addresses (a map's tag data points into the tag cache
 at 0x803A6000). Once in xemu (2026-11-05) a page in the tag cache's range was taken at start-up: the allocation
 failed and the game crashed as the menus loaded. So both are taken first thing (oxbox_entry.c, before a file is
@@ -149,6 +156,21 @@ void physical_memory_reserve_fixed(
 		platform_log("memory: game state %lu KB at %p, tag cache %lu KB at %p (fixed)", (unsigned long)GAME_STATE_SIZE / 1024,
 			physical_memory_map_globals.game_state_base_address, (unsigned long)TAG_CACHE_SIZE / 1024,
 			physical_memory_map_globals.tag_cache_base_address);
+		/* (the texture cache next, right after it: one try, no waiting) */
+		{
+			unsigned long after = TAG_CACHE_BASE_ADDRESS + TAG_CACHE_SIZE;
+			void *cache = retail_XPhysicalAlloc(TEXTURE_CACHE_SIZE, after & 0x7FFFFFFF, 0, PAGE_READWRITE | PAGE_WRITECOMBINE);
+
+			if (cache != (void *)after)
+			{
+				if (cache)
+					XPhysicalFree(cache);
+				cache = NULL;
+			}
+			physical_memory_texture_cache_after_tags = cache;
+			if (!cache)
+				platform_log("memory: no texture cache right after the tag cache (%08lx): it goes elsewhere", after);
+		}
 #if defined(OXBOX_TAG_EXTENSION_PROBE)
 		/* (lab: is the memory right after the tag cache free this early? 64 KB blocks to 8 MB past its end, then
 		the 5 MB at once; and where the kernel put this XBE's own pages) */
@@ -258,6 +280,19 @@ void physical_memory_allocate(
 				physical_memory_map_globals.texture_cache_base_address,
 				physical_memory_map_globals.sound_cache_base_address);
 		}
+		/* (the one taken at start-up, right after the tag cache, unless the top 64 MB gave a bigger one or a test
+		wants another size) */
+		if (physical_memory_texture_cache_after_tags)
+		{
+			if (physical_memory_map_globals.texture_cache_base_address ||
+				physical_memory_texture_cache_size != TEXTURE_CACHE_SIZE)
+			{
+				XPhysicalFree(physical_memory_texture_cache_after_tags);
+			}
+			else
+				physical_memory_map_globals.texture_cache_base_address = physical_memory_texture_cache_after_tags;
+			physical_memory_texture_cache_after_tags = NULL;
+		}
 		if (!physical_memory_map_globals.texture_cache_base_address)
 		{
 			physical_memory_map_globals.texture_cache_base_address =
@@ -364,8 +399,9 @@ void physical_memory_allocate(
 		platform_log("tag extension probe: texture cache %p, sound cache %p", physical_memory_map_globals.texture_cache_base_address,
 			physical_memory_map_globals.sound_cache_base_address);
 #endif
-		platform_log("memory: %lu MB console: texture cache %ld KB, sound cache %ld KB, %lu KB free",
+		platform_log("memory: %lu MB console: texture cache %ld KB at %p, sound cache %ld KB, %lu KB free",
 			(status.dwTotalPhys + (1UL << 20) - 1) >> 20, physical_memory_texture_cache_size >> 10,
+			physical_memory_map_globals.texture_cache_base_address,
 			physical_memory_sound_cache_size >> 10, status.dwAvailPhys >> 10);
 	}
 #else
