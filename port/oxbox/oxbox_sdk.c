@@ -680,6 +680,96 @@ void oxbox_perf_load(void)
 	platform_log("perf: this XBE has no OXPERF section");
 }
 
+/* ---------- the console lab link (port/oxbox/net/oxbox_ftp.c, tools/console_lab.py), in the menus only
+
+On only when the game's folder has lab_link.txt (its password): the FTP server's section, OXFTP, is loaded the first
+time the menus are up, and the server runs while they are; it stops (its memory freed) while a map is loaded.
+Without the file nothing of it is loaded. */
+
+volatile long oxbox_ftp_maps_changed;   /* (the server: a file under maps\ written, deleted or renamed) */
+char oxbox_ftp_status[64];              /* (the server: "FTP: 192.168.1.20 port 21" while it runs) */
+long oxbox_ftp_writes;                  /* (changes seen: cache_files.c copies a folder map afresh after one) */
+volatile long oxbox_ftp_action;         /* (the server's SITE RESTART 1, SITE UPDATE 2: done here, on Halo's thread) */
+
+#define OXBOX_LAB_LINK "D:\\lab_link.txt"
+
+void oxbox_ftp_frame(int menus)
+{
+	int oxbox_ftp_start(unsigned short port, char const *link);
+	void oxbox_ftp_stop(void);
+	void hmp_maps_scan(void);
+	int hmp_browse_list_showing(void);
+	static int state;                   /* (0 not looked, 1 on, 2 off) */
+	static int on;
+	static long seen_changes;
+	static unsigned long next_try;
+	unsigned long now = GetTickCount();
+
+	if (state == 2)
+		return;
+	if (!state)
+	{
+		oxbox_section_proc load_section = (oxbox_section_proc)oxbox_kernel_export(327);
+		const unsigned char *header = (const unsigned char *)0x10000;
+		unsigned long count = *(const unsigned long *)(header + 0x11C);
+		unsigned char *sections = *(unsigned char *const *)(header + 0x120);
+		unsigned long index;
+
+		state = 2;
+		if (GetFileAttributesA(OXBOX_LAB_LINK) == 0xFFFFFFFFul)
+			return;
+		for (index = 0; index < count; index++)
+			if (!strcmp(*(const char *const *)(sections + index * 0x38 + 0x14), "OXFTP"))
+				break;
+		if (index == count || !load_section || load_section(sections + index * 0x38) < 0)
+		{
+			platform_log("ftp: OXFTP couldn't be loaded");
+			return;
+		}
+		state = 1;
+	}
+	if (menus && oxbox_ftp_action)
+	{
+		/* (SITE RESTART: this XBE again, "...\\folder;default.xbe"; SITE UPDATE: the updater) */
+		extern char oxbox_image_path[];
+		void oxbox_launch_title(char const *launch);
+		char self[300], *slash;
+		long action = oxbox_ftp_action;
+
+		oxbox_ftp_action = 0;
+		oxbox_ftp_stop();
+		on = 0;
+		strcpy(self, oxbox_image_path);
+		if (!strchr(self, ';') && (slash = strrchr(self, '\\')) != NULL)
+			*slash = ';';
+		oxbox_launch_title(action == 2 ? NULL : self);
+		platform_log("ftp: couldn't start %s", action == 2 ? "the updater" : self);
+	}
+	if (menus && !on && (long)(now - next_try) >= 0)
+	{
+		int started = oxbox_ftp_start(21, OXBOX_LAB_LINK);
+
+		if (started > 0)
+			on = 1;
+		else if (started < 0)
+			state = 2;
+		else
+			next_try = now + 5000;          /* (the network isn't up yet) */
+	}
+	else if (!menus && on)
+	{
+		oxbox_ftp_stop();
+		on = 0;
+	}
+	/* (a change in the maps folder: the map list scanned again, on Halo's thread; folder maps copied afresh) */
+	if (menus && oxbox_ftp_maps_changed != seen_changes && !hmp_browse_list_showing())   /* (not under an open map list) */
+	{
+		seen_changes = oxbox_ftp_maps_changed;
+		oxbox_ftp_writes++;
+		hmp_maps_scan();
+	}
+}
+
 /* ---------- the boot's later work, after the intro movie (v1.156)
 
 At boot the intro movie's player needs the free memory, and a console has little to spare (v1.150 crashed in it, v1.154
