@@ -60,7 +60,7 @@ into the next program's memory) */
 #define TITLE "Halo 1 Unlimited installer"
 /* the installer's version: a package carrying a higher one can update it (tools/mkpackage.py reads it from the mark) */
 #ifndef INSTALLER_VERSION
-#define INSTALLER_VERSION 89
+#define INSTALLER_VERSION 90
 #endif
 __attribute__((used)) static struct
 {
@@ -4139,6 +4139,8 @@ static void look_again(struct halo *h)
 
 /* the game's updater (AUTO_PATH beside it): this folder's Halo (the one above <Halo>\updater) updated to the latest
 signed package, then started, with no buttons pressed unless something goes wrong */
+static int lab_install;   /* (installer 90: auto_update for the console lab link) */
+
 static void auto_update(void)
 {
 	char own[260], folder[260], *slash;
@@ -4178,17 +4180,32 @@ found:
 		say_in(COLOUR_RED, "This updater isn't in a Halo folder's updater folder: nothing to update.");
 		goto done;
 	}
+	/* (installer 90: the console lab link's install, tools/console_lab.py: its note says so, and with developer.ini's
+	developer = 1 beside this updater the test package it put here, not signed, is installed as a signed one is) */
+	{
+		FILE *note = fopen(AUTO_PATH, "r");
+		char line[160] = "";
+		if (note)
+		{
+			if (!fgets(line, sizeof(line), note))
+				line[0] = 0;
+			fclose(note);
+		}
+		lab_install = developer && strstr(line, "console lab") != NULL;
+		if (lab_install)
+			log_file("auto update: the console lab link's (developer.ini: developer = 1)");
+	}
 	/* (a newer package; and the installer it carries, which starts again and goes on from here) */
-	if (check_updates())
+	if (!lab_install && check_updates())
 		offer_installer_update();
-	if (!package_ok || !trusted(signature))
+	if (!package_ok || (!trusted(signature) && !(lab_install && signature == PACKAGE_UNSIGNED)))
 	{
 		heading("Updating Halo 1 Unlimited");
 		say_in(COLOUR_RED, "There's no package signed by a key this updater trusts: nothing changed.");
 		goto done;
 	}
 	examine(h);
-	if (h->state == INSTALLED && h->up_to_date)
+	if (h->state == INSTALLED && h->up_to_date && !lab_install)   /* (the lab link's: installed again, a lab build of the same number) */
 	{
 		heading("Updating Halo 1 Unlimited");
 		say_in(COLOUR_GREEN, "%s is up to date (%s).", h->path, package.name);
