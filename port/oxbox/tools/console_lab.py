@@ -54,7 +54,7 @@ class Console:
         while True:
             try:
                 f = ftplib.FTP()
-                f.connect(self.host, 21, timeout=10)
+                f.connect(self.host, 21, timeout=60)   # (a big file's last bytes: the console's disk can take a while)
                 f.login('lab', self.password)
                 if 'Halo 1 Unlimited' not in f.welcome:
                     f.close()
@@ -119,10 +119,24 @@ class Console:
         except ftplib.error_perm:
             return []
 
+    def wait_gone(self, seconds=90):
+        """after SITE RESTART or UPDATE: until the server stops answering (the game has gone), so the wait after it
+        can't take the old game for the new one"""
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            try:
+                s = socket.create_connection((self.host, 21), timeout=3)
+                s.close()
+            except OSError:
+                return True
+            time.sleep(1)
+        return False
+
     def wait_for_build(self, build, minutes):
         """after a restart or an install: the server back with that build (or any, when build is None)"""
         deadline = time.time() + minutes * 60
-        time.sleep(10)
+        if not self.wait_gone():
+            print('the console\'s lab link never went away: it may not have restarted')
         while time.time() < deadline:
             try:
                 got = Console.build(self)
