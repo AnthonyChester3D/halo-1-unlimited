@@ -168,8 +168,19 @@ struct
 #else
 #define XBOX_TEXTURE_CACHE_MAXIMUM_TEXTURES XBOX_TEXTURE_CACHE_PAGE_COUNT
 #endif
+#if defined(HALO_XBOX_TARGET)
+/* oxbox (v1.338): the first bytes of the cache's own memory given to the tag cache, for a map whose tag data and bsps
+want more than its 22 MB (texture_cache_give_tag_space; the texture cache lies right after the tag cache): the
+cache's own memory starts after them, and has that many fewer pages */
+static long texture_cache_tag_taken;
+#define XBOX_TEXTURE_CACHE_OWN_BASE \
+	((byte *)physical_memory_get_texture_cache_base_address() + texture_cache_tag_taken)
+#define XBOX_TEXTURE_CACHE_PAGE_COUNT (xbox_texture_cache_page_count - texture_cache_tag_taken / XBOX_TEXTURE_CACHE_PAGE_SIZE)
+#else
+#define XBOX_TEXTURE_CACHE_OWN_BASE ((byte *)physical_memory_get_texture_cache_base_address())
 #define XBOX_TEXTURE_CACHE_PAGE_COUNT xbox_texture_cache_page_count
-#define XBOX_TEXTURE_CACHE_SIZE (xbox_texture_cache_page_count * XBOX_TEXTURE_CACHE_PAGE_SIZE)
+#endif
+#define XBOX_TEXTURE_CACHE_SIZE (XBOX_TEXTURE_CACHE_PAGE_COUNT * XBOX_TEXTURE_CACHE_PAGE_SIZE)
 #define XBOX_TEXTURE_CACHE_STEALABLE_PAGE_COUNT \
 	(XBOX_TEXTURE_CACHE_PAGE_COUNT - 2 * (XBOX_TEXTURE_CACHE_STEAL_GUARD_SIZE / XBOX_TEXTURE_CACHE_PAGE_SIZE))
 
@@ -493,7 +504,7 @@ void *texture_cache_steal_memory(
 	remaining_page_count =
 		XBOX_TEXTURE_CACHE_STEALABLE_PAGE_COUNT - page_count;
 	base_address =
-		(byte *)physical_memory_get_texture_cache_base_address() +
+		XBOX_TEXTURE_CACHE_OWN_BASE +
 		remaining_page_count * XBOX_TEXTURE_CACHE_PAGE_SIZE;
 	stolen_size = page_count * XBOX_TEXTURE_CACHE_PAGE_SIZE;
 	stolen_address =
@@ -540,7 +551,7 @@ void texture_cache_return_memory(
 		xbox_texture_cache_globals.cache,
 		XBOX_TEXTURE_CACHE_PAGE_COUNT);
 	XPhysicalProtect(
-		physical_memory_get_texture_cache_base_address(),
+		XBOX_TEXTURE_CACHE_OWN_BASE,
 		XBOX_TEXTURE_CACHE_SIZE,
 		XBOX_TEXTURE_CACHE_PROTECTION);
 	xbox_texture_cache_globals.stolen_memory = FALSE;
@@ -648,7 +659,7 @@ static void texture_cache_unlend(
 		XBOX_TEXTURE_CACHE_MAXIMUM_TEXTURES,
 		texture_cache_delete_block_proc,
 		texture_cache_locked_block_proc);
-	xbox_texture_cache_globals.base_address = physical_memory_get_texture_cache_base_address();
+	xbox_texture_cache_globals.base_address = XBOX_TEXTURE_CACHE_OWN_BASE;
 	texture_cache_lent.start = texture_cache_lent.start2 = NULL;
 	texture_cache_lent.size = texture_cache_lent.size2 = 0;
 	texture_cache_lent.page_count = 0;
@@ -678,7 +689,7 @@ void texture_cache_lend(
 	texture_cache_unlend();
 	if (xbox_texture_cache_globals.stolen_memory)
 		return;
-	memories[count].start = physical_memory_get_texture_cache_base_address();
+	memories[count].start = XBOX_TEXTURE_CACHE_OWN_BASE;
 	memories[count].end = memories[count].start + XBOX_TEXTURE_CACHE_SIZE;
 	memories[count++].kind = 0;
 	if (start && size >= XBOX_TEXTURE_CACHE_PAGE_SIZE)
@@ -783,6 +794,44 @@ void *texture_cache_lent_end(
 	void)
 {
 	return texture_cache_lent.start ? texture_cache_lent.start + texture_cache_lent.size : NULL;
+}
+
+/* oxbox (v1.338): the cache's first bytes (whole pages) given to the tag cache, for a map that wants more tag space
+than the tag cache's own (cache_files.c cache_file_tag_space_set), or given back (0): the cache emptied, those
+pages cached memory (the tag data and bsps are written and read by the processor there) or the cache's again, and
+the cache on what's left. Only between maps (the cache holds nothing of the map then) and with nothing stolen */
+boolean texture_cache_give_tag_space(
+	long bytes)
+{
+	byte *base = (byte *)physical_memory_get_texture_cache_base_address();
+	long most = physical_memory_get_tag_space_most() - TAG_CACHE_SIZE;
+	void platform_log(char const *format, ...);
+
+	bytes = (bytes + XBOX_TEXTURE_CACHE_PAGE_SIZE - 1) & ~(XBOX_TEXTURE_CACHE_PAGE_SIZE - 1);
+	if (bytes == texture_cache_tag_taken)
+		return TRUE;
+	if (bytes < 0 || bytes > most || xbox_texture_cache_globals.stolen_memory)
+		return FALSE;
+	texture_cache_unlend();
+	IDirect3DDevice8_KickPushBuffer(global_d3d_device);
+	IDirect3DDevice8_IsBusy(global_d3d_device);
+	lruv_flush(xbox_texture_cache_globals.cache);
+	if (bytes > texture_cache_tag_taken)
+		XPhysicalProtect(base + texture_cache_tag_taken, bytes - texture_cache_tag_taken, PAGE_READWRITE);
+	else
+		XPhysicalProtect(base + bytes, texture_cache_tag_taken - bytes, XBOX_TEXTURE_CACHE_PROTECTION);
+	texture_cache_tag_taken = bytes;
+	lruv_initialize(
+		xbox_texture_cache_globals.cache,
+		"xbox texture cache",
+		XBOX_TEXTURE_CACHE_PAGE_COUNT,
+		XBOX_TEXTURE_CACHE_PAGE_SIZE_BITS,
+		XBOX_TEXTURE_CACHE_MAXIMUM_TEXTURES,
+		texture_cache_delete_block_proc,
+		texture_cache_locked_block_proc);
+	xbox_texture_cache_globals.base_address = XBOX_TEXTURE_CACHE_OWN_BASE;
+	platform_log("texture cache: %ld KB to tags", bytes / 1024);
+	return TRUE;
 }
 #endif
 
@@ -980,7 +1029,7 @@ void texture_cache_new(
 		xbox_texture_cache_globals.cache != NULL,
 		"xbox_texture_cache_globals.cache");
 	xbox_texture_cache_globals.base_address =
-		physical_memory_get_texture_cache_base_address();
+		XBOX_TEXTURE_CACHE_OWN_BASE;
 	match_vassert(
 		"c:\\halo\\SOURCE\\cache\\xbox_texture_cache.c",
 		105,

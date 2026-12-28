@@ -843,7 +843,7 @@ have up to 4 players (split screen).
 
 - `include/halo_port_limits.h` sets the limits.
 - `include/halo_port_capacity.h` sets the memory for the limits. The game
-  state is 16 MB at `0x81A00000` (3.3 MB on the Xbox). The pools of objects,
+  state is 20 MB at `0x81F00000`, above the 27 MB tag space (3.3 MB on the Xbox). The pools of objects,
   effects, particles, contrails, lights and sounds are also larger.
 
 Obey these rules:

@@ -395,6 +395,39 @@ static boolean cache_file_region_contains(
 		(unsigned long)count <= (region_size - offset) / (unsigned long)element_size;
 }
 
+/* port (v1.338): the tag space the loaded map has: the tag cache's 22 MB, or more for a map whose tag data and
+structure bsps want it (up to TAG_SPACE_MOST on an Xbox whose texture cache lies right after the tag cache: that
+much of the texture cache's start is given to it while the map is loaded, xbox_texture_cache.c). Every check of a
+map's tag data and bsps against the tag cache is against this */
+static long cache_file_tag_space_size = TAG_CACHE_SIZE;
+
+long cache_file_tag_space(
+	void)
+{
+	return cache_file_tag_space_size;
+}
+
+/* the tag space made size bytes (whole 16 KB pages, at least the tag cache's): FALSE when this console can't give it */
+static boolean cache_file_tag_space_set(
+	long size)
+{
+	size = (size + 0x3FFF) & ~0x3FFF;
+	if (size < TAG_CACHE_SIZE)
+		size = TAG_CACHE_SIZE;
+	if (size > physical_memory_get_tag_space_most())
+		return FALSE;
+#if defined(HALO_XBOX_TARGET)
+	{
+		extern boolean texture_cache_give_tag_space(long bytes);
+
+		if (!texture_cache_give_tag_space(size - TAG_CACHE_SIZE))
+			return FALSE;
+	}
+#endif
+	cache_file_tag_space_size = size;
+	return TRUE;
+}
+
 /* port: whether size bytes at address lie in the tag cache the loaded map's
 tags are in: this build's, or a Custom Edition map's own
 (port/linux/game/custom_edition_cache.c) */
@@ -403,7 +436,7 @@ boolean cache_file_tag_cache_contains(
 	long size)
 {
 	void const *tag_cache = physical_memory_get_tag_cache_base_address();
-	unsigned long tag_cache_size = TAG_CACHE_SIZE;
+	unsigned long tag_cache_size = cache_file_tag_space();
 
 	if (custom_edition_cache_tags_loaded())
 	{
@@ -492,7 +525,7 @@ static boolean cache_file_tag_header_verify(
 				continue;
 			}
 			if (base_address &&
-				!cache_file_region_contains(tag_header, TAG_CACHE_SIZE, base_address, 1, 1))
+				!cache_file_region_contains(tag_header, cache_file_tag_space(), base_address, 1, 1))
 			{
 				problem = "tag data address";
 			}
@@ -535,7 +568,7 @@ static boolean cache_file_structure_bsp_reference_verify(
 
 	if (reference->file_offset < 0 ||
 		reference->file_size < (long)sizeof(struct cache_file_structure_bsp_header) ||
-		reference->file_size > TAG_CACHE_SIZE ||
+		reference->file_size > cache_file_tag_space() ||
 		reference->file_offset > cache_file_globals.header.file_length - reference->file_size)
 	{
 		error_where(
@@ -551,7 +584,7 @@ static boolean cache_file_structure_bsp_reference_verify(
 	read_size = (reference->file_size + CACHE_FILE_SECTOR_SIZE - 1) & ~(CACHE_FILE_SECTOR_SIZE - 1);
 	if (!cache_file_region_contains(
 		tag_cache_base_address + tag_data_size,
-		TAG_CACHE_SIZE - tag_data_size,
+		cache_file_tag_space() - tag_data_size,
 		reference->base_address,
 		read_size,
 		1))
@@ -649,6 +682,9 @@ void scenario_tags_unload(
 
 		mods_tags_unloaded();
 	}
+	/* port (v1.338): the tag space back to the tag cache's own: the texture cache's first pages its again */
+	if (!cache_file_tag_space_set(TAG_CACHE_SIZE))
+		error_where(_error_silent, "the tag space wasn't given back to the texture cache");
 #if defined(HALO_XBOX_TARGET)
 	/* oxbox (v1.265): the level triangles' room given back (it was the AI's idle memory) and a map that went over the
 	cap remembered (source/structures/structure_render.c) */
@@ -856,7 +892,7 @@ long tag_loaded(
 void cache_files_enable_writes(
 	void)
 {
-	XPhysicalProtect((void *)0x803A6000, 0x01600000, PAGE_READWRITE);
+	XPhysicalProtect((void *)0x803A6000, cache_file_tag_space(), PAGE_READWRITE);
 
 	return;
 }
@@ -864,7 +900,7 @@ void cache_files_enable_writes(
 void cache_files_disable_writes(
 	void)
 {
-	XPhysicalProtect((void *)0x803A6000, 0x01600000, PAGE_READONLY);
+	XPhysicalProtect((void *)0x803A6000, cache_file_tag_space(), PAGE_READONLY);
 	XPhysicalProtect(
 		cache_file_globals.tag_header->vertex_buffers,
 		cache_file_globals.tag_header->vertex_buffer_count * 12,
@@ -1058,7 +1094,7 @@ boolean cache_file_header_verify(
 	if (header->file_length < (long)sizeof(struct cache_file_header) ||
 		header->tag_data_offset < 0 ||
 		header->tag_data_size < 0 ||
-		header->tag_data_size > TAG_CACHE_SIZE ||
+		header->tag_data_size > physical_memory_get_tag_space_most() ||
 		header->tag_data_offset > header->file_length - (((unsigned long const *)((byte const *)header + 0x700))[0] == 'shrd' &&
 			((unsigned long const *)((byte const *)header + 0x700))[1] == 4 ? 0 : header->tag_data_size))
 	{
@@ -1545,7 +1581,7 @@ static void cache_file_lend_free_tag_memory(
 {
 	byte *tag_cache = physical_memory_get_tag_cache_base_address();
 	byte *start = tag_cache + ((cache_file_globals.header.tag_data_size + 0x3FFF) & ~0x3FFF);
-	byte *end = tag_cache + TAG_CACHE_SIZE;
+	byte *end = tag_cache + cache_file_tag_space();
 	struct cache_file_tag_header *tag_header = cache_file_globals.tag_header;
 	struct scenario *scenario;
 	long index;
@@ -1572,6 +1608,24 @@ static void cache_file_lend_free_tag_memory(
 	scenario = tag_get(SCENARIO_TAG, tag_header->scenario_tag_index);
 	if (!scenario)
 		return;
+	/* (v1.338: first, as much tag space as the structure bsps' places want, up to the end of the highest read in whole
+	sectors: past the tag cache's own only on an Xbox that can give it, else the bsp is refused as it loads) */
+	{
+		long most = cache_file_tag_space();
+
+		for (index = 0; index < scenario->structure_bsp_references.count; index++)
+		{
+			struct scenario_structure_bsp_reference *reference = TAG_BLOCK_GET_ELEMENT(
+				&scenario->structure_bsp_references, index, struct scenario_structure_bsp_reference);
+			long bsp_end = (long)((byte *)reference->base_address - tag_cache) + reference->file_size;
+
+			if (bsp_end > most && bsp_end <= TAG_SPACE_MOST)
+				most = bsp_end;
+		}
+		if (most > cache_file_tag_space() && !cache_file_tag_space_set(most))   /* (whole pages: past any sector) */
+			error_where(_error_silent, "the structure bsps want %ld KB of tag space: this console has less", most / 1024);
+		end = tag_cache + cache_file_tag_space();
+	}
 	/* (and the game state's the AI's pools leave on a map that doesn't need their room: saved games/game_state.c) */
 	{
 		extern void game_state_ai_pools_lay_out(struct scenario const *scenario, void **idle, long *idle_size);
@@ -1612,7 +1666,7 @@ static void cache_file_lend_free_tag_memory(
 
 		/* (one that would load over the tag data, or outside the cache, is refused when it loads: none of the tag
 		cache is lent) */
-		if (bsp < start || bsp >= tag_cache + TAG_CACHE_SIZE)
+		if (bsp < start || bsp >= tag_cache + cache_file_tag_space())
 		{
 			if (idle)
 				texture_cache_lend(NULL, 0, idle, idle_size);
@@ -1709,13 +1763,24 @@ long scenario_tags_load(
 				if (rest > 0 && rest < 0x800 && !recipe)
 				{
 					cache_file_globals.header.tag_data_size += rest;
-					if (cache_file_globals.header.tag_data_size > TAG_CACHE_SIZE)
-						cache_file_globals.header.tag_data_size = TAG_CACHE_SIZE;
+					if (cache_file_globals.header.tag_data_size > physical_memory_get_tag_space_most())
+						cache_file_globals.header.tag_data_size = physical_memory_get_tag_space_most();
 				}
+			}
+			/* (v1.338: the tag space the tag data wants, with the rebuild's scratch at its top for a recipe: more than the
+			tag cache's own only on a console that can give it; the bsps may want more, once their places are known) */
+			if (!cache_file_tag_space_set(cache_file_globals.header.tag_data_size + (recipe ? 0x10000 : 0)))
+			{
+				error_where(_error_silent, "the cache file '%s' needs %ld KB of tag space: this console has %ld KB", scenario_name,
+					(long)((cache_file_globals.header.tag_data_size + (recipe ? 0x10000 : 0)) / 1024),
+					physical_memory_get_tag_space_most() / 1024);
+				cache_file_close();
+
+				return NONE;
 			}
 			/* (a version 4 map's recipe writes every word: no fill to look for) */
 			if (stored)
-				csmemset(tag_cache_base_address, 0xCD, 0x01600000);
+				csmemset(tag_cache_base_address, 0xCD, cache_file_tag_space());
 			if (stored)
 				cache_file_read(
 					NONE,
@@ -1895,7 +1960,7 @@ boolean scenario_structure_bsp_load(
 		}
 	}
 	else if (cache_file_globals.header.tag_data_size < 0 ||
-		cache_file_globals.header.tag_data_size > TAG_CACHE_SIZE ||
+		cache_file_globals.header.tag_data_size > cache_file_tag_space() ||
 		!cache_file_structure_bsp_reference_verify(reference))
 	{
 		return FALSE;
@@ -1918,7 +1983,7 @@ boolean scenario_structure_bsp_load(
 		csmemset(
 			fill,
 			0xCD,
-			tag_cache_base_address + 0x01600000 - fill);
+			tag_cache_base_address + cache_file_tag_space() - fill);
 	}
 	{
 		boolean read_complete;

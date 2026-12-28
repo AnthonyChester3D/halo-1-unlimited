@@ -3511,7 +3511,7 @@ boolean cache_file_tags_rebuild(
 	csmemset(&r, 0, sizeof(r));
 	recipe_offset = tags_u32(reference + 0x68);
 	recipe_size = tags_u32(reference + 0x6C);
-	r.recipe = tags + TAG_CACHE_SIZE - TAGS_SCRATCH;
+	r.recipe = tags + cache_file_tag_space() - TAGS_SCRATCH;
 	r.table = r.recipe + TAGS_RECIPE_BUFFER;
 	r.arena = r.table + TAGS_TABLE_BUFFER;
 	r.packed = r.arena + TAGS_ZLIB_ARENA;
@@ -3525,7 +3525,7 @@ boolean cache_file_tags_rebuild(
 	r.pack_length = (unsigned long)shared_open_length[0];
 #endif
 	map_path[0] = path[0] = 0;
-	if (tag_size < 0 || tag_size > TAG_CACHE_SIZE - TAGS_SCRATCH || (tag_size & 3))
+	if (tag_size < 0 || tag_size > cache_file_tag_space() - TAGS_SCRATCH || (tag_size & 3))
 		why = "tag data + 64 KB > 22 MiB";
 	else if ((version == 4 ? tags_u32(reference + 0x7C) ||
 			recipe_offset != (((unsigned long)header->tag_data_offset + 0x7FFul) & ~0x7FFul) :
@@ -3627,8 +3627,7 @@ boolean cache_file_tags_rebuild(
 		platform_log("tags: %s can't load: %s", scenario_name, why);
 		return FALSE;
 	}
-	platform_log("tags: %s rebuilt: %lu frames (%lu in RAM, %lu KB read, %lu KB unpacked), %lu pack slices, %lu runs, "
-		"%lu KB recipe, %lu ms", scenario_name, r.frames_read + r.frames_ram, r.frames_ram, r.read_bytes / 1024,
+	platform_log("tags: %s rebuilt: %lu frames (%lu RAM, %lu KB read, %lu KB out), %lu slices, %lu runs, %lu KB, %lu ms", scenario_name, r.frames_read + r.frames_ram, r.frames_ram, r.read_bytes / 1024,
 		r.inflated / 1024, r.slices, r.runs,
 		recipe_size / 1024, system_milliseconds() - started);
 #if defined(OXBOX_TAG_RECIPE_CHECK) || !defined(HALO_XBOX_TARGET)

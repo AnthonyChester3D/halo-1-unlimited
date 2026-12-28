@@ -190,6 +190,7 @@ short cache_file_read(
 unsigned long tag_get_group_tag(long tag_index);
 /* port: whether size bytes at address lie in the tag cache the loaded map's
 tags are in: this build's, or a Custom Edition map's own */
+long cache_file_tag_space(void);   /* port (v1.338): the loaded map's tag space (cache_files.c) */
 boolean cache_file_tag_cache_contains(void const *address, long size);
 
 /* ---------- prototypes/XBOX_TEXTURE_CACHE.C */

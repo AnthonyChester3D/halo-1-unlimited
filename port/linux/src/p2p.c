@@ -1486,8 +1486,8 @@ static void health_report(void)
 			}
 			stream->reported_resends = resends;
 		}
-		platform_log("Internet play: %s %s: in %lu packets (%lu KB), out %lu (%lu KB), longest gap %lu ms, "
-			"round trip %lu ms, refused %lu, unopened %lu%s",
+		platform_log("Internet play: %s %s: in %lu (%lu KB), out %lu (%lu KB), gap %lu ms, rtt %lu ms, refused %lu, "
+			"unopened %lu%s",
 			peer->is_host && !peer->is_player ? "host" : "player", peer->name, peer->health_in,
 			peer->health_in_bytes / 1024, peer->health_out, peer->health_out_bytes / 1024,
 			peer->health_longest_silence > now - peer->heard_time ? peer->health_longest_silence : now - peer->heard_time,
@@ -2556,8 +2556,8 @@ static void stream_free(struct stream *stream)
 		unsigned long now = p2p_now();
 
 		STREAM_END(stream, stream->kcp && stream->kcp->state == (IUINT32)-1 ? 't' : 'p');
-		platform_log("Internet play: %s %s: %s game connection ended after %lu s: %s (heard %lu ms before, "
-			"round trip %lu, unacked %u, waiting %u, resent %u, smoothed %d)",
+		platform_log("Internet play: %s %s: %s connection ended at %lu s: %s (heard %lu ms ago, rtt %lu, unacked %u, "
+			"waiting %u, resent %u, srtt %d)",
 			peer->is_host && !peer->is_player ? "host" : "player", peer->name,
 			stream->outgoing ? "this machine's" : "its", (now - stream->created_time) / 1000,
 			stream_end_cause(stream->end_cause), now - peer->heard_time, peer->round_trip,
