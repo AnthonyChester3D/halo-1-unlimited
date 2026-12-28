@@ -156,7 +156,6 @@ struct tag_validate_custom_edition_header
 };
 
 typedef char verify_tag_validate_maximum_tag_cache_size[TAG_SPACE_MOST <= TAG_VALIDATE_MAXIMUM_TAG_CACHE_SIZE ? 1 : -1];
-long cache_file_tag_space(void);   /* (cache_files.c, v1.338: the loaded map's tag space) */
 typedef char verify_tag_validate_instance_size[sizeof(struct tag_validate_instance) == 0x20 ? 1 : -1];
 typedef char verify_tag_validate_custom_edition_header_size[
 	sizeof(struct tag_validate_custom_edition_header) == 0x28 ? 1 : -1];
@@ -1325,7 +1324,8 @@ boolean tag_validate_tags(
 	struct tag_validate_header *header = tag_header;
 	struct tag_validation validation;
 
-	validation_begin(&validation, tag_header, tag_data_size, cache_file_tag_space(), FALSE, map_name);
+	/* (v1.338: the most tag space a map may have; the loader holds it to what this one has) */
+	validation_begin(&validation, tag_header, tag_data_size, TAG_SPACE_MOST, FALSE, map_name);
 	tag_validate_globals.file_ranges[0].offset = 0;
 	tag_validate_globals.file_ranges[0].size = file_length < 0 ? 0 : (unsigned long)file_length;
 	tag_validate_globals.file_range_count = 1;
@@ -1335,7 +1335,7 @@ boolean tag_validate_tags(
 		tag_validate_refuse(&validation, "cannot be checked: a tag schema is wrong");
 		return FALSE;
 	}
-	if (tag_data_size < (long)sizeof(*header) || tag_data_size > cache_file_tag_space() ||
+	if (tag_data_size < (long)sizeof(*header) || tag_data_size > TAG_SPACE_MOST ||
 		header->signature != TAG_HEADER_SIGNATURE ||
 		header->tag_count <= 0 || header->tag_count > UNSIGNED_SHORT_MAX ||
 		!region_contains(&validation, header->instances, header->tag_count * sizeof(struct tag_validate_instance)))
