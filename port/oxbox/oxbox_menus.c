@@ -39,6 +39,7 @@ Bungie's.
 #include "bitmaps/bitmap_group.h"
 #include "game/game_engine.h"
 #include "interface/player_ui.h"
+#include "saved games/player_profile.h"
 #include "tag_files/tag_groups.h"
 #include "text/text_group.h"
 #include "main/main.h"
@@ -2322,6 +2323,7 @@ struct preview_lobby
 	struct game_variant variant;
 	struct game_variant_options options;
 	boolean joined[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
+	long profiles[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
 };
 
 void *oxbox_pages_take(unsigned long bytes);
@@ -2371,6 +2373,10 @@ void *oxbox_menus_preview_remember(char const *key)
 	if (!memchr(p->joined, TRUE, sizeof(p->joined)))
 		for (k = 0; k < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; k++)
 			p->joined[k] = player_ui_get_active_player_profile_index(k) != NONE;
+	/* (and each one's profile: the main menu the preview comes back through clears them all (main_menu_initialize),
+	and a player joined with none gets a made-up name) */
+	for (k = 0; k < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; k++)
+		p->profiles[k] = player_ui_get_active_player_profile_index(k);
 	platform_log("showcase: the preview comes back to this lobby's map list");
 	return p;
 }
@@ -2408,7 +2414,13 @@ void *oxbox_menus_preview_step(void *state)
 		network_game_server_change_game_variant(server, &p->variant);
 		for (k = 0; k < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; k++)
 			if (p->joined[k])
+			{
+				struct player_profile profile;
+
+				if (p->profiles[k] != NONE && player_profile_get(p->profiles[k], &profile))
+					player_ui_set_active_player_profile(k, p->profiles[k], &profile);
 				player_ui_local_player_joined_multiplayer_game(k);
+			}
 		/* (the map list opens on the last map used: the one previewed, to go on from it) */
 		saved_game_file_remember_last_used_multiplayer_map(p->key);
 		network_game_reset_to_pregame_ui();
