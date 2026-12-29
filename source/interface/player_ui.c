@@ -410,8 +410,10 @@ boolean player_ui_edit_profile_is_dirty(
 				original_flags = player_ui_globals.edit_profile.original.player.flags;
 				current_flags = player_ui_globals.edit_profile.current.player.flags;
 
-				player_ui_globals.edit_profile.original.player.flags = 0;
-				player_ui_globals.edit_profile.current.player.flags = 0;
+				/* oxbox (v1.342): the default profile's bit only (the flags' other bits are H1U's tick delay,
+				ui_widget_event_handler_functions.c: a change to it is a change) */
+				player_ui_globals.edit_profile.original.player.flags &= ~FLAG(_player_profile_default_profile_bit);
+				player_ui_globals.edit_profile.current.player.flags &= ~FLAG(_player_profile_default_profile_bit);
 				if (csmemcmp(
 					&player_ui_globals.edit_profile.original.player,
 					&player_ui_globals.edit_profile.current.player,
@@ -1205,6 +1207,15 @@ static void set_local_player_controls_from_player_profile(
 			local_player_index,
 			&preferences);
 	}
+#if defined(HALO_XBOX_TARGET)
+	/* oxbox (v1.342): its tick delay, at the index its controls go to (player_queues_new.c) */
+	{
+		void player_queues_input_delay_set(short local_player_index, word profile_flags);
+
+		player_queues_input_delay_set(controller_index != NONE ? controller_index : local_player_index,
+			player_ui_globals.local_players[local_player_index].profile.flags);
+	}
+#endif
 
 	return;
 }

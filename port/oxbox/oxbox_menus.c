@@ -99,6 +99,9 @@ void oxbox_update_check_now(void);
 #define LEVELS_HEADER LEVELS "header_replay_level"
 #define PROFILES "ui\\shell\\main_menu\\player_profiles_select\\"
 #define PROFILES_SOLO PROFILES "solo_game_player_profile_select_screen"
+#define ADVANCED "ui\\shell\\main_menu\\settings_select\\player_setup\\player_profile_edit\\advanced_controls\\"
+#define ADVANCED_LIST ADVANCED "advanced_controls_menu"
+#define ADVANCED_ROW ADVANCED "op_controller_vibration"
 
 enum
 {
@@ -138,7 +141,11 @@ enum
 	EDIT_ROW_STEP = 33,
 	/* the tags it adds, at most: each screen's screen, header, picture, list, help, help's, labels' and title's
 	string lists, and each row's container, label, spinner and values; the editor's row and its strings */
-	MAXIMUM_ADDED_TAGS = 2 * 8 + 4 * (VEHICLE_OPTION_ROWS + OPTIONS_ROWS) + 3 + 4,
+	ADVANCED_ROWS = 5,                      /* (the profile's ADVANCED CONTROLS: INVERT ... AUTOCENTER) */
+	ADVANCED_HELP_LINES = 18,               /* (their values' help lines: 2 + 10 + 2 + 2 + 2) */
+	INPUT_DELAY_ROWS = 2,
+	INPUT_DELAY_SPINNER_WIDER = 104,
+	MAXIMUM_ADDED_TAGS = 2 * 8 + 4 * (VEHICLE_OPTION_ROWS + OPTIONS_ROWS) + 3 + 4 + 5 * INPUT_DELAY_ROWS + 1,
 	/* the help: a line for each row's each value, in order (the game picks it: game_options_menu_update_text_desc) */
 	VEHICLE_HELP_LINES = 2 + NUMBER_OF_VEHICLE_CATEGORIES * NUMBER_OF_VEHICLE_CATEGORY_COUNTS,
 	MAXIMUM_HELP = 64,
@@ -1028,6 +1035,123 @@ static void vehicle_editor_patch(struct cache_file_tag_instance *grown, long scr
 	oxbox_menus.edit_row_position = save_position;
 }
 
+/* ---- the profile's ADVANCED CONTROLS: H1U's TICK DELAY rows (v1.342), copies of CONTROLLER VIBRATION's after
+AUTOCENTER (TICK DELAY IN's spinner wider); ui_widget_event_handler_functions.c shows and keeps them (the profile's
+flags) */
+
+static char const *const input_delay_labels[INPUT_DELAY_ROWS] = { "TICK DELAY:", "TICK DELAY IN:" };
+static char const *const input_delay_ticks[4] = { "0", "1", "2", "3" };
+static char const *const input_delay_where[4] = { "NONE", "CAMPAIGN", "MULTIPLAYER", "BOTH" };
+/* (the help line of each value, after the screen's own: game_options_menu_update_text_desc counts them in order) */
+static char const *const input_delay_help[4 + 4] = {
+	"Your shots and moves happen as soon as you\r\npress, with no tick delay.",
+	"Your shots and moves happen 1 tick later, as on a\r\nretail system link host. Your view still turns.",
+	"Your shots and moves happen 2 ticks later, as on a\r\nretail system link client. Your view still turns.",
+	"Your shots and moves happen 3 ticks later, as on a\r\nretail client further away. Your view still turns.",
+	"No tick delay anywhere.",
+	"Tick delay in campaign levels only, alone\r\nor in co-op.",
+	"Tick delay in multiplayer games only: split\r\nscreen, system link and online.",
+	"Tick delay in campaign levels and\r\nmultiplayer games." };
+static char const *const input_delay_names[INPUT_DELAY_ROWS][5] = {
+	{ "input_delay_labels", "var_input_delay", "input_delay_label", "input_delay_spinner", "op_input_delay" },
+	{ "input_delay_in_labels", "var_input_delay_in", "input_delay_in_label", "input_delay_in_spinner",
+		"op_input_delay_in" } };
+
+static void input_delay_patch(struct cache_file_tag_instance *grown)
+{
+	long list = found(WIDGET_TAG, ADVANCED_LIST), model = found(WIDGET_TAG, ADVANCED_ROW);
+	long label, spinner, row;
+	short spinner_x, spinner_y;
+	struct ui_widget_definition *list_definition;
+	struct ui_widget_child_reference *children;
+	struct ui_widget_child_reference const *old;
+
+	if (oxbox_menus.failed)
+		return;
+	list_definition = widget_get(list);
+	if (list_definition->child_widgets.count != ADVANCED_ROWS || !row_parts(model, &label, &spinner, &spinner_x, &spinner_y))
+	{
+		platform_log("menus: ADVANCED CONTROLS isn't as expected: TICK DELAY isn't added");
+		return;
+	}
+	old = (struct ui_widget_child_reference const *)list_definition->child_widgets.address;
+	children = allocate((ADVANCED_ROWS + INPUT_DELAY_ROWS) * sizeof(*children));
+	if (!children)
+		return;
+	memcpy(children, old, ADVANCED_ROWS * sizeof(*children));
+	for (row = 0; row < INPUT_DELAY_ROWS; row++)
+	{
+		long label_strings = next_tag(), value_strings = next_tag(), label_tag = next_tag(), spinner_tag = next_tag();
+		long row_tag = next_tag(), index;
+		char const *strings[1];
+		struct ui_widget_definition *definition;
+
+		strings[0] = input_delay_labels[row];
+		instance_set(grown, STRINGS_TAG, label_strings, input_delay_names[row][0], strings_build(strings, 1, NONE, 0));
+		instance_set(grown, STRINGS_TAG, value_strings, input_delay_names[row][1],
+			row ? strings_build(input_delay_where, 4, NONE, 0) : strings_build(input_delay_ticks, 4, NONE, 0));
+		definition = widget_copy(label, 0);
+		if (definition)
+		{
+			reference_set(&definition->text_label_string_list, STRINGS_TAG, label_strings);
+			definition->string_list_index = 0;
+		}
+		instance_set(grown, WIDGET_TAG, label_tag, input_delay_names[row][2], definition);
+		definition = widget_copy(spinner, 0);
+		if (definition && row)
+		{
+			definition->bounds.x1 += INPUT_DELAY_SPINNER_WIDER;
+			definition->list_footer_bounds.x0 += INPUT_DELAY_SPINNER_WIDER;   /* (its right arrow, to the new edge) */
+			definition->list_footer_bounds.x1 += INPUT_DELAY_SPINNER_WIDER;
+		}
+		if (definition)
+		{
+			reference_set(&definition->text_label_string_list, STRINGS_TAG, value_strings);
+			definition->string_list_index = 0;
+		}
+		instance_set(grown, WIDGET_TAG, spinner_tag, input_delay_names[row][3], definition);
+		definition = widget_copy(model, widget_get(model)->child_widgets.count);
+		if (definition)
+		{
+			struct ui_widget_child_reference const *parts =
+				(struct ui_widget_child_reference const *)widget_get(model)->child_widgets.address;
+
+			strncpy(definition->name, input_delay_names[row][4], sizeof(definition->name) - 1);
+			for (index = 0; index < definition->child_widgets.count; index++)
+			{
+				if (parts[index].widget_tag.index == spinner)
+					child_set(definition, index, spinner_tag, (short)(spinner_x - (row ? INPUT_DELAY_SPINNER_WIDER / 2 : 0)), spinner_y);
+				else if (parts[index].widget_tag.index == label)
+					child_set(definition, index, label_tag, parts[index].horizontal_offset, parts[index].vertical_offset);
+			}
+		}
+		instance_set(grown, WIDGET_TAG, row_tag, input_delay_names[row][4], definition);
+		children[ADVANCED_ROWS + row] = old[ADVANCED_ROWS - 1];
+		reference_set(&children[ADVANCED_ROWS + row].widget_tag, WIDGET_TAG, row_tag);
+		children[ADVANCED_ROWS + row].vertical_offset =
+			(short)(old[ADVANCED_ROWS - 1].vertical_offset + (row + 1) * ROW_STEP);
+	}
+	{
+		long help = list_definition->extended_description_widget.index;
+		long help_strings = next_tag();
+		long existing = help == NONE ? NONE : widget_get(help)->text_label_string_list.index;
+
+		if (existing == NONE || unicode_string_list_definition_get(existing)->strings.count != ADVANCED_HELP_LINES)
+			platform_log("menus: ADVANCED CONTROLS' help isn't as expected: TICK DELAY has none");
+		else
+		{
+			instance_set(grown, STRINGS_TAG, help_strings, "advanced_controls_help",
+				strings_build(input_delay_help, 4 + 4, existing, ADVANCED_HELP_LINES));
+			if (!oxbox_menus.failed)
+				reference_set(&widget_get(help)->text_label_string_list, STRINGS_TAG, help_strings);
+		}
+	}
+	if (oxbox_menus.failed)
+		return;
+	list_definition->child_widgets.count = ADVANCED_ROWS + INPUT_DELAY_ROWS;
+	list_definition->child_widgets.address = children;
+}
+
 /* ---- the main menu's OPTIONS (hmp_game.c opens it, and keeps the settings: hmp_options_get, hmp_options_set) */
 
 static char const *const options_labels[OPTIONS_ROWS] =
@@ -1153,6 +1277,9 @@ static void menus_build(void)
 	if (oxbox_menus.failed || oxbox_menus.next > MAXIMUM_ADDED_TAGS)
 		return;
 	vehicle_editor_patch(grown, vehicle_screen);
+	if (oxbox_menus.failed || oxbox_menus.next > MAXIMUM_ADDED_TAGS)
+		return;
+	input_delay_patch(grown);
 	if (oxbox_menus.failed || oxbox_menus.next > MAXIMUM_ADDED_TAGS)
 		return;
 	campaign_picker_build(grown);
