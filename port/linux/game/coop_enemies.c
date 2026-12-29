@@ -55,6 +55,7 @@ Only the host runs the AI, so all of this is the host's.
 /* port_config.c's */
 long config_integer(char const *name);
 char const *config_string(char const *name);
+void platform_log(const char *format, ...);
 
 /* ---------- constants */
 
@@ -152,6 +153,10 @@ static struct
 	short vehicle_count;
 	struct coop_kept_rider riders[MAXIMUM_KEPT_RIDERS];
 	short rider_count;
+#if !defined(HALO_XBOX_TARGET)
+	/* extra enemies placed this game (a server's log says so once) */
+	long added;
+#endif
 } coop_enemies;
 
 /* ---------- private code */
@@ -426,6 +431,12 @@ void coop_enemies_new_game(
 		COOP_ENEMIES_MINIMUM_MULTIPLIER, COOP_ENEMIES_MAXIMUM_MULTIPLIER);
 	coop_enemies.mode = !strcmp(mode, "per_player") ? _coop_enemies_per_player :
 		!strcmp(mode, "multiplier") ? _coop_enemies_multiplier : _coop_enemies_none;
+#if !defined(HALO_XBOX_TARGET)
+	/* (servers: which choice this game runs with, so a config.toml line left from an older build shows) */
+	if (coop_enemies_host())
+		platform_log("co-op: extra enemies %s (network.coop_enemies_mode \"%s\", coop_enemies %d%%, multiplier %d)",
+			coop_enemies.mode == _coop_enemies_none ? "off" : "ON", mode, coop_enemies.percent, coop_enemies.multiplier);
+#endif
 }
 
 void coop_enemies_reset(
@@ -459,7 +470,13 @@ short coop_enemies_extra_count(
 		extra = MIN(extra, (long)count * (COOP_ENEMIES_MAXIMUM_GROWTH - 1));
 	}
 	room = MAXIMUM_ACTORS - COOP_ENEMIES_LEVEL_ACTORS - actor_data->actual_count;
-	return (short)PIN(extra, 0, MAX(room, 0));
+	extra = PIN(extra, 0, MAX(room, 0));
+#if !defined(HALO_XBOX_TARGET)
+	if (extra > 0 && !coop_enemies.added)
+		platform_log("co-op: adding extra enemies (%ld to a squad of %d)", extra, count);
+	coop_enemies.added += extra;
+#endif
+	return (short)extra;
 }
 
 boolean coop_enemies_spread_position(
