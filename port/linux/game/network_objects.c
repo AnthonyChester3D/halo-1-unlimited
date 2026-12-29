@@ -2787,14 +2787,28 @@ static boolean distributed_client_make_room(
 /* objects.c object_new (v1.312): room for an object of this co-op client's own that didn't fit (a projectile its copy
 of a unit fired, a casing): made as for a host's object, above. The memory was 90-96% used on Llama's console through
 b40 in a co-op night (Send logs HV2B55A3), a Wraith's mortar shots never showed there, and the projectile is the
-client's own (only the units are the host's). TRUE: try again */
-boolean network_objects_own_room(
+client's own (only the units are the host's) */
+static boolean own_room_wanted;
+
+void network_objects_own_room(
 	void)
 {
 	if (game_connection() != _game_connection_network_client || !network_coop_active() || objects_client_creating)
-		return FALSE;
+		return;
 	objects_statistics.own_failures++;
-	return distributed_client_make_room();
+	own_room_wanted = TRUE;
+}
+
+/* (v1.343) objects.c objects_update's end: the room asked for above. Made at once (v1.312-342), it moved object
+memory and deleted bodies under an update still holding them: the failed object is lost, the next ones fit */
+void network_objects_own_room_later(
+	void)
+{
+	if (!own_room_wanted)
+		return;
+	own_room_wanted = FALSE;
+	if (game_connection() == _game_connection_network_client && network_coop_active())
+		distributed_client_make_room();
 }
 
 #if defined(OXBOX_COOP_TEST)
