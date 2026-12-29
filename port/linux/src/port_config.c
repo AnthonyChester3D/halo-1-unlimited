@@ -502,6 +502,9 @@ static const struct config_setting config_settings[] =
 		"Lab: every second each machine logs its doors; this many seconds into a\n"
 		"game a server stands its last player in front of a door (and behind it\n"
 		"12 seconds on); 0 never." },
+	{ "debug.network_test_aim", _config_real, "0.0", "HALO_NETWORK_TEST_AIM", _environment_value, _platform_all,
+		"Lab: above 0, the first local player turns to the nearest other living\n"
+		"player in clear sight." },
 	{ "debug.network_test_pickup_weapon", _config_string, "\"\"", "HALO_NETWORK_TEST_PICKUP_WEAPON", _environment_value,
 		_platform_all,
 		"The weapon network_test_pickup stands the player on: the first whose tag\n"
