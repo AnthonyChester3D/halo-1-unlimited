@@ -1044,14 +1044,14 @@ static char const *const input_delay_ticks[4] = { "0", "1", "2", "3" };
 static char const *const input_delay_where[4] = { "NONE", "CAMPAIGN", "MULTIPLAYER", "BOTH" };
 /* (the help line of each value, after the screen's own: game_options_menu_update_text_desc counts them in order) */
 static char const *const input_delay_help[4 + 4] = {
-	"Your shots and moves happen as soon as you\r\npress, with no tick delay.",
-	"Your shots and moves happen 1 tick later, as on a\r\nretail system link host. Your view still turns.",
-	"Your shots and moves happen 2 ticks later, as on a\r\nretail system link client. Your view still turns.",
-	"Your shots and moves happen 3 ticks later, as on a\r\nretail client further away. Your view still turns.",
-	"No tick delay anywhere.",
-	"Tick delay in campaign levels only, alone\r\nor in co-op.",
-	"Tick delay in multiplayer games only: split\r\nscreen, system link and online.",
-	"Tick delay in campaign levels and\r\nmultiplayer games." };
+	"Feels like modern Halo. Your shots land\r\nwhere you're aiming.",
+	"Feels like host on System Link games.",
+	"Feels like you're not the host, you're a\r\nclient in a System Link game.",
+	"Feels like you're a client on Xlink Kai or\r\nXB Connect.",
+	"Tick delay is disabled.",
+	"Tick delay enabled in campaign levels only.",
+	"Tick delay enabled in all multiplayer games,\r\nonline and local matches included.",
+	"Tick delay applies to both campaign and\r\nmultiplayer games." };
 static char const *const input_delay_names[INPUT_DELAY_ROWS][5] = {
 	{ "input_delay_labels", "var_input_delay", "input_delay_label", "input_delay_spinner", "op_input_delay" },
 	{ "input_delay_in_labels", "var_input_delay_in", "input_delay_in_label", "input_delay_in_spinner",
