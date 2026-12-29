@@ -2332,6 +2332,14 @@ boolean network_game_client_initiate_join_game(
 #if defined(OXBOX_CROSSPLAY)
 	/* (the host's machines numbered afresh) */
 	crossplay_machines_reset();
+	/* (v1.340) and no PC game's map link kept from the last game: a port played in a PC game stayed linked, so
+	this Xbox's own lobby on that map was told it ready under the PC map's name (hmp_links_pc_name) and never
+	started (Llama's Sanctuary, MYJMRUNU) */
+	{
+		extern void hmp_links_clear(void);
+
+		hmp_links_clear();
+	}
 #endif
 
 	csmemcpy(

@@ -749,7 +749,7 @@ boolean cache_files_precache_map_begin(
 				)
 			{
 				error_where(_error_silent, "map '%s' names itself '%s' in its header: refused", cache_map_name, header.name);
-				platform_log("map %s.map names itself '%s' in its header; a map's name must be its file's",
+				platform_log("map %s.map: header names '%s'",
 					cache_map_name, header.name);
 				if (copy_map)
 				{
