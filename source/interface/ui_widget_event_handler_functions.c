@@ -4358,6 +4358,46 @@ static boolean solo_level_initialize_list_coop(
 	return TRUE;
 }
 
+#if defined(HALO_XBOX_TARGET)
+/* oxbox (v1.342): H1U's TICK DELAY rows, which oxbox_menus.c adds after AUTOCENTER: the delay (0-3 ticks) and where it
+applies (none, campaign, multiplayer, both), kept in the profile's flags (bits 8-9: ticks; 10-11: 3 - where, so a
+profile without them is 0 ticks, both; player_queues_new.c applies them) */
+static void player_profile_input_delay_rows(
+	struct widget_instance *list_item,
+	struct player_profile *profile,
+	boolean save)
+{
+	short row;
+
+	for (row = 0; row < 2 && list_item && (list_item = list_item->next) != NULL; row++)
+	{
+		struct widget_instance *option_spinner = list_item->child;
+		short shift = row ? 10 : 8;
+
+		while (option_spinner && option_spinner->type != 2)
+			option_spinner = option_spinner->next;
+		if (!option_spinner)
+			return;
+		if (save)
+		{
+			long value = option_spinner->data3C.selected_index;
+
+			if (value < 0 || value > 3)
+				value = row ? 3 : 0;
+			if (row)
+				value = 3 - value;
+			profile->flags = (word)((profile->flags & ~(3 << shift)) | (value << shift));
+		}
+		else
+		{
+			short value = (short)((profile->flags >> shift) & 3);
+
+			option_spinner->data3C.selected_index = row ? 3 - value : value;
+		}
+	}
+}
+#endif
+
 static boolean player_profile_change_advanced_controller_settings(
 	struct widget_instance *widget,
 	struct event_record *event,
@@ -4436,6 +4476,9 @@ static boolean player_profile_change_advanced_controller_settings(
 		case 1: profile->controller_settings.autocenter = FALSE; break;
 		default: error_where(2, "unknown option selected for controller autocenter"); break;
 		}
+#if defined(HALO_XBOX_TARGET)
+		player_profile_input_delay_rows(list_item, profile, TRUE);
+#endif
 		return TRUE;
 	}
 	error_where(2, "failed to retrieve editable player profile");
@@ -4909,10 +4952,13 @@ static boolean player_profile_initialize_advanced_controller_settings(
 		match_vassert("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 3908, option_spinner, "expected 'autocenter' option spinner list");
 		switch (profile->controller_settings.autocenter)
 		{
-		case FALSE: option_spinner->data3C.selected_index = 1; return TRUE;
+		case FALSE: option_spinner->data3C.selected_index = 1; break;
 		case TRUE: option_spinner->data3C.selected_index = 0; break;
 		default: option_spinner->data3C.selected_index = 0; break;
 		}
+#if defined(HALO_XBOX_TARGET)
+		player_profile_input_delay_rows(list_item, profile, FALSE);
+#endif
 		return TRUE;
 	}
 	error_where(2, "failed to retrieve editable player profile");

@@ -1968,9 +1968,74 @@ void ai_update(
 	}
 
 	profile_exit(ai_update_section);
+#if defined(OXBOX_LAB_ACTOR_WATCH)
+	{
+		/* lab: every 2 s, the AI's switch and each actor within 40 world units of the first player: what holds it
+		(Lumoria's interior enemies that don't react, 2026-12-29) */
+		void oxbox_lab_actor_watch(void);
+		oxbox_lab_actor_watch();
+	}
+#endif
 
 	return;
 }
+
+#if defined(OXBOX_LAB_ACTOR_WATCH)
+void platform_log(char const *format, ...);
+void oxbox_lab_actor_watch(
+	void)
+{
+	struct data_iterator iterator;
+	struct actor_datum *actor;
+	long player_unit = NONE;
+	real_point3d me;
+	long n = 0;
+
+	if (game_time_get() % 60 != 0)
+		return;
+	{
+		long p = data_next_index(player_data, NONE);
+		if (p != NONE)
+			player_unit = ((struct player_datum *)datum_get(player_data, p))->unit_index;
+	}
+	if (player_unit == NONE)
+		return;
+	me = object_get(player_unit)->object.position;
+	platform_log("actors lab: %ld s: ai_active %d initialized %d, bsp %d, player at %.1f %.1f %.1f cluster %d",
+		game_time_get() / 30, (int)ai_globals->ai_active, (int)ai_globals->ai_initialized_for_map,
+		(int)global_structure_bsp_index_get(), me.x, me.y, me.z, (int)object_get(player_unit)->object.location.cluster_index);
+	data_iterator_new(&iterator, actor_data);
+	while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL && n < 24)
+	{
+		long u = actor->meta.unit_index;
+		struct object_header_datum *header;
+		struct object_datum *object;
+		real dx, dy, dz;
+
+		if (u == NONE || !object_try_and_get_and_verify_type(u, _object_mask_unit))
+			continue;
+		object = object_get(u);
+		header = object_header_get(u);
+		dx = object->object.position.x - me.x; dy = object->object.position.y - me.y; dz = object->object.position.z - me.z;
+		if (dx * dx + dy * dy + dz * dz > 40.0f * 40.0f)
+			continue;
+		n++;
+		platform_log("actors lab:  %08lx at %.1f %.1f %.1f (%.0f wu): header active %d cluster %d outside %d connected %d "
+			"dead %d idle %d drawn %ld ago; actor active %d frozen %d dormant %d/%d force %d swarm %d enc %lx squad %d "
+			"mode %d action %d combat %d",
+			(unsigned long)u, object->object.position.x, object->object.position.y, object->object.position.z,
+			square_root(dx * dx + dy * dy + dz * dz),
+			TEST_FLAG(header->flags, _object_header_active_bit) != 0, (int)header->cluster_index,
+			TEST_FLAG(object->object.flags, _object_outside_of_map_bit) != 0,
+			TEST_FLAG(object->object.flags, _object_connected_to_map_bit) != 0,
+			TEST_FLAG(object->object.damage_flags, _object_dead_bit) != 0, (int)object->object.idle_ticks,
+			(long)(word)((word)game_time_get() - object->object.render_flags),
+			(int)actor->meta.active, (int)actor->meta.frozen, (int)actor->meta.dormant, (int)actor->meta.dormant_desire,
+			(int)actor->meta.force_active, (int)actor->meta.swarm, (unsigned long)actor->meta.encounter_index,
+			(int)actor->meta.squad_index, (int)actor->state.mode, (int)actor->state.action, (int)actor->state.combat_status);
+	}
+}
+#endif
 
 /* port: unit_index NONE is any player's unit (the game's own check); else
 only enemies of that unit count (network co-op's respawn, players.c) */

@@ -253,6 +253,8 @@ static struct update *update_client_get_update(
 	long update_number);
 static void update_server_take_local_actions(
 	void);
+static short update_client_local_player_index(
+	short player_index);
 
 /* ---------- globals */
 
@@ -295,6 +297,100 @@ static struct
 
 static struct update_server_globals update_server_globals = { 0 };
 static struct update_client_globals update_client_globals = { 0 };
+
+/* oxbox (v1.342): tick delay, a player profile's setting (ui_widget_event_handler_functions.c's rows, player_ui.c
+copies it here as the profile is set): each local player's action is taken 0-3 ticks after the controller gave it, as
+retail Halo's system link did (measured in xemu: its host about a tick later than H1U, a client two). The camera
+still turns at once (first_person_camera.c reads the controller's facing, not the action), so a shot leaves along
+the aim of those ticks before. Kept per local player: the last INPUT_DELAY_MOST + 1 actions, forgotten (a fresh
+start of still ticks) when the updates jump (a load, a revert), its unit changes (a spawn) or the setting does. */
+enum
+{
+	INPUT_DELAY_MOST = 3,
+	INPUT_DELAY_RING = INPUT_DELAY_MOST + 1,
+	INPUT_DELAY_TICKS_SHIFT = 8,        /* (the profile's flags: ticks in bits 8-9) */
+	INPUT_DELAY_WHERE_SHIFT = 10,       /* (bits 10-11: 3 - where; where 1 campaign, 2 multiplayer, 3 both) */
+};
+
+static byte input_delay_settings[MAXIMUM_LOCAL_PLAYERS];
+static struct
+{
+	long update_number;
+	long unit_index;
+	short ticks;
+	short count;
+	short next;
+	struct player_action ring[INPUT_DELAY_RING];
+} input_delay_rings[MAXIMUM_LOCAL_PLAYERS];
+
+void player_queues_input_delay_set(
+	short local_player_index,
+	word profile_flags)
+{
+	if (local_player_index >= 0 && local_player_index < MAXIMUM_LOCAL_PLAYERS)
+		input_delay_settings[local_player_index] = (byte)(profile_flags >> INPUT_DELAY_TICKS_SHIFT);
+}
+
+static short input_delay_ticks(
+	short local_player_index)
+{
+#if defined(OXBOX_LAB_INPUT_DELAY)
+	short setting = (OXBOX_LAB_INPUT_DELAY) >> INPUT_DELAY_TICKS_SHIFT;   /* (lab: every local player, profile or not) */
+#else
+	short setting = input_delay_settings[local_player_index];
+#endif
+	short where = 3 - ((setting >> (INPUT_DELAY_WHERE_SHIFT - INPUT_DELAY_TICKS_SHIFT)) & 3);
+	boolean game_engine_running(void);
+#if defined(OXBOX_SHOWCASE)
+	boolean showcase_active(void);
+
+	if (showcase_active())
+		return 0;
+#endif
+	if (!(where & (game_engine_running() ? 2 : 1)))
+		return 0;
+	return MIN(setting & 3, INPUT_DELAY_MOST);
+}
+
+/* this update's action of a local player, delayed as its profile says (once an update, in order) */
+static void input_delay_apply(
+	short local_player_index,
+	long player_index,
+	long update_number,
+	struct player_action *action)
+{
+	struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+	long unit_index = player ? player->unit_index : NONE;
+	short ticks;
+
+	if (local_player_index < 0 || local_player_index >= MAXIMUM_LOCAL_PLAYERS)
+		return;
+	ticks = input_delay_ticks(local_player_index);
+	{
+		__typeof__(input_delay_rings[0]) *ring = &input_delay_rings[local_player_index];
+
+		if (ring->update_number + 1 != update_number || ring->unit_index != unit_index || ring->ticks != ticks)
+			ring->count = ring->next = 0;
+		ring->update_number = update_number;
+		ring->unit_index = unit_index;
+		ring->ticks = ticks;
+		if (!ticks)
+			return;
+		ring->ring[ring->next] = *action;
+		ring->next = (ring->next + 1) % INPUT_DELAY_RING;
+		if (ring->count < INPUT_DELAY_RING)
+			ring->count++;
+		if (ring->count <= ticks)
+		{
+			/* (not yet that many ticks of it: still, facing as now) */
+			action->control_flags = 0;
+			action->throttle.i = action->throttle.j = 0.f;
+			action->primary_trigger = 0.f;
+			return;
+		}
+		*action = ring->ring[(ring->next + INPUT_DELAY_RING - 1 - ticks) % INPUT_DELAY_RING];
+	}
+}
 
 /* ---------- public code */
 
@@ -472,6 +568,14 @@ void update_server_next_update(
 			sizeof(struct player_action));
 		update->update.actions[queue_index].control_flags |= update_server_pending_control_flags[queue_index];
 		update_server_pending_control_flags[queue_index] = 0;
+		/* oxbox (v1.342): a player of this machine, its profile's tick delay */
+		{
+			short local_player_index = update_client_local_player_index(queue_index);
+
+			if (local_player_index != NONE)
+				input_delay_apply(local_player_index, local_player_get_player_index(local_player_index), update_number,
+					&update->update.actions[queue_index]);
+		}
 		/* port: a client machine's player whose input has stopped coming
 		(its network lost, until the host drops it) stands still, its
 		buttons and trigger let go, where it faces: its last input held
@@ -733,6 +837,9 @@ static boolean update_client_dequeue_distributed(
 		if (local_player_index != NONE)
 		{
 			action = update_client_globals.saved_action_collection.actions[local_player_index];
+			/* oxbox (v1.342): its profile's tick delay */
+			input_delay_apply(local_player_index, local_player_get_player_index(local_player_index),
+				update_client_globals.next_update_number_to_dequeue, &action);
 			if (local_player_index < MAXIMUM_LOCAL_PLAYERS)
 			{
 				/* (for the host: network_distributed.c) */

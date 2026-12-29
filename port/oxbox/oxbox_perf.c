@@ -2836,8 +2836,9 @@ static struct sweep_done *sweep_find(
 			return &sweep.done[index];
 	/* v1.220: a folder map measured under another folder (moved, or a copy in two: the same map, the same version) is
 	measured already (Llama sorts maps into folders while testing); its rows keep the folder they were measured in.
-	Rows are still added under the map's own folder (add) */
-	if (!add && identity != 1)
+	Rows are still added under the map's own folder (add). (v1.341: not for a level's spot or saved moment, whose keys
+	are their own: the level's row had stood for them, so a folder level's moments were never run: Llama's Lumoria) */
+	if (!add && identity != 1 && (!(sweep.spot || sweep.moment) || key_hash == sweep_hash(sweep.map_key)))
 		for (index = 0; index < sweep.done_count; index++)
 			if (sweep.done[index].identity == identity)
 				return &sweep.done[index];
@@ -4093,7 +4094,12 @@ static long sweep_moment_find(
 		FILE_ATTRIBUTE_NORMAL, NULL);
 
 	if (file == INVALID_HANDLE_VALUE)
+	{
+#if defined(OXBOX_LAB_ACTOR_WATCH)
+		platform_log("perf sweep: lab: no moments.txt (%lu)", (unsigned long)GetLastError());
+#endif
 		return 0;
+	}
 	while (more)
 	{
 		more = ReadFile(file, buffer, sizeof(buffer), &got, NULL) && got;
@@ -4721,6 +4727,8 @@ static boolean sweep_map_ready(
 	sweep.spot = sweep.spot_count = 0;
 	sweep.moment = 0;
 	sweep.moment_count = sweep.solo ? sweep_moment_find(sweep.map_key, 0) : 0;
+	if (sweep.moment_count)
+		platform_log("perf sweep: %s: %ld saved moments", sweep.map_key, sweep.moment_count);
 	if (sweep.scale || sweep.pass)
 	{
 		long spots = sweep_list_find(sweep.map_key, 0, NULL, NULL, NULL);
