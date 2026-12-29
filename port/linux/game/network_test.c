@@ -58,6 +58,7 @@ boolean player_handle_powerup(long player_index, short powerup_type, short durat
 #include "items/projectile_definitions.h"
 #include "items/items.h"
 #include "objects/damage.h"
+#include "physics/collisions.h"
 #include "scenario/scenario.h"
 #include "tag_files/tag_files.h"
 #include "camera/observer.h"
@@ -868,12 +869,82 @@ void network_test_pause_presses(void)
 }
 #endif
 
+/* lab (debug.network_test_aim = 1): the first local player turns to the nearest other living player's body
+every frame, so real shots (the fire button held by the lab's keys) hit: what the host makes of a real weapon's
+hits, as a player's are reported (Llama's sniper shots on a PC server, 2026-12-29) */
+static void network_test_aim(
+	void)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+	struct player_datum *me = NULL;
+	real best = 1.0e9f;
+	real_point3d eye, at;
+	real_vector3d facing;
+	boolean found = FALSE;
+
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		if (player->local_player_index == 0 && player->unit_index != NONE)
+			me = player;
+	}
+	if (!me)
+		return;
+	eye = object_get(me->unit_index)->object.bounding_sphere_center;
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		struct object_datum *target;
+		real dx, dy, dz, d;
+
+		if (player == me || player->unit_index == NONE)
+			continue;
+		target = object_get(player->unit_index);
+		if (TEST_FLAG(target->object.damage_flags, _object_dead_bit))
+			continue;
+		dx = target->object.bounding_sphere_center.x - eye.x;
+		dy = target->object.bounding_sphere_center.y - eye.y;
+		dz = target->object.bounding_sphere_center.z - eye.z;
+		d = dx * dx + dy * dy + dz * dz;
+		{
+			/* (only one in clear sight: the level and scenery between) */
+			struct collision_result line;
+			real_vector3d to;
+
+			to.i = dx; to.j = dy; to.k = dz;
+			if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+				FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit), &eye, &to, me->unit_index, &line) &&
+				line.object_index != player->unit_index)
+			{
+				continue;
+			}
+		}
+		if (d < best)
+		{
+			best = d;
+			at = target->object.bounding_sphere_center;
+			found = TRUE;
+		}
+	}
+	if (!found)
+		return;
+	facing.i = at.x - eye.x;
+	facing.j = at.y - eye.y;
+	facing.k = at.z - eye.z;
+	if (normalize3d(&facing) <= 0.0f)
+		return;
+	player_control_set_facing(0, &facing);
+}
+
 void network_test_update(
 	boolean main_menu_loaded,
 	real seconds)
 {
 	if (!network_test.checked)
 		network_test_read_settings();
+	if (game_in_progress() && !main_menu_loaded && config_real("debug.network_test_aim") > 0.0f)
+		network_test_aim();
 	if (network_test.mode == _network_test_off)
 	{
 		/* (debug.network_test_door on a machine not otherwise testing: a dedicated server) */
