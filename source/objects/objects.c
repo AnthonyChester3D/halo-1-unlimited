@@ -3964,17 +3964,13 @@ long object_new(
 
 #if defined(HALO_XBOX_TARGET)
 	{
-		/* port (v1.312): a co-op client's own object (network_objects.c), once more after room is made */
-		boolean network_objects_own_room(void);
-		static boolean retrying;
+		/* port (v1.312): a co-op client's own object that didn't fit (network_objects.c). (v1.343) Room is made
+		after objects_update, not here: making it here moved object memory and deleted bodies under callers still
+		holding them (Llama's crash in object_update's child walk, Send logs GSGSR6S3) */
+		void network_objects_own_room(void);
 
-		if (object_index==NONE && definition_index!=NONE && !retrying && network_objects_own_room())
-		{
-			retrying = TRUE;
-			object_index = object_new(data);
-			retrying = FALSE;
-			return object_index;
-		}
+		if (object_index==NONE && definition_index!=NONE)
+			network_objects_own_room();
 	}
 #endif
 	if (object_index==NONE && definition_index!=NONE)
@@ -5849,6 +5845,14 @@ void objects_update(
 	OXBOX_PERF_OBJECT_MARK(_oxbox_perf_object_create_delete)
 	objects_garbage_collection();
 	OXBOX_PERF_OBJECT_MARK(_oxbox_perf_object_garbage)
+#if defined(HALO_XBOX_TARGET)
+	{
+		/* (v1.343: room asked for during the updates, made now that nothing holds an object: network_objects.c) */
+		void network_objects_own_room_later(void);
+
+		network_objects_own_room_later();
+	}
+#endif
 
 	profile_exit(section);
 
