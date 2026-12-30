@@ -4829,7 +4829,7 @@ void player_add_equipment(
 				unit_delete_all_weapons(unit_index);
 				unit->object.shield_vitality = 0.f;
 				unit->object.body_vitality = 0.f;
-				*(short *)unit->unit.grenade_counts = 0;
+				unit_grenades_clear(unit);
 			}
 
 			if (starting_profile->primary_weapon.weapon.index != NONE)
@@ -4868,18 +4868,14 @@ void player_add_equipment(
 				starting_profile->starting_shield_modifier;
 			unit->object.body_vitality +=
 				starting_profile->starting_health_modifier;
-			unit = (struct unit_datum *)unit->unit.grenade_counts;
-			starting_profile =
-				(struct scenario_starting_profile *)starting_profile->grenade_counts;
-			grenade_index = NUMBER_OF_UNIT_GRENADE_TYPES;
-			do
+			/* port: and MCC's maps' types 2 and 3, the profile's next two
+			bytes (pad[0..1] in Halo's layout) */
+			unit = unit_try_and_get(unit_index);
+			for (grenade_index = 0; grenade_index<unit_grenade_types(); ++grenade_index)
 			{
-				*(byte *)unit += *(byte *)starting_profile;
-				starting_profile = (struct scenario_starting_profile *)(
-					(byte *)starting_profile + 1);
-				unit = (struct unit_datum *)((byte *)unit + 1);
+				*unit_grenade_count_at(unit, grenade_index) +=
+					((char const *)starting_profile + offsetof(struct scenario_starting_profile, grenade_counts))[grenade_index];
 			}
-			while (--grenade_index);
 		}
 	}
 
@@ -5030,7 +5026,7 @@ void players_update_before_game(
 				0x261,
 				(NONE == action->desired_grenade_index) ||
 				((action->desired_grenade_index >= 0) &&
-				(action->desired_grenade_index <= NUMBER_OF_UNIT_GRENADE_TYPES)));
+				(action->desired_grenade_index <= MAXIMUM_UNIT_GRENADE_TYPES)));
 			match_assert(
 				"c:\\halo\\SOURCE\\game\\players.c",
 				0x262,
@@ -5173,7 +5169,7 @@ void players_update_before_game(
 						0x2E4,
 						(NONE == control_data.grenade_index) ||
 						((control_data.grenade_index >= 0) &&
-						(control_data.grenade_index <= NUMBER_OF_UNIT_GRENADE_TYPES)));
+						(control_data.grenade_index <= MAXIMUM_UNIT_GRENADE_TYPES)));
 					match_assert(
 						"c:\\halo\\SOURCE\\game\\players.c",
 						0x2E5,

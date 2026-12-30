@@ -442,7 +442,7 @@ void infection_reconcile_player(
 			the throw would find no grenade left) */
 			if (unit->unit.grenade_throw_state == _unit_grenade_throw_wind_up)
 				unit->unit.grenade_throw_state = _unit_grenade_throw_ending;
-			csmemset(unit->unit.grenade_counts, 0, sizeof(unit->unit.grenade_counts));
+			unit_grenades_clear(unit);
 			csmemset(player->powerup_durations, 0, sizeof(player->powerup_durations));
 		}
 	}
@@ -576,7 +576,7 @@ static void infection_equip(
 	{
 		if (unit->object.parent_object_index != NONE)
 			unit_exit_seat_end(player->unit_index);
-		csmemset(unit->unit.grenade_counts, 0, sizeof(unit->unit.grenade_counts));
+		unit_grenades_clear(unit);
 		if (unit->unit.equipment_object_index != NONE)
 		{
 			object_delete(unit->unit.equipment_object_index);

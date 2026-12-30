@@ -916,7 +916,7 @@ boolean update_client_dequeue(
 			match_assert(
 				"c:\\halo\\SOURCE\\game\\player_queues_new.c",
 				0x1CA,
-				(NONE == queue->desired_grenade_index) || (queue->desired_grenade_index>=0 && queue->desired_grenade_index<NUMBER_OF_UNIT_GRENADE_TYPES));
+				(NONE == queue->desired_grenade_index) || (queue->desired_grenade_index>=0 && queue->desired_grenade_index<MAXIMUM_UNIT_GRENADE_TYPES));
 			match_assert(
 				"c:\\halo\\SOURCE\\game\\player_queues_new.c",
 				0x1CB,
@@ -942,7 +942,7 @@ boolean update_client_dequeue(
 		match_assert(
 			"c:\\halo\\SOURCE\\game\\player_queues_new.c",
 			0x1E7,
-			(NONE == actions[queue_index].desired_grenade_index) || (actions[queue_index].desired_grenade_index>=0 && actions[queue_index].desired_grenade_index<NUMBER_OF_UNIT_GRENADE_TYPES));
+			(NONE == actions[queue_index].desired_grenade_index) || (actions[queue_index].desired_grenade_index>=0 && actions[queue_index].desired_grenade_index<MAXIMUM_UNIT_GRENADE_TYPES));
 		match_assert(
 			"c:\\halo\\SOURCE\\game\\player_queues_new.c",
 			0x1E8,
@@ -1224,7 +1224,7 @@ static boolean distributed_action_valid(
 		(action->desired_weapon_index == NONE ||
 			(action->desired_weapon_index >= 0 && action->desired_weapon_index < MAXIMUM_WEAPONS_PER_UNIT)) &&
 		(action->desired_grenade_index == NONE ||
-			(action->desired_grenade_index >= 0 && action->desired_grenade_index < NUMBER_OF_UNIT_GRENADE_TYPES)) &&
+			(action->desired_grenade_index >= 0 && action->desired_grenade_index < MAXIMUM_UNIT_GRENADE_TYPES)) &&
 		(action->desired_zoom_level == NONE || action->desired_zoom_level >= 0);
 }
 

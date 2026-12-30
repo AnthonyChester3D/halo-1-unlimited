@@ -128,8 +128,8 @@ enum
 	/* virtual_keyboard.c */
 	NUMBER_OF_VIRTUAL_KEYS = 44,
 
-	/* units.h */
-	NUMBER_OF_UNIT_GRENADE_TYPES = 2,
+	/* units.h (MAXIMUM_UNIT_GRENADE_TYPES: MCC's maps have up to four) */
+	MAXIMUM_UNIT_GRENADE_TYPES_SCHEMA = 4,
 
 	/* the tool's limits, where the game has none of its own */
 	MAXIMUM_MATERIAL_EFFECTS = 13,
@@ -1977,7 +1977,7 @@ static struct tag_schema_field const game_globals_fields[] =
 	TAG_SCHEMA_BLOCK(struct game_globals, camera, tag_reference_camera_track_schema, 1),
 	TAG_SCHEMA_BLOCK(struct game_globals, player_control, game_globals_player_control_schema, 1),
 	TAG_SCHEMA_BLOCK(struct game_globals, difficulty_information, game_globals_difficulty_information_schema, 1),
-	TAG_SCHEMA_BLOCK(struct game_globals, grenades, game_globals_grenade_schema, NUMBER_OF_UNIT_GRENADE_TYPES),
+	TAG_SCHEMA_BLOCK(struct game_globals, grenades, game_globals_grenade_schema, MAXIMUM_UNIT_GRENADE_TYPES_SCHEMA),
 	TAG_SCHEMA_BLOCK(struct game_globals, rasterizer_data, game_globals_rasterizer_data_schema, 1),
 	TAG_SCHEMA_BLOCK(struct game_globals, interface_tag_references, game_globals_interface_tag_references_schema, 1),
 	TAG_SCHEMA_BLOCK(struct game_globals, weapon_list, tag_reference_item_schema, MAXIMUM_GLOBAL_WEAPONS),

@@ -126,8 +126,10 @@ enum
 	/* a client: a grenade its copy of a unit threw is the one the host's
 	count is next less by, for this long */
 	GRENADE_THROW_TICKS = 2 * INVENTORY_REFRESH_TICKS,
-	/* the grenade types a unit carries (H1U: Halo's two; upstream's MCC maps have two more) */
-	MAXIMUM_CLIENT_GRENADE_TYPES = NUMBER_OF_UNIT_GRENADE_TYPES,
+	/* the grenade types a unit carries (Halo's two; MCC's maps have two more) */
+	MAXIMUM_CLIENT_GRENADE_TYPES = MAXIMUM_UNIT_GRENADE_TYPES,
+	/* (H1U) the most of types 2 and 3 an inventory says (4 bits each, its grenade_counts_more) */
+	MAXIMUM_INVENTORY_MORE_GRENADES = 15,
 	/* (H1U) the players' units whose grenades a client keeps count of: upstream's table has one for every object
 	(57 KB), too much of the Xbox's resident memory; a unit takes a free entry, one whose unit is gone, or the oldest */
 	CLIENT_UNIT_GRENADE_ENTRIES = 32,
@@ -329,7 +331,10 @@ struct distributed_inventory
 	long unit_index;
 	char grenade_counts[NUMBER_OF_UNIT_GRENADE_TYPES];
 	char current_weapon_index;
-	byte pad;
+	/* (H1U) was pad (0 from every build before, and from OpenCE's): MCC's
+	maps' grenade types 2 (low 4 bits) and 3 (high), so the entry keeps its
+	size and older consoles read it as they did */
+	byte grenade_counts_more;
 	long weapon_indices[MAXIMUM_WEAPONS_PER_UNIT];
 	/* each weapon's magazines */
 	short rounds_total[MAXIMUM_WEAPONS_PER_UNIT][2];
@@ -509,8 +514,8 @@ last threw a grenade of each kind, and fired or reloaded each weapon
 static struct distributed_own_inventory
 {
 	long unit_index;
-	char grenade_counts[NUMBER_OF_UNIT_GRENADE_TYPES];
-	long grenade_times[NUMBER_OF_UNIT_GRENADE_TYPES];
+	char grenade_counts[MAXIMUM_UNIT_GRENADE_TYPES];
+	long grenade_times[MAXIMUM_UNIT_GRENADE_TYPES];
 	long weapon_indices[MAXIMUM_WEAPONS_PER_UNIT];
 	short rounds[MAXIMUM_WEAPONS_PER_UNIT][2][2];
 	long fired_times[MAXIMUM_WEAPONS_PER_UNIT];
@@ -1867,6 +1872,9 @@ static void distributed_inventory_from_unit(
 	csmemset(inventory, 0, sizeof(*inventory));
 	inventory->unit_index = unit_index;
 	csmemcpy(inventory->grenade_counts, unit->unit.grenade_counts, sizeof(inventory->grenade_counts));
+	inventory->grenade_counts_more = (byte)(
+		PIN(unit->unit.grenade_counts_more[0], 0, MAXIMUM_INVENTORY_MORE_GRENADES) |
+		PIN(unit->unit.grenade_counts_more[1], 0, MAXIMUM_INVENTORY_MORE_GRENADES) << 4);
 	inventory->current_weapon_index = (char)unit->unit.current_weapon_index;
 	for (weapon_slot = 0; weapon_slot < MAXIMUM_WEAPONS_PER_UNIT; weapon_slot++)
 	{
@@ -1962,7 +1970,7 @@ static void distributed_host_send_inventories(
 		long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.index);
 		struct distributed_inventory *inventory = &inventories[inventory_count];
 		short weapon_slot;
-		boolean carries = unit->unit.grenade_counts[0] || unit->unit.grenade_counts[1];
+		boolean carries = unit_has_grenades(unit);
 		unsigned long checksum;
 		unsigned long weapons_checksum;
 		byte kind;
@@ -2978,7 +2986,7 @@ static void distributed_client_create(
 	game engine replaces with the game's at a player's spawn: a player
 	spawned with the button held threw one here the host's copy had not) */
 	if (TEST_FLAG(_object_mask_unit, object_get(object_index)->object.type))
-		csmemset(unit_get(object_index)->unit.grenade_counts, 0, sizeof(unit_get(object_index)->unit.grenade_counts));
+		unit_grenades_clear(unit_get(object_index));
 	distributed_client_apply_change(object_index, change);
 }
 
@@ -3443,7 +3451,7 @@ static void distributed_client_note_own_inventory(
 	{
 		own->unit_index = unit_index;
 		compare = FALSE;
-		for (grenade_type = 0; grenade_type < NUMBER_OF_UNIT_GRENADE_TYPES; grenade_type++)
+		for (grenade_type = 0; grenade_type < MAXIMUM_UNIT_GRENADE_TYPES; grenade_type++)
 			own->grenade_times[grenade_type] = NONE;
 		for (weapon_slot = 0; weapon_slot < MAXIMUM_WEAPONS_PER_UNIT; weapon_slot++)
 		{
@@ -3451,11 +3459,13 @@ static void distributed_client_note_own_inventory(
 			own->weapon_times[weapon_slot] = NONE;
 		}
 	}
-	for (grenade_type = 0; grenade_type < NUMBER_OF_UNIT_GRENADE_TYPES; grenade_type++)
+	for (grenade_type = 0; grenade_type < MAXIMUM_UNIT_GRENADE_TYPES; grenade_type++)
 	{
-		if (compare && unit->unit.grenade_counts[grenade_type] < own->grenade_counts[grenade_type])
+		char count = *unit_grenade_count_at(unit, grenade_type);
+
+		if (compare && count < own->grenade_counts[grenade_type])
 			own->grenade_times[grenade_type] = now;
-		own->grenade_counts[grenade_type] = unit->unit.grenade_counts[grenade_type];
+		own->grenade_counts[grenade_type] = count;
 	}
 	for (weapon_slot = 0; weapon_slot < MAXIMUM_WEAPONS_PER_UNIT; weapon_slot++)
 	{
@@ -3698,7 +3708,7 @@ short network_objects_client_grenade_count(
 			return count;
 		}
 		unit->unit.current_grenade_index = (char)grenade_type;
-		unit->unit.grenade_counts[grenade_type] = (char)host_count;
+		*unit_grenade_count_at(unit, grenade_type) = (char)host_count;
 		if (!unit_throw_grenade_begin(unit_index, NULL))
 		{
 			unit->unit.current_grenade_index = current_type;
@@ -3886,17 +3896,19 @@ static void distributed_client_apply_inventory(
 	{
 		short grenade_type;
 
-		for (grenade_type = 0; grenade_type < NUMBER_OF_UNIT_GRENADE_TYPES; grenade_type++)
+		for (grenade_type = 0; grenade_type < unit_grenade_types(); grenade_type++)
 		{
-			char count = inventory->grenade_counts[grenade_type] < 0 ? 0 :
-				(char)MIN(inventory->grenade_counts[grenade_type], MAXIMUM_INVENTORY_GRENADES);
+			char said = grenade_type < NUMBER_OF_UNIT_GRENADE_TYPES ? inventory->grenade_counts[grenade_type] :
+				(char)(inventory->grenade_counts_more >> 4 * (grenade_type - NUMBER_OF_UNIT_GRENADE_TYPES) & 15);
+			char count = said < 0 ? 0 : (char)MIN(said, MAXIMUM_INVENTORY_GRENADES);
+			char *have = unit_grenade_count_at(unit, grenade_type);
 
 			if (!local)
 				count = (char)network_objects_client_grenade_count(inventory->unit_index, grenade_type, count, same_weapons);
-			if (!own || count < unit->unit.grenade_counts[grenade_type] ||
+			if (!own || count < *have ||
 				distributed_client_own_settled(own->grenade_times[grenade_type]))
 			{
-				unit->unit.grenade_counts[grenade_type] = count;
+				*have = count;
 			}
 		}
 		/* an AI unit's grenade type: the host's actor chose it as it gave the
@@ -3908,11 +3920,11 @@ static void distributed_client_apply_inventory(
 		if (!own && unit->unit.player_index == NONE &&
 			unit->unit.grenade_throw_state == _unit_grenade_throw_idle &&
 			(unit->unit.current_grenade_index == NONE ||
-				unit->unit.grenade_counts[unit->unit.current_grenade_index] == 0))
+				*unit_grenade_count_at(unit, unit->unit.current_grenade_index) == 0))
 		{
-			for (grenade_type = 0; grenade_type < NUMBER_OF_UNIT_GRENADE_TYPES; grenade_type++)
+			for (grenade_type = 0; grenade_type < unit_grenade_types(); grenade_type++)
 			{
-				if (unit->unit.grenade_counts[grenade_type] > 0)
+				if (*unit_grenade_count_at(unit, grenade_type) > 0)
 				{
 					unit->unit.current_grenade_index = grenade_type;
 					unit->unit.desired_grenade_index = grenade_type;

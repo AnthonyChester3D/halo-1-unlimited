@@ -75,7 +75,7 @@ struct carry_player
 	                                           local player index as the controller) */
 	short weapon_count, in_hand;            /* (in_hand: an index in weapons, NONE) */
 	struct carry_weapon weapons[MAXIMUM_WEAPONS_PER_UNIT];
-	char grenades[NUMBER_OF_UNIT_GRENADE_TYPES];
+	char grenades[MAXIMUM_UNIT_GRENADE_TYPES];
 	real body, shield;
 	char vehicle[CARRY_PATH];               /* (empty: on foot) */
 	char seat[TAG_STRING_LENGTH + 1];
@@ -153,7 +153,12 @@ static void carry_record_player(struct carry_player *p, struct unit_datum *unit,
 			p->in_hand = p->weapon_count;
 		p->weapon_count++;
 	}
-	memcpy(p->grenades, unit->unit.grenade_counts, sizeof(p->grenades));
+	{
+		short type;
+
+		for (type = 0; type < MAXIMUM_UNIT_GRENADE_TYPES; type++)
+			p->grenades[type] = *unit_grenade_count_at(unit, type);
+	}
 	p->body = unit->object.body_vitality;
 	p->shield = unit->object.shield_vitality;
 	p->old_vehicle = NONE;
@@ -415,7 +420,13 @@ boolean hmp_carry_spawned(long player_index, short local_player_index, long unit
 			if (unit->unit.weapon_object_indices[slot] == weapon_index && k == p.in_hand)
 				hand_slot = slot;
 	}
-	memcpy(unit->unit.grenade_counts, p.grenades, sizeof(p.grenades));
+	{
+		short type;
+
+		/* (the types the new map has: MCC's maps up to four) */
+		for (type = 0; type < MAXIMUM_UNIT_GRENADE_TYPES; type++)
+			*unit_grenade_count_at(unit, type) = type < unit_grenade_types() ? p.grenades[type] : 0;
+	}
 	unit->object.body_vitality = p.body;
 	unit->object.shield_vitality = p.shield;
 	if (p.vehicle[0])
