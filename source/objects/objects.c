@@ -17,6 +17,7 @@ OBJECTS.C
 #include "cache/predicted_resources.h"
 #include "cseries/errors.h"
 #include "cseries/profile.h"
+#include "cutscene/cinematics.h"
 #include "devices/device_definitions.h"
 #if defined(OXBOX_CROSSPLAY)
 #include "devices/device_machines.h" /* port: elevator movement and rider carry */
@@ -4008,6 +4009,93 @@ static unsigned long lab_biped_count[2][2];
 #define TYPE_STEP_RESTART()
 #endif
 
+#if defined(HALO_XBOX_TARGET)
+/* oxbox (v1.345): an actor's biped nobody here has drawn for STILL_SKELETON_UNSEEN_TICKS, not firing or throwing,
+alive, on foot, outside a cinematic, keeps its skeleton two ticks in three: node matrices and their postprocess (hands,
+aiming) are left as the last tick made them, carried along by this tick's velocity (nodes and bounding sphere), so the
+body stays where it is; only its pose and turn wait a tick or two, out of sight. Its lights (only drawing reads
+them) are found again on the tick it's made in full. A biped faster than
+STILL_SKELETON_SPEED a tick (thrown, falling far) is made in full. Lumoria's fights (Send logs FPN26PZ4) updated 37 unseen AI bipeds a tick at ~60 K cycles of
+skeleton each. opence.ini unseen_skeletons = 0 (or lab OXBOX_LAB_SKELETON_ALWAYS) = the old rule; OXBOX_TYPE_STEPS counts the kept ones. */
+enum
+{
+	STILL_SKELETON_UNSEEN_TICKS = TICKS_PER_SECOND / 2,
+	STILL_SKELETON_PERIOD_TICKS = 3
+};
+#define STILL_SKELETON_SPEED 0.5f
+#if defined(OXBOX_TYPE_STEPS)
+unsigned long still_skeleton_lab[2];
+/* (lab: on the ticks such a body is made in full, how far its root node lands from last tick's carried along by
+this tick's velocity: the carry's error a tick, in mm: count, sum, most) */
+unsigned long still_skeleton_error[3];
+#endif
+
+static boolean object_skeleton_kept(
+	long object_index,
+	struct object_datum *object)
+{
+#if defined(OXBOX_LAB_SKELETON_ALWAYS)
+	return FALSE;
+#else
+	extern int oxbox_setting_unseen_skeletons;
+	struct unit_datum *unit;
+	real_vector3d const *velocity;
+	long now;
+
+	if (object->object.type != _object_type_biped || !oxbox_setting_unseen_skeletons)
+		return FALSE;
+	unit = (struct unit_datum *)object;
+	if (unit->unit.actor_index == NONE || unit->unit.player_index != NONE ||
+		TEST_FLAG(unit->object.damage_flags, _object_dead_bit) ||
+		unit->object.parent_object_index != NONE ||
+		unit->object.animation.interpolation_frame_count ||
+		(unit->unit.control_flags & (FLAG(_unit_control_weapon_primary_trigger_bit) |
+			FLAG(_unit_control_weapon_secondary_trigger_bit) | FLAG(_unit_control_throw_grenade_bit))))
+	{
+		return FALSE;
+	}
+	velocity = &unit->object.translational_velocity;
+	if (velocity->i * velocity->i + velocity->j * velocity->j + velocity->k * velocity->k >
+		STILL_SKELETON_SPEED * STILL_SKELETON_SPEED)
+	{
+		return FALSE;
+	}
+	now = game_time_get();
+#if defined(OXBOX_TYPE_STEPS)
+	still_skeleton_lab[0]++;
+#endif
+	if ((now + DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index)) % STILL_SKELETON_PERIOD_TICKS == 0 ||
+		(word)((word)now - unit->object.render_flags) <= STILL_SKELETON_UNSEEN_TICKS ||
+		cinematic_in_progress())
+	{
+		return FALSE;
+	}
+#if defined(OXBOX_TYPE_STEPS)
+	still_skeleton_lab[1]++;
+#endif
+	if (velocity->i != 0.f || velocity->j != 0.f || velocity->k != 0.f)
+	{
+		real_matrix4x3 *nodes = (real_matrix4x3 *)object_header_block_get(object_index, &object->object.node_matrices);
+		short count = (short)(object->object.node_matrices.size / (short)sizeof(real_matrix4x3));
+		short index;
+
+		for (index = 0; index < count; index++)
+		{
+			nodes[index].position.x += velocity->i;
+			nodes[index].position.y += velocity->j;
+			nodes[index].position.z += velocity->k;
+		}
+		object->object.bounding_sphere_center.x += velocity->i;
+		object->object.bounding_sphere_center.y += velocity->j;
+		object->object.bounding_sphere_center.z += velocity->k;
+		object_bounds_cache_update(object_index, &object->object.bounding_sphere_center,
+			object->object.bounding_sphere_radius);
+	}
+	return TRUE;
+#endif
+}
+#endif
+
 static boolean object_update(
 	long object_index)
 {
@@ -4022,6 +4110,7 @@ static boolean object_update(
 	struct object_definition *object_definition = object_definition_get(object->definition_index);
 
 	boolean result = TRUE;
+	boolean skeleton_kept = FALSE;
 #if defined(OXBOX_BIPED_PARTS)
 	int lab_part_kind = -1; /* (lab: the biped kind of the node step, for its postprocess) */
 #endif
@@ -4087,7 +4176,29 @@ static boolean object_update(
 			oxbox_biped_part_kind = -1;
 		BIPED_PART_RESTART()
 #endif
-		if (!TEST_FLAG(object->object.flags, _object_do_not_recompute_node_matrices_bit))
+#if defined(HALO_XBOX_TARGET)
+		skeleton_kept = object_skeleton_kept(object_index, object);
+#if defined(OXBOX_TYPE_STEPS)
+		real_point3d lab_carried;
+		boolean lab_carry_check = FALSE;
+
+		if (!skeleton_kept && object->object.type == _object_type_biped &&
+			((struct unit_datum *)object)->unit.actor_index != NONE &&
+			!TEST_FLAG(object->object.damage_flags, _object_dead_bit) &&
+			object->object.parent_object_index == NONE &&
+			(word)((word)game_time_get() - object->object.render_flags) > STILL_SKELETON_UNSEEN_TICKS &&
+			!TEST_FLAG(object->object.flags, _object_do_not_recompute_node_matrices_bit))
+		{
+			real_matrix4x3 *lab_nodes = (real_matrix4x3 *)object_header_block_get(object_index, &object->object.node_matrices);
+
+			lab_carried.x = lab_nodes[0].position.x + object->object.translational_velocity.i;
+			lab_carried.y = lab_nodes[0].position.y + object->object.translational_velocity.j;
+			lab_carried.z = lab_nodes[0].position.z + object->object.translational_velocity.k;
+			lab_carry_check = TRUE;
+		}
+#endif
+#endif
+		if (!skeleton_kept && !TEST_FLAG(object->object.flags, _object_do_not_recompute_node_matrices_bit))
 		{
 			object_compute_node_matrices(object_index);
 #if defined(OXBOX_CROSSPLAY)
@@ -4097,6 +4208,21 @@ static boolean object_update(
 #endif
 		}
 		OXBOX_PERF_OBJECT_MARK(_oxbox_perf_object_node_matrices)
+#if defined(HALO_XBOX_TARGET) && defined(OXBOX_TYPE_STEPS)
+		if (lab_carry_check)
+		{
+			real_matrix4x3 *lab_nodes = (real_matrix4x3 *)object_header_block_get(object_index, &object->object.node_matrices);
+			real dx = lab_nodes[0].position.x - lab_carried.x;
+			real dy = lab_nodes[0].position.y - lab_carried.y;
+			real dz = lab_nodes[0].position.z - lab_carried.z;
+			unsigned long mm = (unsigned long)(square_root(dx * dx + dy * dy + dz * dz) * 1000.f);
+
+			still_skeleton_error[0]++;
+			still_skeleton_error[1] += mm;
+			if (mm > still_skeleton_error[2])
+				still_skeleton_error[2] = mm;
+		}
+#endif
 #if defined(OXBOX_BIPED_PARTS)
 		BIPED_PART(15)
 		lab_part_kind = oxbox_biped_part_kind;
@@ -4113,6 +4239,7 @@ static boolean object_update(
 		TYPE_STEP(4)
 
 		if (
+			!skeleton_kept &&
 			TEST_FLAG(object->object.flags, _object_dynamic_lighting_recompute_bit) &&
 			(
 				!TEST_FLAG(object->object.flags, _object_invisible_bit) ||
@@ -4150,7 +4277,8 @@ static boolean object_update(
 		oxbox_biped_part_kind = lab_part_kind;
 		BIPED_PART_RESTART()
 #endif
-		object_postprocess_node_matrices(object_index);
+		if (!skeleton_kept)
+			object_postprocess_node_matrices(object_index);
 #if defined(OXBOX_BIPED_PARTS)
 		BIPED_PART(24)
 		oxbox_biped_part_kind = -1;
@@ -5605,6 +5733,21 @@ void objects_update(
 			platform_log("actors lab: a tick: %lu bipeds looked at, %lu left out",
 				(actor_skip_lab[0] + actor_skip_lab[1]) / type_ticks, actor_skip_lab[1] / type_ticks);
 			actor_skip_lab[0] = actor_skip_lab[1] = 0;
+			{
+				extern unsigned long still_skeleton_lab[2];
+
+				platform_log("skeletons lab: a tick: %lu actors looked at, %lu kept",
+					still_skeleton_lab[0] / type_ticks, still_skeleton_lab[1] / type_ticks);
+				still_skeleton_lab[0] = still_skeleton_lab[1] = 0;
+				{
+					extern unsigned long still_skeleton_error[3];
+
+					platform_log("skeletons lab: carry error a tick: %lu checked, %lu mm on average, %lu mm most",
+						still_skeleton_error[0], still_skeleton_error[0] ? still_skeleton_error[1] / still_skeleton_error[0] : 0,
+						still_skeleton_error[2]);
+					still_skeleton_error[0] = still_skeleton_error[1] = still_skeleton_error[2] = 0;
+				}
+			}
 			static char const *const names[NUMBER_OF_OBJECT_TYPES] = { "biped", "vehicle", "weapon", "equipment",
 				"garbage", "projectile", "scenery", "machine", "control", "light fixture", "placeholder", "sound scenery" };
 			long type, step;
