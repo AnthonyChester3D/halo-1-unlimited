@@ -10464,8 +10464,8 @@ static void game_engine_spawn_grenades_rule(
 	{
 		return;
 	}
-	unit->unit.grenade_counts[_unit_grenade_human_fragmentation] = 0;
-	unit->unit.grenade_counts[_unit_grenade_covenant_plasma] = 0;
+	/* (MCC's maps' types 2 and 3 too) */
+	unit_grenades_clear(unit);
 }
 
 void game_engine_postspawn_player_update(
