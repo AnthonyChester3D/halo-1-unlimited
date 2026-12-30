@@ -1446,7 +1446,7 @@ static real distributed_player_deals(
 	}
 	/* (a grenade's damage only from one thrown: holding grenades deals
 	nothing) */
-	for (index = 0; index < globals->grenades.count && index < NUMBER_OF_UNIT_GRENADE_TYPES; index++)
+	for (index = 0; index < globals->grenades.count && index < MAXIMUM_UNIT_GRENADE_TYPES; index++)
 	{
 		struct game_globals_grenade *grenade = TAG_BLOCK_GET_ELEMENT(&globals->grenades, index,
 			struct game_globals_grenade);
@@ -2862,7 +2862,7 @@ void network_damage_note_grenade(
 	short slot = 0;
 
 	if (game_connection() != _game_connection_network_server || unit->unit.player_index == NONE ||
-		grenade_type < 0 || grenade_type >= NUMBER_OF_UNIT_GRENADE_TYPES)
+		grenade_type < 0 || grenade_type >= MAXIMUM_UNIT_GRENADE_TYPES)
 	{
 		return;
 	}

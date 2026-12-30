@@ -1036,6 +1036,26 @@ void units_initialize_for_new_map(
 	void)
 {
 	memset(unit_globals, 0, offsetof(struct unit_globals, used_time));
+#if defined(OXBOX_LAB_FOUR_GRENADES)
+	/* lab: the map's globals given four grenade types (its two, then the same
+	two again as types 2 and 3), as MCC's maps have */
+	{
+		static struct game_globals_grenade lab_grenades[MAXIMUM_UNIT_GRENADE_TYPES];
+		struct game_globals *globals = scenario_get_game_globals();
+		void platform_log(char const *format, ...);
+
+		if (globals && globals->grenades.count == NUMBER_OF_UNIT_GRENADE_TYPES)
+		{
+			struct game_globals_grenade *own = (struct game_globals_grenade *)globals->grenades.address;
+
+			lab_grenades[0] = lab_grenades[2] = own[0];
+			lab_grenades[1] = lab_grenades[3] = own[1];
+			globals->grenades.address = lab_grenades;
+			globals->grenades.count = MAXIMUM_UNIT_GRENADE_TYPES;
+			platform_log("grenade lab: the map's globals have 4 grenade types now");
+		}
+	}
+#endif
 
 	return;
 }
@@ -2029,22 +2049,53 @@ boolean unit_has_weapon_with_flag(
 	return has_weapon;
 }
 
+short unit_grenade_types(
+	void)
+{
+	struct game_globals *globals = scenario_get_game_globals();
+
+	return globals ? (short)PIN(globals->grenades.count, 0, MAXIMUM_UNIT_GRENADE_TYPES) : 0;
+}
+
+char *unit_grenade_count_at(
+	struct unit_datum *unit,
+	short grenade_type)
+{
+	return grenade_type<NUMBER_OF_UNIT_GRENADE_TYPES ?
+		&unit->unit.grenade_counts[grenade_type] :
+		&unit->unit.grenade_counts_more[grenade_type-NUMBER_OF_UNIT_GRENADE_TYPES];
+}
+
+void unit_grenades_clear(
+	struct unit_datum *unit)
+{
+	csmemset(unit->unit.grenade_counts, 0, sizeof(unit->unit.grenade_counts));
+	csmemset(unit->unit.grenade_counts_more, 0, sizeof(unit->unit.grenade_counts_more));
+}
+
+boolean unit_has_grenades(
+	struct unit_datum *unit)
+{
+	short grenade_type;
+
+	for (grenade_type = 0; grenade_type<MAXIMUM_UNIT_GRENADE_TYPES; ++grenade_type)
+	{
+		if (*unit_grenade_count_at(unit, grenade_type)>0)
+			return TRUE;
+	}
+
+	return FALSE;
+}
+
 short unit_get_grenade_count(
 	long unit_index,
 	short grenade_type)
 {
 	struct unit_datum *unit = unit_get(unit_index);
 
-	if (grenade_type!=NONE)
-	{
-		match_assert("c:\\halo\\SOURCE\\units\\units.c", 7847, grenade_type==NONE || (grenade_type>=0 && grenade_type<NUMBER_OF_UNIT_GRENADE_TYPES));
-
-		/* port: a unit carries none of a type it doesn't have (a map's type) */
-		if (!VALID_INDEX(grenade_type, NUMBER_OF_UNIT_GRENADE_TYPES))
-			return 0;
-
-		return unit->unit.grenade_counts[grenade_type];
-	}
+	/* port: a unit carries none of a type the map doesn't have */
+	if (VALID_INDEX(grenade_type, unit_grenade_types()))
+		return *unit_grenade_count_at(unit, grenade_type);
 
 	return 0;
 }
@@ -2054,7 +2105,7 @@ short unit_get_current_grenade_type(
 {
 	struct unit_datum *unit = unit_get(unit_index);
 
-	match_assert("c:\\halo\\SOURCE\\units\\units.c", 7864, unit->unit.current_grenade_index==NONE || (unit->unit.current_grenade_index>=0 && unit->unit.current_grenade_index<NUMBER_OF_UNIT_GRENADE_TYPES));
+	match_assert("c:\\halo\\SOURCE\\units\\units.c", 7864, unit->unit.current_grenade_index==NONE || (unit->unit.current_grenade_index>=0 && unit->unit.current_grenade_index<MAXIMUM_UNIT_GRENADE_TYPES));
 
 	return unit->unit.current_grenade_index;
 }
@@ -2067,21 +2118,26 @@ short unit_inventory_next_grenade(
 	struct unit_datum *unit = unit_get(unit_index);
 	short next_index = NONE;
 	short index;
+	/* port: the map's grenade types (MCC's maps up to four) */
+	short type_count = unit_grenade_types();
 
-	if (current_index==NONE)
+	if (current_index==NONE || current_index>=type_count)
 	{
 		current_index = 0;
 	}
 	else
 	{
-		match_assert("c:\\halo\\SOURCE\\units\\units.c", 5694, current_index>=0 && current_index<NUMBER_OF_UNIT_GRENADE_TYPES);
+		match_assert("c:\\halo\\SOURCE\\units\\units.c", 5694, current_index>=0 && current_index<MAXIMUM_UNIT_GRENADE_TYPES);
 	}
+
+	if (type_count<=0)
+		return NONE;
 
 	index = current_index;
 
 	do
 	{
-		if (unit->unit.grenade_counts[index]>0)
+		if (*unit_grenade_count_at(unit, index)>0)
 		{
 			next_index = index;
 
@@ -2093,11 +2149,11 @@ short unit_inventory_next_grenade(
 
 		if (delta<0)
 		{
-			index = index==0 ? NUMBER_OF_UNIT_GRENADE_TYPES-1 : index-1;
+			index = index==0 ? type_count-1 : index-1;
 		}
 		else
 		{
-			index = index==NUMBER_OF_UNIT_GRENADE_TYPES-1 ? 0 : index+1;
+			index = index==type_count-1 ? 0 : index+1;
 		}
 	} while (index!=current_index);
 
@@ -2133,19 +2189,17 @@ short unit_add_grenade_type_to_inventory(
 	struct unit_datum *unit = unit_get(unit_index);
 
 	match_assert("c:\\halo\\SOURCE\\units\\units.c", 7309, grenade_count>=0);
-	match_assert("c:\\halo\\SOURCE\\units\\units.c", 7310, (grenade_type >= 0) && (grenade_type < NUMBER_OF_UNIT_GRENADE_TYPES));
-
-	/* port: only the types a unit carries (an actor variant's type, map
-	data; the rest wrote past the unit). Not reported: the released maps'
-	warthog gunner variant has type 28786, with no grenades */
-	if (!VALID_INDEX(grenade_type, NUMBER_OF_UNIT_GRENADE_TYPES))
+	/* port: only the types the map has (an actor variant's type, map data;
+	the rest wrote past the unit). Not reported: the released maps' warthog
+	gunner variant has type 28786, with no grenades */
+	if (!VALID_INDEX(grenade_type, unit_grenade_types()))
 		return 0;
 
-	unit->unit.grenade_counts[grenade_type] += grenade_count;
+	*unit_grenade_count_at(unit, grenade_type) += grenade_count;
 	unit->unit.desired_grenade_index = grenade_type;
 	unit->unit.current_grenade_index = grenade_type;
 
-	return unit->unit.grenade_counts[grenade_type];
+	return *unit_grenade_count_at(unit, grenade_type);
 }
 
 boolean unit_add_grenade_to_inventory(
@@ -2173,8 +2227,8 @@ boolean unit_add_grenade_to_inventory(
 		7282,
 		equipment_definition->equipment.powerup_type==_equipment_powerup_grenade);
 
-	/* port: only the types a unit carries (a map's type) */
-	if (!VALID_INDEX(equipment_definition->equipment.grenade_type, NUMBER_OF_UNIT_GRENADE_TYPES) &&
+	/* port: only the types the map has (MCC's maps up to four) */
+	if (!VALID_INDEX(equipment_definition->equipment.grenade_type, unit_grenade_types()) &&
 		!grenade_type_reported)
 	{
 		grenade_type_reported = TRUE;
@@ -2182,11 +2236,11 @@ boolean unit_add_grenade_to_inventory(
 			tag_get_name(equipment->definition_index), equipment_definition->equipment.grenade_type);
 	}
 	if (grenade &&
-		VALID_INDEX(equipment_definition->equipment.grenade_type, NUMBER_OF_UNIT_GRENADE_TYPES) &&
-		unit->unit.grenade_counts[equipment_definition->equipment.grenade_type] <
-			grenade->maximum_count)
+		VALID_INDEX(equipment_definition->equipment.grenade_type, unit_grenade_types()) &&
+		*unit_grenade_count_at(unit, equipment_definition->equipment.grenade_type) <
+			MIN(grenade->maximum_count, 127))
 	{
-		++unit->unit.grenade_counts[equipment_definition->equipment.grenade_type];
+		++*unit_grenade_count_at(unit, equipment_definition->equipment.grenade_type);
 
 		if (player_index_from_unit_index(unit_index)==NONE)
 		{
@@ -2611,10 +2665,10 @@ boolean unit_new(
 		unit->unit.killing_spree_last_time = NONE;
 
 		if (unit_definition->unit.grenade_type>=0 &&
-			unit_definition->unit.grenade_type<NUMBER_OF_UNIT_GRENADE_TYPES &&
+			unit_definition->unit.grenade_type<unit_grenade_types() &&
 			unit_definition->unit.grenade_count>=0)
 		{
-			unit->unit.grenade_counts[unit_definition->unit.grenade_type] =
+			*unit_grenade_count_at(unit, unit_definition->unit.grenade_type) =
 				(char)unit_definition->unit.grenade_count;
 		}
 
@@ -2878,24 +2932,20 @@ static void unit_drop_grenades(
 {
 	struct unit_datum *unit;
 	struct object_placement_data placement_data;
-	unsigned long grenade_count_negative_base;
-	char *grenade_count;
 	long grenade_object_index;
-	long grenade_type_count;
+	short grenade_type;
 	struct game_globals_grenade *grenade;
 
-	unit = unit_get(unit_index);
-	grenade_count = unit->unit.grenade_counts;
-	grenade_count_negative_base =
-		0u - (unsigned long)unit->unit.grenade_counts;
-	grenade_type_count = NUMBER_OF_UNIT_GRENADE_TYPES;
-	do
+	/* port: every type the map has (MCC's maps up to four); the unit is read
+	again after each grenade is made (object_new can move object memory) */
+	for (grenade_type = 0; grenade_type<unit_grenade_types(); ++grenade_type)
 	{
 		grenade = TAG_BLOCK_GET_ELEMENT(
 			&scenario_get_game_globals()->grenades,
-			grenade_count_negative_base + (unsigned long)grenade_count,
+			grenade_type,
 			struct game_globals_grenade);
-		while (*grenade_count > 0)
+		unit = unit_get(unit_index);
+		while (*unit_grenade_count_at(unit, grenade_type) > 0)
 		{
 			object_placement_data_new(
 				&placement_data,
@@ -2908,11 +2958,10 @@ static void unit_drop_grenades(
 				unit_drop_item(unit_index, grenade_object_index);
 			}
 
-			(*grenade_count)--;
+			unit = unit_get(unit_index);
+			--*unit_grenade_count_at(unit, grenade_type);
 		}
-
-		grenade_count++;
-	} while (--grenade_type_count);
+	}
 
 	return;
 }
@@ -4796,10 +4845,7 @@ void unit_place(
 			struct animation *animation;
 
 			unit_delete_all_weapons(unit_index);
-			csmemset(
-				unit->unit.grenade_counts,
-				0,
-				sizeof(unit->unit.grenade_counts));
+			unit_grenades_clear(unit);
 
 			if (unit->unit.equipment_object_index!=NONE)
 			{
@@ -5854,9 +5900,11 @@ boolean unit_update(
 			{
 				short grenade_index;
 
-				for (grenade_index = 0; grenade_index<NUMBEROF(unit->unit.grenade_counts); ++grenade_index)
+				for (grenade_index = 0; grenade_index<unit_grenade_types(); ++grenade_index)
 				{
-					unit->unit.grenade_counts[grenade_index] = unit->unit.grenade_counts[grenade_index]>1 ? unit->unit.grenade_counts[grenade_index] : 1;
+					char *count = unit_grenade_count_at(unit, grenade_index);
+
+					*count = *count>1 ? *count : 1;
 				}
 
 				if (unit->unit.desired_grenade_index==NONE)
@@ -8050,23 +8098,34 @@ static void unit_throw_grenade_move_to_hand(
 		(unit->unit.actor_index==NONE ||
 		!actor_has_unlimited_grenades(unit->unit.actor_index)))
 	{
-		match_assert("c:\\halo\\SOURCE\\units\\units.c", 7966, unit->unit.current_grenade_index>=0 && unit->unit.current_grenade_index<NUMBER_OF_UNIT_GRENADE_TYPES);
+		match_assert("c:\\halo\\SOURCE\\units\\units.c", 7966, unit->unit.current_grenade_index>=0 && unit->unit.current_grenade_index<MAXIMUM_UNIT_GRENADE_TYPES);
 		/* port: a distributed client's grenade counts are the host's (what
 		every unit carries, network_objects.c), which can arrive between a
 		throw starting and the grenade reaching the hand, the throw already
 		counted there: the host's count stands */
 		if (network_game_distributed_client())
 		{
-			if (unit->unit.grenade_counts[unit->unit.current_grenade_index] > 0)
-				--unit->unit.grenade_counts[unit->unit.current_grenade_index];
+			if (*unit_grenade_count_at(unit, unit->unit.current_grenade_index) > 0)
+				--*unit_grenade_count_at(unit, unit->unit.current_grenade_index);
 		}
 		else
 		{
-		match_assert("c:\\halo\\SOURCE\\units\\units.c", 7967, unit->unit.grenade_counts[unit->unit.current_grenade_index]>0);
-		--unit->unit.grenade_counts[unit->unit.current_grenade_index];
+		match_assert("c:\\halo\\SOURCE\\units\\units.c", 7967, *unit_grenade_count_at(unit, unit->unit.current_grenade_index)>0);
+		--*unit_grenade_count_at(unit, unit->unit.current_grenade_index);
 		}
 	}
 
+#if defined(OXBOX_LAB_FOUR_GRENADES) || defined(OXBOX_LAB_GRENADE_LOG)
+	{
+		void platform_log(char const *format, ...);
+		boolean network_game_distributed_client(void);
+
+		platform_log("grenade lab: unit %08lx (player %ld) throws type %d, %d left%s", (unsigned long)unit_index,
+			(long)unit->unit.player_index, (int)unit->unit.current_grenade_index,
+			(int)*unit_grenade_count_at(unit, unit->unit.current_grenade_index),
+			network_game_distributed_client() ? " (a client)" : "");
+	}
+#endif
 	object_get_marker_by_name(unit_index, "left hand", &marker, 1);
 	object_placement_data_new(&placement_data, grenades->projectile.index, unit_index);
 	SET_FLAG(placement_data.flags, _new_object_never_automatically_delete_bit, TRUE);
@@ -11946,7 +12005,7 @@ void unit_control(
 		0x5e9,
 		control_data->grenade_index==NONE ||
 			(control_data->grenade_index>=0 &&
-			control_data->grenade_index<NUMBER_OF_UNIT_GRENADE_TYPES));
+			control_data->grenade_index<MAXIMUM_UNIT_GRENADE_TYPES));
 	match_assert(
 		"c:\\halo\\SOURCE\\units\\units.c",
 		0x5ea,

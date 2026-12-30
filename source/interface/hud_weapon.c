@@ -613,12 +613,12 @@ static void render_grenade_hud(
 		goto finished;
 
 	definition = grenade_hud_interface_definition_get(hud_index);
-	draw_flags = unit->unit.grenade_counts[unit->unit.current_grenade_index] <=
+	draw_flags = *unit_grenade_count_at(unit, unit->unit.current_grenade_index) <=
 		definition->grenade_count_panel.flash_cutoff;
 	SET_FLAG(
 		draw_flags,
 		_hud_draw_disabled_bit,
-		unit->unit.grenade_counts[unit->unit.current_grenade_index] == 0);
+		*unit_grenade_count_at(unit, unit->unit.current_grenade_index) == 0);
 	SET_FLAG(draw_flags, _hud_draw_in_multiplayer_bit, local_player_count() > 1);
 
 	if (TEST_FLAG(draw_flags, _hud_draw_flashing_bit))
@@ -669,13 +669,13 @@ static void render_grenade_hud(
 	if (definition->overlays.bitmap.index != NONE)
 	{
 		short overlay_flags =
-			unit->unit.grenade_counts[unit->unit.current_grenade_index] <=
+			*unit_grenade_count_at(unit, unit->unit.current_grenade_index) <=
 			definition->grenade_count_panel.flash_cutoff;
 
 		SET_FLAG(
 			overlay_flags,
 			_grenade_overlay_on_empty_bit,
-			unit->unit.grenade_counts[unit->unit.current_grenade_index] == 0);
+			*unit_grenade_count_at(unit, unit->unit.current_grenade_index) == 0);
 		SET_FLAG(overlay_flags, _grenade_overlay_on_default_bit, overlay_flags == 0);
 		SET_FLAG(overlay_flags, _grenade_overlay_on_always_bit, TRUE);
 		hud_draw_weapon_overlays(
@@ -840,13 +840,7 @@ static void hud_update_weapon_local_player(
 
 				case _crosshair_state_threw_with_no_grenade:
 				{
-					boolean no_grenades = TRUE;
-					short grenade_type;
-
-					for (grenade_type = 0; grenade_type < NUMBER_OF_UNIT_GRENADE_TYPES; grenade_type++)
-					{
-						no_grenades = no_grenades && !unit->unit.grenade_counts[grenade_type];
-					}
+					boolean no_grenades = !unit_has_grenades(unit);
 					result = (no_grenades &&
 							!unit->unit.grenade_throw_state &&
 							TEST_FLAG(unit->unit.control_flags, _unit_control_throw_grenade_bit)) ||
@@ -1136,13 +1130,7 @@ static void crosshairs_draw(
 									}
 									else if (state_index == _crosshair_state_threw_with_no_grenade)
 									{
-										boolean no_grenades = TRUE;
-										short grenade_type;
-
-										for (grenade_type = 0; grenade_type < NUMBER_OF_UNIT_GRENADE_TYPES; grenade_type++)
-										{
-											no_grenades = no_grenades && !unit->unit.grenade_counts[grenade_type];
-										}
+										boolean no_grenades = !unit_has_grenades(unit);
 										firing_active = no_grenades &&
 											!unit->unit.grenade_throw_state &&
 											TEST_FLAG(unit->unit.control_flags, _unit_control_throw_grenade_bit);

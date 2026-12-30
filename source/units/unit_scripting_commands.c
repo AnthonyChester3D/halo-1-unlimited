@@ -216,8 +216,8 @@ short unit_scripting_get_grenade_count(
 	grenade_count = 0;
 	if (unit)
 	{
-		for (grenade_index = 0; grenade_index < NUMBEROF(unit->unit.grenade_counts); grenade_index++)
-			grenade_count += unit->unit.grenade_counts[grenade_index];
+		for (grenade_index = 0; grenade_index < MAXIMUM_UNIT_GRENADE_TYPES; grenade_index++)
+			grenade_count += *unit_grenade_count_at((struct unit_datum *)unit, grenade_index);
 	}
 	return grenade_count;
 }

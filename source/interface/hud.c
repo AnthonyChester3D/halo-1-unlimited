@@ -1333,7 +1333,7 @@ static void temporary_hud_draw(
 			temporary + csstrlen(temporary),
 			sizeof(temporary) - csstrlen(temporary),
 			"%d %s|n",
-			unit->unit.grenade_counts[unit->unit.current_grenade_index],
+			*unit_grenade_count_at(unit, unit->unit.current_grenade_index),
 			tag_name_strip_path(tag_get_name(grenade->projectile.index)));
 	}
 

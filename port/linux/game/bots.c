@@ -7276,13 +7276,13 @@ static void bots_fight(
 			brain->aimed && weapon_index != NONE &&
 			distance > BOTS_GRENADE_RANGE_MINIMUM && distance < BOTS_GRENADE_RANGE_MAXIMUM && now >= brain->grenade_time &&
 			!brain->goal_urgent && !bots_carries_objective(unit) &&
-			(unit->unit.grenade_counts[0] > 0 || unit->unit.grenade_counts[1] > 0))
+			unit_has_grenades(unit))
 		{
 			/* (a grenade: thrown a little high, for its arc; of the other kind when the one in hand has run out) */
 			short current = unit->unit.current_grenade_index;
 
-			if (current < 0 || current >= NUMBER_OF_UNIT_GRENADE_TYPES || unit->unit.grenade_counts[current] <= 0)
-				action->desired_grenade_index = unit->unit.grenade_counts[0] > 0 ? 0 : 1;
+			if (current < 0 || current >= MAXIMUM_UNIT_GRENADE_TYPES || *unit_grenade_count_at(unit, current) <= 0)
+				action->desired_grenade_index = unit_inventory_next_grenade(player->unit_index, NONE, 0);
 			action->control_flags |= FLAG(_unit_control_throw_grenade_bit) | FLAG(_unit_control_weapon_secondary_trigger_bit);
 			brain->pitch += 0.12f;
 			brain->grenade_time = now + bots_skill()->grenade_ticks + (long)(bots_random() % (6 * BOTS_TICKS_PER_SECOND));

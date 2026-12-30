@@ -315,8 +315,14 @@ enum
 {
 	_unit_grenade_human_fragmentation = 0,
 	_unit_grenade_covenant_plasma,
+	/* the pair in the unit's own grenade_counts */
 	NUMBER_OF_UNIT_GRENADE_TYPES
 };
+
+/* port: MCC's maps have up to four grenade types (their globals' grenades block);
+types 2 and 3 are counted in the unit's grenade_counts_more. A map uses as many
+as its globals hold (unit_grenade_types), stock and CE maps two */
+#define MAXIMUM_UNIT_GRENADE_TYPES 4
 
 enum
 {
@@ -549,7 +555,11 @@ struct _unit_datum
 	short killing_spree_count;
 	long killing_spree_last_time;
 	struct unit_attacker attackers[MAXIMUM_ATTACKERS_PER_UNIT];
-	short user_animation_indices[NUMBER_OF_UNIT_USER_ANIMATIONS];
+	/* port: was user_animation_indices[NUMBER_OF_UNIT_USER_ANIMATIONS], which
+	nothing read or wrote: grenade types 2 and 3 (MCC's maps), the layout and
+	saved games unchanged */
+	char grenade_counts_more[MAXIMUM_UNIT_GRENADE_TYPES - NUMBER_OF_UNIT_GRENADE_TYPES];
+	word grenade_counts_more_pad;
 };
 
 struct unit_datum
@@ -837,6 +847,12 @@ boolean unit_has_weapon_definition_index(
 short unit_get_grenade_count(
 	long unit_index,
 	short grenade_type);
+/* port: the grenade types this map has (its globals' grenades, at most
+MAXIMUM_UNIT_GRENADE_TYPES), and a unit's count of one of them */
+short unit_grenade_types(void);
+char *unit_grenade_count_at(struct unit_datum *unit, short grenade_type);
+void unit_grenades_clear(struct unit_datum *unit);
+boolean unit_has_grenades(struct unit_datum *unit);
 short unit_get_current_grenade_type(
 	long unit_index);
 short unit_add_grenade_type_to_inventory(

@@ -10380,6 +10380,23 @@ void game_engine_postspawn_player_update(
 			unit->unit.grenade_counts[
 				_unit_grenade_covenant_plasma] =
 				(char)starting_plasma_grenade_count;
+#if defined(OXBOX_LAB_GRENADE_LOG)
+			/* lab: two of each */
+			unit->unit.grenade_counts[0] = unit->unit.grenade_counts[1] = 2;
+#endif
+			/* port: MCC's maps' types 2 and 3 (the unit's own, units.c) go too
+			when the gametype gives no grenades */
+			if (global_variant.universal_variant.weapon_set == _game_engine_weapons_no_grenades &&
+				!game_engine_infinite_grenades_internal())
+			{
+				csmemset(unit->unit.grenade_counts_more, 0, sizeof(unit->unit.grenade_counts_more));
+			}
+#if defined(OXBOX_LAB_FOUR_GRENADES)
+			/* lab: only types 2 and 3 */
+			unit->unit.grenade_counts[0] = unit->unit.grenade_counts[1] = 0;
+			unit->unit.grenade_counts_more[0] = 2;
+			unit->unit.grenade_counts_more[1] = 3;
+#endif
 		}
 	}
 	/* port: an OpenCE gametype's mode's equipment (Gun Game's weapon,

@@ -75,3 +75,18 @@ title's number isn't sent to network co-op clients (they show 0).
 Script globals named `carry_...` (v1.163) are given to the next map a local game's `map_name` switches to; globals
 named `keep_...` are too, and also keep their values through a checkpoint revert and a restart (a death's count, for
 one). Both: booleans, reals, shorts and longs only, matched by name and type, local games only.
+
+## Four grenade types (v1.344)
+
+A map's globals may hold up to **four** grenade types (MCC's maps do); H1U uses as many as the globals' `grenades`
+block has (stock and CE maps: two). Types 2 and 3 work like the first two: equipment of those types is picked up,
+a unit or actor variant may start with them (`grenade_type` 2 or 3), grenade switching goes through every type the
+unit carries, a dead unit drops them, and the HUD draws each type with its own entry's `hud_interface`.
+
+- A **starting profile** gives types 2 and 3 from the two bytes after its frag and plasma counts (Halo's `pad[0]`
+  and `pad[1]`: MCC's layout).
+- A gametype with no grenades takes those away too.
+- Over the network a unit's count of type 2 and of type 3 goes as 0-15 each (more is sent as 15). Consoles older
+  than v1.344 and OpenCE's PC builds ignore them; on a stock or CE map nothing changes.
+- Not yet: OpenCE's own MCC grenade messages, so in a crossplay game an OpenCE host's or client's types 2 and 3
+  aren't seen by the Xboxes.
