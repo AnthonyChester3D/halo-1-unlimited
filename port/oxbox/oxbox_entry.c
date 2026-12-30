@@ -1072,6 +1072,7 @@ int oxbox_setting_perf_log = 0;   /* (read by oxbox_perf.c too, v1.218) */
 int oxbox_setting_perf_sweep = 0;   /* (the perf sweep: oxbox_perf.c, played by showcase.c) */
 int oxbox_setting_show_campaign_parts;   /* (v1.250: a split level's later parts in the level lists, hmp_maps.c) */
 int oxbox_setting_ram_cache = 1;         /* (a 128 MB console's RAM cache: oxbox_ram.c; 0 = off) */
+int oxbox_setting_unseen_skeletons = 1;  /* (v1.345: unseen actors' skeletons kept two ticks in three: objects.c) */
 extern unsigned char display_framerate;   /* (main.c's, a boolean) */
 
 /* a whole file written beside the logs (the XBE's folder, else T:); FALSE when neither could be written */
@@ -1248,6 +1249,8 @@ static void read_settings(const char *path)
 			oxbox_setting_show_campaign_parts = value != 0;
 		else if (same_text(name, "ram_cache"))
 			oxbox_setting_ram_cache = value;
+		else if (same_text(name, "unseen_skeletons"))
+			oxbox_setting_unseen_skeletons = value != 0;
 		else if (same_text(name, "log_pools"))
 		{
 			extern int oxbox_setting_log_pools;   /* (oxbox_diagnostics.c) */
