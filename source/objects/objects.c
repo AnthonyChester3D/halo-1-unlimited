@@ -5643,6 +5643,41 @@ void objects_update(
 				csmemset(lab_biped_cycles, 0, sizeof(lab_biped_cycles));
 				csmemset(lab_biped_count, 0, sizeof(lab_biped_count));
 			}
+#if defined(OXBOX_LAB_BIPED_CENSUS)
+			/* lab: the bipeds now, by tag: how many, AI ones, dead ones, drawn in the last 15 ticks, inactive (not
+			updated: outside every player's clusters) */
+			{
+				struct census { long definition; short all, ai, dead, drawn, inactive; } c[24];
+				short n = 0, k;
+				struct object_iterator iterator;
+				struct unit_datum *unit;
+
+				object_iterator_new(&iterator, _object_mask_biped, 0);
+				while ((unit = (struct unit_datum *)object_iterator_next(&iterator)) != NULL)
+				{
+					for (k = 0; k < n && c[k].definition != unit->definition_index; k++);
+					if (k == n)
+					{
+						if (n == NUMBEROF(c))
+							continue;
+						csmemset(&c[n], 0, sizeof(c[n]));
+						c[n++].definition = unit->definition_index;
+					}
+					c[k].all++;
+					if (unit->unit.actor_index != NONE)
+						c[k].ai++;
+					if (TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
+						c[k].dead++;
+					if ((word)((word)game_time_get() - unit->object.render_flags) <= 15)
+						c[k].drawn++;
+					if (!TEST_FLAG(object_header_get(iterator.index)->flags, _object_header_active_bit))
+						c[k].inactive++;
+				}
+				for (k = 0; k < n; k++)
+					platform_log("census lab: %s: %d (AI %d, dead %d, drawn %d, inactive %d)",
+						tag_get_name(c[k].definition), c[k].all, c[k].ai, c[k].dead, c[k].drawn, c[k].inactive);
+			}
+#endif
 #if defined(OXBOX_BIPED_PARTS)
 			{
 				static char const *const kinds[4] = { "local player", "other players", "dead", "AI or nobody" };
