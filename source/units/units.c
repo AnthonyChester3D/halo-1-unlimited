@@ -1057,6 +1057,24 @@ void units_initialize_for_new_map(
 		}
 	}
 #endif
+#if defined(OXBOX_LAB_GRENADE_LOG)
+	{
+		struct game_globals *globals = scenario_get_game_globals();
+		void platform_log(char const *format, ...);
+		long index;
+
+		for (index = 0; globals && index < globals->grenades.count && index < MAXIMUM_UNIT_GRENADE_TYPES; index++)
+		{
+			struct game_globals_grenade *grenade = (struct game_globals_grenade *)globals->grenades.address + index;
+
+			platform_log("grenade lab: type %ld of %ld: most %d, item %s, projectile %s, hud %s", index,
+				globals->grenades.count, grenade->maximum_count,
+				grenade->item.index != NONE ? tag_get_name(grenade->item.index) : "none",
+				grenade->projectile.index != NONE ? tag_get_name(grenade->projectile.index) : "none",
+				grenade->hud_interface.index != NONE ? tag_get_name(grenade->hud_interface.index) : "none");
+		}
+	}
+#endif
 
 	return;
 }

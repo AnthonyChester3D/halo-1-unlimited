@@ -4876,6 +4876,15 @@ void player_add_equipment(
 				*unit_grenade_count_at(unit, grenade_index) +=
 					((char const *)starting_profile + offsetof(struct scenario_starting_profile, grenade_counts))[grenade_index];
 			}
+#if defined(OXBOX_LAB_GRENADE_LOG)
+			{
+				void platform_log(char const *format, ...);
+
+				platform_log("grenade lab: spawned with %d %d %d %d (%d types)", *unit_grenade_count_at(unit, 0),
+					*unit_grenade_count_at(unit, 1), unit_grenade_types() > 2 ? *unit_grenade_count_at(unit, 2) : -1,
+					unit_grenade_types() > 3 ? *unit_grenade_count_at(unit, 3) : -1, unit_grenade_types());
+			}
+#endif
 		}
 	}
 
